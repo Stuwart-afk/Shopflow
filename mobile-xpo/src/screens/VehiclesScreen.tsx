@@ -33,7 +33,7 @@ export default function VehiclesScreen({ navigation }: any) {
   // Backend returns { data: [...] } so we grab .data?.data
   const fetchVehicles = async () => {
     try {
-      const token = await AsyncStorage.getItem('token');
+      const token = await AsyncStorage.getItem('access_token');
       const response = await axios.get(`${API_URL}/vehicle`, {
         headers: { Authorization: `Bearer ${token}` },
       });
