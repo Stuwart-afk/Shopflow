@@ -1,0 +1,74 @@
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
+import { api } from '../api';
+
+const labels: Record<string, string> = {
+  received: 'Received', inspection: 'Inspection', awaiting_approval: 'Awaiting approval',
+  scheduled: 'Scheduled', in_progress: 'In progress', quality_check: 'Quality check',
+  ready_for_pickup: 'Ready for pickup', delivered: 'Delivered', on_hold: 'On hold',
+};
+
+export default function RepairTrackingScreen() {
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(false);
+  const load = async () => {
+    try { setError(false); setJobs(await api.getRepairJobs()); }
+    catch { setError(true); }
+    finally { setLoading(false); setRefreshing(false); }
+  };
+  useFocusEffect(useCallback(() => { load(); }, []));
+  const decide = async (jobId: string, decision: 'approved' | 'rejected') => {
+    try { await api.decideEstimate(jobId, decision); await load(); }
+    catch (e: any) { Alert.alert('Estimate update failed', e?.response?.data?.message || 'Please try again.'); }
+  };
+  if (loading) return <View style={styles.center}><ActivityIndicator color="#245FF2" size="large" /></View>;
+  if (error) return <View style={styles.center}>
+    <Ionicons name="cloud-offline-outline" size={46} color="#94A3B8" />
+    <Text style={styles.emptyTitle}>Cannot reach ShopFlow</Text>
+    <Text style={styles.muted}>Check that the backend is running and your phone is on the same Wi-Fi network.</Text>
+    <Text style={styles.retry} onPress={() => { setLoading(true); load(); }}>Tap to retry</Text>
+  </View>;
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="#245FF2" />}>
+      <Text style={styles.title}>Repair tracking</Text>
+      <Text style={styles.subtitle}>Follow your vehicle's progress at the workshop.</Text>
+      {jobs.length === 0 ? <View style={styles.empty}>
+        <Ionicons name="construct-outline" size={42} color="#94A3B8" />
+        <Text style={styles.emptyTitle}>No active repairs</Text>
+        <Text style={styles.muted}>Your repair details will appear here after the shop checks in your vehicle.</Text>
+      </View> : jobs.map((job) => <View style={styles.card} key={job.id}>
+        <View style={styles.top}><Text style={styles.job}>{job.job_number}</Text><View style={styles.badge}><Text style={styles.badgeText}>{labels[job.status] ?? job.status}</Text></View></View>
+        <Text style={styles.vehicle}>{job.vehicle?.make} {job.vehicle?.model}</Text>
+        <Text style={styles.muted}>{job.vehicle?.year} · {job.vehicle?.plate_number}</Text>
+        <Text style={styles.label}>Reported concern</Text><Text style={styles.complaint}>{job.complaint}</Text>
+        {job.estimate && <View style={styles.estimate}><Text style={styles.estimateTitle}>Repair estimate</Text><Text style={styles.estimateDescription}>{job.estimate.description}</Text><Text style={styles.estimateLine}>Labor: ₱{job.estimate.labor_amount.toLocaleString()}</Text><Text style={styles.estimateLine}>Parts: ₱{job.estimate.parts_amount.toLocaleString()}</Text><Text style={styles.estimateTotal}>Total: ₱{job.estimate.total_amount.toLocaleString()}</Text>{job.estimate.status === 'sent' ? <View style={styles.estimateActions}><TouchableOpacity style={styles.approve} onPress={() => decide(job.id, 'approved')}><Text style={styles.approveText}>Approve estimate</Text></TouchableOpacity><TouchableOpacity style={styles.reject} onPress={() => decide(job.id, 'rejected')}><Text style={styles.rejectText}>Reject</Text></TouchableOpacity></View> : <Text style={styles.muted}>Decision: {job.estimate.status}</Text>}</View>}
+        <View style={styles.progress}>{(job.status_history ?? []).map((item: any) => <View key={item.id} style={styles.event}>
+          <View style={styles.dot} /><View><Text style={styles.eventTitle}>{labels[item.new_status] ?? item.new_status}</Text><Text style={styles.muted}>{new Date(item.changed_at).toLocaleString()}</Text></View>
+        </View>)}</View>
+        {job.notes?.length > 0 && <><Text style={styles.label}>Updates from the workshop</Text>{job.notes.map((note: any) => <View style={styles.note} key={note.id}><Text style={styles.noteText}>{note.note}</Text><Text style={styles.muted}>{new Date(note.created_at).toLocaleString()}</Text></View>)}</>}
+      </View>)}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#F3F8FC' }, content: { padding: 22, paddingBottom: 40 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F3F8FC' },
+  title: { fontSize: 26, fontWeight: '700', color: '#17253C' }, subtitle: { fontSize: 12, color: '#64748B', marginTop: 3, marginBottom: 16 },
+  card: { backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: '#E1E7EF', padding: 15, marginBottom: 14 },
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, job: { fontFamily: 'monospace', fontSize: 11, color: '#64748B' },
+  badge: { backgroundColor: '#EAF0FF', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 }, badgeText: { color: '#245FF2', fontSize: 11, fontWeight: '700' },
+  vehicle: { fontSize: 18, fontWeight: '700', color: '#17253C', marginTop: 15 }, muted: { fontSize: 10, color: '#64748B', marginTop: 4 },
+  label: { fontSize: 11, fontWeight: '700', color: '#64748B', marginTop: 16 }, complaint: { fontSize: 13, color: '#17253C', marginTop: 5, lineHeight: 18 },
+  progress: { borderLeftWidth: 2, borderLeftColor: '#BBD0FF', marginTop: 15, paddingLeft: 14 }, event: { flexDirection: 'row', marginBottom: 13 },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#245FF2', marginLeft: -20, marginRight: 10, marginTop: 3 }, eventTitle: { fontSize: 12, fontWeight: '700', color: '#17253C' },
+  note: { backgroundColor: '#F3F6FA', padding: 10, borderRadius: 8, marginTop: 7 }, noteText: { fontSize: 12, color: '#17253C', lineHeight: 17 },
+  empty: { backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: '#E1E7EF', padding: 38, alignItems: 'center' }, emptyTitle: { fontSize: 17, fontWeight: '700', color: '#17253C', marginTop: 13 },
+  retry: { color: '#245FF2', fontSize: 14, fontWeight: '700', marginTop: 18 },
+  estimate: { backgroundColor: '#F7FAFF', borderColor: '#BBD0FF', borderRadius: 10, borderWidth: 1, marginTop: 16, padding: 12 }, estimateTitle: { color: '#17253C', fontSize: 14, fontWeight: '700' }, estimateDescription: { color: '#64748B', fontSize: 11, marginTop: 5 }, estimateLine: { color: '#17253C', fontSize: 12, marginTop: 8 }, estimateTotal: { color: '#17253C', fontSize: 15, fontWeight: '700', marginTop: 10 }, estimateActions: { flexDirection: 'row', gap: 8, marginTop: 12 }, approve: { backgroundColor: '#245FF2', borderRadius: 8, paddingHorizontal: 11, paddingVertical: 9 }, approveText: { color: '#fff', fontSize: 11, fontWeight: '700' }, reject: { borderColor: '#CBD5E1', borderRadius: 8, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 9 }, rejectText: { color: '#475569', fontSize: 11, fontWeight: '700' },
+});
