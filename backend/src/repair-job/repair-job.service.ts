@@ -1,0 +1,133 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AssignRepairJobDto, CreateJobNoteDto, CreateRepairJobDto, UpdateRepairStatusDto } from './dto/repair-job.dto.js';
+import { CreateEstimateDto, DecideEstimateDto } from './dto/estimate.dto.js';
+
+export const transitions: Record<string, string[]> = {
+  received: ['inspection', 'cancelled'], inspection: ['awaiting_approval', 'on_hold'], awaiting_approval: ['scheduled', 'on_hold'], scheduled: ['in_progress', 'on_hold'], in_progress: ['quality_check', 'on_hold'], quality_check: ['ready_for_pickup', 'in_progress'], ready_for_pickup: ['delivered'], on_hold: ['inspection', 'awaiting_approval', 'in_progress', 'cancelled'], delivered: [], cancelled: [],
+};
+const fullJobInclude = { vehicle: true, appointment: { include: { service: true } }, assigned_mechanic: { select: { id: true, name: true, email: true } }, estimate: { include: { items: true } }, notes: { where: { visibility: 'customer' }, orderBy: { created_at: 'asc' as const } }, status_history: { orderBy: { changed_at: 'asc' as const } } };
+
+@Injectable()
+export class RepairJobService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private async audit(actorId: string, action: string, entityType: string, entityId: string, details?: string) {
+    await this.prisma.auditLog.create({ data: { actor_id: actorId, action, entity_type: entityType, entity_id: entityId, details } });
+  }
+
+  private async notify(userId: string, type: string, message: string) {
+    await this.prisma.notification.create({ data: { user_id: userId, type, message } });
+  }
+
+  async create(actorId: string, dto: CreateRepairJobDto) {
+    const appointment = await this.prisma.appointment.findUnique({ where: { id: dto.appointment_id }, include: { repair_job: true } });
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    if (appointment.status !== 'confirmed') throw new BadRequestException('Only confirmed appointments can become repair jobs');
+    if (appointment.repair_job) throw new BadRequestException('A repair job already exists for this appointment');
+    if (dto.assigned_mechanic_id) {
+      const mechanic = await this.prisma.user.findUnique({ where: { id: dto.assigned_mechanic_id } });
+      if (!mechanic || mechanic.role !== 'mechanic' || !mechanic.is_active) throw new BadRequestException('Assigned user must be an active mechanic');
+    }
+    const year = new Date().getFullYear();
+    const count = await this.prisma.repairJob.count({ where: { created_at: { gte: new Date(`${year}-01-01T00:00:00.000Z`) } } });
+    const job = await this.prisma.repairJob.create({ data: { job_number: `SF-${year}-${String(count + 1).padStart(4, '0')}`, appointment_id: appointment.id, vehicle_id: appointment.vehicle_id, assigned_mechanic_id: dto.assigned_mechanic_id, complaint: dto.complaint, odometer_reading: dto.odometer_reading, status_history: { create: { new_status: 'received', changed_by: actorId } } }, include: fullJobInclude });
+    await this.audit(actorId, 'repair_job_created', 'repair_job', job.id, job.job_number);
+    return job;
+  }
+
+  async listForCustomer(userId: string) {
+    const customer = await this.prisma.customer.findUnique({ where: { user_id: userId } });
+    if (!customer) throw new ForbiddenException('Customer profile not found');
+    return this.prisma.repairJob.findMany({ where: { vehicle: { customer_id: customer.id } }, include: fullJobInclude, orderBy: { created_at: 'desc' } });
+  }
+
+  async getForCustomer(userId: string, id: string) {
+    const jobs = await this.listForCustomer(userId); const job = jobs.find((item) => item.id === id);
+    if (!job) throw new NotFoundException('Repair job not found'); return job;
+  }
+
+  async listAssigned(mechanicId: string) { return this.prisma.repairJob.findMany({ where: { assigned_mechanic_id: mechanicId }, include: { vehicle: true, appointment: { include: { service: true } }, notes: true, status_history: { orderBy: { changed_at: 'asc' } } }, orderBy: { created_at: 'desc' } }); }
+
+  async listForStaff() {
+    return this.prisma.repairJob.findMany({
+      include: { vehicle: true, appointment: { include: { customer: { include: { user: { select: { name: true, email: true } } } }, service: true } }, assigned_mechanic: { select: { id: true, name: true, email: true } }, estimate: { include: { items: true } }, notes: true, status_history: { orderBy: { changed_at: 'asc' } } },
+      orderBy: { created_at: 'desc' },
+    });
+  }
+
+  async listMechanics() {
+    return this.prisma.user.findMany({ where: { role: 'mechanic', is_active: true }, select: { id: true, name: true, email: true }, orderBy: { name: 'asc' } });
+  }
+
+  async assign(actorId: string, id: string, dto: AssignRepairJobDto) {
+    const [job, mechanic] = await Promise.all([
+      this.prisma.repairJob.findUnique({ where: { id } }),
+      this.prisma.user.findUnique({ where: { id: dto.mechanic_id } }),
+    ]);
+    if (!job) throw new NotFoundException('Repair job not found');
+    if (!mechanic || mechanic.role !== 'mechanic' || !mechanic.is_active) throw new BadRequestException('Assigned user must be an active mechanic');
+    const updated = await this.prisma.repairJob.update({ where: { id }, data: { assigned_mechanic_id: mechanic.id }, include: fullJobInclude });
+    await this.audit(actorId, 'mechanic_assigned', 'repair_job', id, mechanic.name);
+    await this.notify(mechanic.id, 'job_assigned', `Repair job ${updated.job_number} was assigned to you.`);
+    return updated;
+  }
+
+  async createEstimate(actorId: string, id: string, dto: CreateEstimateDto) {
+    const job = await this.prisma.repairJob.findUnique({ where: { id } });
+    if (!job) throw new NotFoundException('Repair job not found');
+    if (['delivered', 'cancelled'].includes(job.status)) throw new BadRequestException('A closed repair job cannot receive an estimate');
+    const items = dto.items ?? [];
+    const labor = items.length ? items.filter((item) => item.item_type === 'labor').reduce((sum, item) => sum + item.quantity * item.unit_price, 0) : dto.labor_amount;
+    const parts = items.length ? items.filter((item) => item.item_type === 'part').reduce((sum, item) => sum + item.quantity * item.unit_price, 0) : dto.parts_amount;
+    const total = labor + parts;
+    const estimate = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.repairEstimate.upsert({
+        where: { repair_job_id: id },
+        create: { repair_job_id: id, description: dto.description, labor_amount: labor, parts_amount: parts, total_amount: total, status: 'sent', items: { create: items } },
+        update: { description: dto.description, labor_amount: labor, parts_amount: parts, total_amount: total, status: 'sent', customer_decision_at: null },
+      });
+      await tx.estimateItem.deleteMany({ where: { estimate_id: saved.id } });
+      if (items.length) await tx.estimateItem.createMany({ data: items.map((item) => ({ ...item, estimate_id: saved.id })) });
+      return tx.repairEstimate.findUnique({ where: { id: saved.id }, include: { items: true } });
+    });
+    await this.audit(actorId, 'estimate_sent', 'repair_job', id, String(total));
+    const vehicle = await this.prisma.vehicle.findUnique({ where: { id: job.vehicle_id }, select: { customer: { select: { user_id: true } } } });
+    if (vehicle) await this.notify(vehicle.customer.user_id, 'estimate_requested', `A repair estimate is ready for job ${job.job_number}.`);
+    return estimate;
+  }
+
+  async decideEstimate(userId: string, id: string, dto: DecideEstimateDto) {
+    const customer = await this.prisma.customer.findUnique({ where: { user_id: userId } });
+    const job = await this.prisma.repairJob.findUnique({ where: { id }, include: { estimate: true, vehicle: true } });
+    if (!customer || !job || job.vehicle.customer_id !== customer.id) throw new ForbiddenException('You do not have access to this repair job');
+    if (!job.estimate || job.estimate.status !== 'sent') throw new BadRequestException('There is no pending estimate for this job');
+    const estimate = await this.prisma.repairEstimate.update({ where: { repair_job_id: id }, data: { status: dto.decision, customer_decision_at: new Date() } });
+    await this.audit(userId, `estimate_${dto.decision}`, 'repair_job', id);
+    return estimate;
+  }
+
+  async updateStatus(actorId: string, role: string, id: string, dto: UpdateRepairStatusDto) {
+    const job = await this.prisma.repairJob.findUnique({ where: { id } }); if (!job) throw new NotFoundException('Repair job not found');
+    if (role === 'mechanic' && job.assigned_mechanic_id !== actorId) throw new ForbiddenException('You can only update jobs assigned to you');
+    if (dto.status === 'scheduled') {
+      const estimate = await this.prisma.repairEstimate.findUnique({ where: { repair_job_id: id } });
+      if (!estimate || estimate.status !== 'approved') throw new BadRequestException('Customer approval is required before scheduling this repair');
+    }
+    if (!transitions[job.status]?.includes(dto.status)) throw new BadRequestException(`Cannot move a job from ${job.status} to ${dto.status}`);
+    const now = new Date(); const data: any = { status: dto.status }; if (dto.inspection_findings !== undefined) data.inspection_findings = dto.inspection_findings; if (dto.work_performed !== undefined) data.work_performed = dto.work_performed; if (dto.quality_check_notes !== undefined) data.quality_check_notes = dto.quality_check_notes; if (dto.status === 'in_progress' && !job.work_started_at) data.work_started_at = now; if (dto.status === 'quality_check' || dto.status === 'ready_for_pickup') data.completed_at = now; if (dto.status === 'delivered') data.delivered_at = now;
+    const updated = await this.prisma.repairJob.update({ where: { id }, data: { ...data, status_history: { create: { old_status: job.status, new_status: dto.status, changed_by: actorId } } }, include: fullJobInclude });
+    await this.audit(actorId, 'repair_status_changed', 'repair_job', id, `${job.status}->${dto.status}`);
+    const customer = await this.prisma.customer.findFirst({ where: { vehicles: { some: { id: job.vehicle_id } } }, select: { user_id: true } });
+    if (customer) await this.notify(customer.user_id, 'repair_status', `Repair job ${job.job_number} is now ${dto.status.replaceAll('_', ' ')}.`);
+    return updated;
+  }
+
+  async addNote(actorId: string, role: string, id: string, dto: CreateJobNoteDto) {
+    const job = await this.prisma.repairJob.findUnique({ where: { id } }); if (!job) throw new NotFoundException('Repair job not found');
+    if (role === 'mechanic' && job.assigned_mechanic_id !== actorId) throw new ForbiddenException('You can only add notes to jobs assigned to you');
+    const created = await this.prisma.jobNote.create({ data: { repair_job_id: id, author_id: actorId, note: dto.note, visibility: role === 'mechanic' ? (dto.visibility ?? 'customer') : (dto.visibility ?? 'customer') }, include: { author: { select: { name: true, role: true } } } });
+    await this.audit(actorId, 'repair_note_added', 'repair_job', id, dto.visibility ?? 'customer');
+    return created;
+  }
+}
