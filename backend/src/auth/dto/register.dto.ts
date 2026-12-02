@@ -3,10 +3,7 @@ import {
   IsNotEmpty,
   IsString,
   MinLength,
-  IsOptional,
-  IsEnum,
 } from 'class-validator';
-import { Role } from '../enums/role.enum.js';
 
 export class RegisterDto {
   @IsString()
@@ -20,8 +17,4 @@ export class RegisterDto {
   @IsString()
   @MinLength(8)
   password: string;
-
-  @IsOptional()
-  @IsEnum(Role)
-  role?: Role;
 }
