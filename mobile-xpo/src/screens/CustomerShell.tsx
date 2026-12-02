@@ -4,25 +4,8 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import HomeScreen from './HomeScreen';
 import VehiclesScreen from './VehiclesScreen';
-// ── Placeholder screens (we'll replace these one by one) ───────
-
-function BookingsScreen() {
-  return (
-    <View style={styles.placeholder}>
-      <Ionicons name="calendar" size={48} color="#64748B" />
-      <Text style={styles.placeholderText}>Bookings coming soon</Text>
-    </View>
-  );
-}
-
-function UpdatesScreen() {
-  return (
-    <View style={styles.placeholder}>
-      <Ionicons name="notifications" size={48} color="#64748B" />
-      <Text style={styles.placeholderText}>Updates coming soon</Text>
-    </View>
-  );
-}
+import BookingsScreen from './BookingsScreen';
+import CustomerUpdatesScreen from './CustomerUpdatesScreen';
 
 function ProfileScreen() {
   return (
@@ -74,7 +57,7 @@ export default function CustomerShell() {
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Bookings" component={BookingsScreen} />
       <Tab.Screen name="Vehicles" component={VehiclesScreen} />
-      <Tab.Screen name="Updates" component={UpdatesScreen} />
+      <Tab.Screen name="Updates" component={CustomerUpdatesScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
