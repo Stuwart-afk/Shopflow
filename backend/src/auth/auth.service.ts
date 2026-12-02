@@ -34,7 +34,10 @@ export class AuthService {
         name: dto.name,
         email: dto.email,
         password_hash,
-        role: dto.role ?? Role.CUSTOMER,
+        role: Role.CUSTOMER,
+        customer: {
+          create: {},
+        },
       },
     });
 
