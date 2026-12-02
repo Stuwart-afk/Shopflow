@@ -1,0 +1,51 @@
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import axios from 'axios';
+import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_URL } from '../config';
+
+export default function RegisterScreen({ navigation }: any) {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const submit = async () => {
+    if (!name.trim() || !email.trim() || !password) return Alert.alert('Missing details', 'Please complete the required fields.');
+    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) return Alert.alert('Password', 'Use at least 8 characters with a letter and a number.');
+    if (password !== confirm) return Alert.alert('Password', 'Passwords do not match.');
+    setLoading(true);
+    try {
+      await axios.post(`${API_URL}/auth/register`, { name: name.trim(), email: email.trim(), password });
+      const login = await axios.post(`${API_URL}/auth/login`, { email: email.trim(), password });
+      await AsyncStorage.setItem('access_token', login.data.access_token);
+      await AsyncStorage.setItem('user', JSON.stringify(login.data.user));
+      await AsyncStorage.setItem('user_name', login.data.user.name);
+      navigation.replace('CustomerShell');
+    } catch (error: any) {
+      const message = error.response?.data?.message ?? 'Could not create your account.';
+      Alert.alert('Registration failed', Array.isArray(message) ? message.join('\n') : message);
+    } finally { setLoading(false); }
+  };
+
+  return <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.brand}><Ionicons name="construct-outline" size={25} color="#245FF2" /><Text style={styles.brandText}>ShopFlow.</Text><Text style={styles.code}>CUSTOMER / C02</Text></View>
+      <Text style={styles.title}>Let's get you started.</Text><Text style={styles.subtitle}>Create your customer account in a few details.</Text>
+      <Field label="Full name" value={name} onChangeText={setName} placeholder="Maria Santos" />
+      <Field label="Mobile number" value={phone} onChangeText={setPhone} placeholder="0917 482 6103" keyboardType="phone-pad" caption="Philippine mobile · 11 digits" />
+      <Field label="Email address" value={email} onChangeText={setEmail} placeholder="maria.santos@email.ph" keyboardType="email-address" autoCapitalize="none" />
+      <Field label="Password" value={password} onChangeText={setPassword} placeholder="••••••••••••" secureTextEntry caption="✓ At least 8 characters, with a letter and a number" />
+      <Field label="Confirm password" value={confirm} onChangeText={setConfirm} placeholder="••••••••••••" secureTextEntry />
+      <Text style={styles.terms}>☑ I agree to the Privacy Notice and Terms of Use.</Text>
+      <View style={styles.info}><Text style={styles.infoText}>We use your contact details for bookings, repair approvals and service updates. No unnecessary personal information is collected.</Text></View>
+      <TouchableOpacity style={styles.primary} onPress={submit} disabled={loading}>{loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Create my account</Text>}</TouchableOpacity>
+      <TouchableOpacity style={styles.signin} onPress={() => navigation.goBack()}><Text style={styles.muted}>Already registered? </Text><Text style={styles.link}>Sign in</Text></TouchableOpacity>
+    </ScrollView>
+  </KeyboardAvoidingView>;
+}
+function Field({ label, caption, ...props }: any) { return <View><Text style={styles.label}>{label}</Text><TextInput style={styles.input} placeholderTextColor="#94A3B8" {...props} /><Text style={styles.caption}>{caption ?? ' '}</Text></View>; }
+const styles = StyleSheet.create({ container: { flex: 1, backgroundColor: '#F3F8FC' }, content: { padding: 24, paddingTop: 48, paddingBottom: 40 }, brand: { flexDirection: 'row', alignItems: 'center', marginBottom: 36 }, brandText: { fontSize: 20, fontWeight: '700', color: '#17253C', marginLeft: 8 }, code: { marginLeft: 'auto', color: '#64748B', fontSize: 9, fontWeight: '700' }, title: { fontSize: 27, fontWeight: '700', color: '#17253C' }, subtitle: { color: '#64748B', marginTop: 4, marginBottom: 16 }, label: { fontSize: 12, fontWeight: '700', color: '#64748B', marginTop: 13, marginBottom: 7 }, input: { backgroundColor: '#FFF', borderColor: '#E1E7EF', borderWidth: 1, borderRadius: 10, padding: 14, color: '#17253C', fontSize: 14 }, caption: { color: '#94A3B8', fontSize: 10, marginTop: 4, minHeight: 13 }, terms: { color: '#334155', fontSize: 11, marginTop: 7 }, info: { backgroundColor: '#EAF0FF', padding: 12, borderRadius: 8, marginTop: 12 }, infoText: { color: '#245FF2', fontSize: 11, lineHeight: 16 }, primary: { backgroundColor: '#245FF2', height: 48, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginTop: 14 }, primaryText: { color: '#fff', fontWeight: '700' }, signin: { flexDirection: 'row', justifyContent: 'center', marginTop: 14 }, muted: { color: '#64748B', fontSize: 12 }, link: { color: '#245FF2', fontWeight: '700', fontSize: 12 } });
