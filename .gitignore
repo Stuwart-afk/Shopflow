@@ -1,0 +1,52 @@
+# Dependencies
+**/node_modules/
+
+# Build output and framework caches
+**/dist/
+**/build/
+**/.next/
+**/.expo/
+**/out/
+**/coverage/
+**/web-build/
+
+# Generated native folders
+**/ios/
+**/android/
+
+# Prisma generated/runtime files
+**/generated/prisma/
+
+# TypeScript and tooling caches
+**/*.tsbuildinfo
+**/.turbo/
+**/.cache/
+**/.metro-health-check*
+
+# Environment and secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Logs and local runtime files
+**/*.log
+**/logs/
+**/pids/
+**/*.pid
+**/*.pid.lock
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local archives and reports generated for delivery
+*.zip
+*.7z
+*.tar
+*.tar.gz
+
+# Temporary files
+*.tmp
+*.temp
