@@ -16,39 +16,225 @@ model User {
   created_at    DateTime @default(now()) @map("created_at")
   updated_at    DateTime @updatedAt @map("updated_at")
 
-  customer Customer?
+  customer        Customer?
+  assigned_jobs   RepairJob[] @relation("AssignedMechanic")
+  authored_notes  JobNote[] @relation("NoteAuthor")
+  notifications   Notification[]
+  audit_logs      AuditLog[] @relation("AuditActor")
 
   @@map("users")
 }
 
 model Customer {
-  id          String    @id @default(uuid())
-  user_id     String    @unique @map("user_id")
-  phone       String?   
-  created_at  DateTime  @default(now()) @map("created_at")
-  updated_at  DateTime  @updatedAt  @map("updated_at")
+  id           String        @id @default(uuid())
+  user_id      String        @unique @map("user_id")
+  phone        String?
+  created_at   DateTime      @default(now()) @map("created_at")
+  updated_at   DateTime      @updatedAt @map("updated_at")
 
-  user  User  @relation(fields: [user_id], references: [id])
-  vehicles Vehicle[]
+  user         User          @relation(fields: [user_id], references: [id])
+  vehicles     Vehicle[]
+  appointments Appointment[]
+
   @@map("customers")
 }
 
 model Vehicle {
-  id            String    @id @default(uuid())
-  customer_id   String    @map("customer_id")
-  plate_number  String    @unique @map("plate_number")
-  make          String
-  model         String
-  year          Int       
-  created_at    DateTime  @default(now())  @map("created_at")
-  updated_at    DateTime  @updatedAt  @map("updated_at")
+  id           String        @id @default(uuid())
+  customer_id  String        @map("customer_id")
+  plate_number String        @unique @map("plate_number")
+  make         String
+  model        String
+  year         Int
+  created_at   DateTime      @default(now()) @map("created_at")
+  updated_at   DateTime      @updatedAt @map("updated_at")
 
-  customer Customer @relation(fields: [customer_id], references: [id])
+  customer     Customer      @relation(fields: [customer_id], references: [id])
+  appointments Appointment[]
+  repair_jobs  RepairJob[]
+
   @@map("vehicles")
 }
 
+model Service {
+  id                         String        @id @default(uuid())
+  name                       String        @unique
+  description                String?
+  estimated_duration_minutes Int           @map("estimated_duration_minutes")
+  is_active                  Boolean       @default(true) @map("is_active")
+  created_at                 DateTime      @default(now()) @map("created_at")
+  updated_at                 DateTime      @updatedAt @map("updated_at")
+
+  appointments Appointment[]
+
+  @@map("services")
+}
+
+model Appointment {
+  id          String      @id @default(uuid())
+  customer_id String      @map("customer_id")
+  vehicle_id  String      @map("vehicle_id")
+  service_id  String      @map("service_id")
+  start_at    DateTime    @map("start_at")
+  end_at      DateTime    @map("end_at")
+  status      String      @default("requested")
+  notes       String?
+  created_at  DateTime    @default(now()) @map("created_at")
+  updated_at  DateTime    @updatedAt @map("updated_at")
+
+  customer    Customer    @relation(fields: [customer_id], references: [id])
+  vehicle     Vehicle     @relation(fields: [vehicle_id], references: [id])
+  service     Service     @relation(fields: [service_id], references: [id])
+  repair_job  RepairJob?
+
+  @@index([customer_id, start_at])
+  @@index([vehicle_id, start_at])
+  @@map("appointments")
+}
+
+model RepairJob {
+  id                   String    @id @default(uuid())
+  job_number           String    @unique @map("job_number")
+  appointment_id       String    @unique @map("appointment_id")
+  vehicle_id           String    @map("vehicle_id")
+  assigned_mechanic_id String?   @map("assigned_mechanic_id")
+  status               String    @default("received")
+  complaint            String
+  odometer_reading     Int?      @map("odometer_reading")
+  inspection_findings  String?   @map("inspection_findings")
+  work_performed       String?   @map("work_performed")
+  quality_check_notes  String?   @map("quality_check_notes")
+  work_started_at      DateTime? @map("work_started_at")
+  completed_at         DateTime? @map("completed_at")
+  delivered_at         DateTime? @map("delivered_at")
+  created_at           DateTime  @default(now()) @map("created_at")
+  updated_at           DateTime  @updatedAt @map("updated_at")
+
+  appointment       Appointment       @relation(fields: [appointment_id], references: [id])
+  vehicle           Vehicle           @relation(fields: [vehicle_id], references: [id])
+  assigned_mechanic User?             @relation("AssignedMechanic", fields: [assigned_mechanic_id], references: [id])
+  notes             JobNote[]
+  status_history    JobStatusHistory[]
+  estimate          RepairEstimate?
+
+  @@index([vehicle_id, status])
+  @@index([assigned_mechanic_id, status])
+  @@map("repair_jobs")
+}
+
+model JobNote {
+  id            String   @id @default(uuid())
+  repair_job_id String   @map("repair_job_id")
+  author_id     String   @map("author_id")
+  note          String
+  visibility    String   @default("customer")
+  created_at    DateTime @default(now()) @map("created_at")
+
+  repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
+  author     User      @relation("NoteAuthor", fields: [author_id], references: [id])
+
+  @@index([repair_job_id, created_at])
+  @@map("job_notes")
+}
+
+model JobStatusHistory {
+  id            String   @id @default(uuid())
+  repair_job_id String   @map("repair_job_id")
+  old_status    String?  @map("old_status")
+  new_status    String   @map("new_status")
+  changed_by    String   @map("changed_by")
+  changed_at    DateTime @default(now()) @map("changed_at")
+
+  repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
+
+  @@index([repair_job_id, changed_at])
+  @@map("job_status_history")
+}
+
+model RepairEstimate {
+  id                   String    @id @default(uuid())
+  repair_job_id        String    @unique @map("repair_job_id")
+  description          String
+  labor_amount         Int       @map("labor_amount")
+  parts_amount         Int       @map("parts_amount")
+  total_amount         Int       @map("total_amount")
+  status               String    @default("sent")
+  customer_decision_at DateTime? @map("customer_decision_at")
+  created_at           DateTime  @default(now()) @map("created_at")
+  updated_at           DateTime  @updatedAt @map("updated_at")
+
+  repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
+  items      EstimateItem[]
+
+  @@map("repair_estimates")
+}
+
+model EstimateItem {
+  id          String  @id @default(uuid())
+  estimate_id String  @map("estimate_id")
+  description String
+  quantity    Int     @default(1)
+  unit_price  Int     @map("unit_price")
+  item_type   String  @map("item_type")
+
+  estimate RepairEstimate @relation(fields: [estimate_id], references: [id])
+
+  @@index([estimate_id])
+  @@map("estimate_items")
+}
+
+model Notification {
+  id         String    @id @default(uuid())
+  user_id    String    @map("user_id")
+  type       String
+  message    String
+  read_at    DateTime? @map("read_at")
+  created_at DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@index([user_id, created_at])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actor_id    String   @map("actor_id")
+  action      String
+  entity_type String   @map("entity_type")
+  entity_id   String   @map("entity_id")
+  details     String?
+  created_at  DateTime @default(now()) @map("created_at")
+
+  actor User @relation("AuditActor", fields: [actor_id], references: [id])
+
+  @@index([entity_type, entity_id, created_at])
+  @@map("audit_logs")
+}
+
 model Advisor {
-  id            String        @id @default(uuid())
-  advisor_id    String        
+  id        String @id @default(uuid())
+  advisor_id String
+
   @@map("advisor")
+}
+
+model OperatingHour {
+  id          String  @id @default(uuid())
+  day_of_week Int     @unique @map("day_of_week")
+  open_time   String  @map("open_time")
+  close_time  String  @map("close_time")
+  is_closed   Boolean @default(false) @map("is_closed")
+  capacity    Int     @default(4)
+
+  @@map("operating_hours")
+}
+
+model ClosedDay {
+  id         String   @id @default(uuid())
+  date       DateTime @unique
+  reason     String?
+  created_at DateTime @default(now()) @map("created_at")
+
+  @@map("closed_days")
 }
