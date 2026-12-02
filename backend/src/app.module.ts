@@ -12,6 +12,11 @@ import { VehicleModule } from './vehicle/vehicle.module.js';
 import { AdvisorController } from './advisor/advisor.controller.js';
 import { AdvisorService } from './advisor/advisor.service.js';
 import { AdvisorModule } from './advisor/advisor.module.js';
+import { ServiceModule } from './service/service.module.js';
+import { AppointmentModule } from './appointment/appointment.module.js';
+import { RepairJobModule } from './repair-job/repair-job.module.js';
+import { NotificationModule } from './notification/notification.module.js';
+import { OperationsModule } from './operations/operations.module.js';
 
 @Module({
   imports: [
@@ -19,7 +24,12 @@ import { AdvisorModule } from './advisor/advisor.module.js';
     AuthModule,
     CustomerModule,
     VehicleModule,
-    AdvisorModule
+    AdvisorModule,
+    ServiceModule,
+    AppointmentModule,
+    RepairJobModule,
+    NotificationModule,
+    OperationsModule
   ],
   controllers: [
     AppController, 
