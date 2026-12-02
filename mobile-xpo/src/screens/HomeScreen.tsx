@@ -178,7 +178,7 @@ export default function HomeScreen({ navigation }: any) {
               </Text>
             </View>
           </View>
-          <TouchableOpacity>
+          <TouchableOpacity onPress={() => navigation.navigate('CustomerShell', { screen: 'Vehicles' })}>
             <Text style={styles.linkText}>
               Manage vehicles & service history →
             </Text>
@@ -198,7 +198,7 @@ export default function HomeScreen({ navigation }: any) {
             Front brake pad replacement · ₱2,300. Review the scope before the
             workshop starts.
           </Text>
-          <TouchableOpacity style={styles.blueButton}>
+          <TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('RepairTracking')}>
             <Text style={styles.blueButtonText}>Review estimate →</Text>
           </TouchableOpacity>
           <Text style={styles.darkCardFooter}>
@@ -224,13 +224,13 @@ export default function HomeScreen({ navigation }: any) {
               Awaiting shop confirmation
             </Text>
           </Text>
-          <TouchableOpacity>
+          <TouchableOpacity onPress={() => navigation.navigate('CustomerShell', { screen: 'Bookings' })}>
             <Text style={styles.linkText}>Manage appointment →</Text>
           </TouchableOpacity>
         </View>
 
         {/* 6. Book a service button */}
-        <TouchableOpacity style={styles.blueButton}>
+        <TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}>
           <Text style={styles.blueButtonText}>＋ Book a service</Text>
         </TouchableOpacity>
 
