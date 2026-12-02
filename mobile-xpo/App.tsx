@@ -4,6 +4,12 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import LoginScreen from './src/screens/LoginScreen';
 import CustomerShell from './src/screens/CustomerShell';
 import AddVehicleScreen from './src/screens/AddVehicleScreen';
+import RegisterScreen from './src/screens/RegisterScreen';
+import BookServiceScreen from './src/screens/BookServiceScreen';
+import PickTimeScreen from './src/screens/PickTimeScreen';
+import BookingConfirmationScreen from './src/screens/BookingConfirmationScreen';
+import RepairTrackingScreen from './src/screens/RepairTrackingScreen';
+import MechanicDashboardScreen from './src/screens/MechanicDashboardScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -14,6 +20,12 @@ export default function App() {
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="CustomerShell" component={CustomerShell} />
         <Stack.Screen name="AddVehicle" component={AddVehicleScreen} />
+        <Stack.Screen name="Register" component={RegisterScreen} />
+        <Stack.Screen name="BookService" component={BookServiceScreen} />
+        <Stack.Screen name="PickTime" component={PickTimeScreen} />
+        <Stack.Screen name="BookingConfirmation" component={BookingConfirmationScreen} />
+        <Stack.Screen name="RepairTracking" component={RepairTrackingScreen} />
+        <Stack.Screen name="MechanicDashboard" component={MechanicDashboardScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );
