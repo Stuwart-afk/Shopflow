@@ -1,14 +1,18 @@
 import { Body, Controller, Get, Post, Req, UseGuards, Put } from '@nestjs/common';
 import { CustomerService } from './customer.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { Role } from '../auth/enums/role.enum.js';
 import { CreateCustomerDto } from './dto/create-customer.dto.js';
 
 @Controller('customers')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class CustomerController {
     constructor(private readonly customerService: CustomerService) {}
 
     @Post()
+    @Roles(Role.CUSTOMER)
     async CreateCustomerDto(@Req() req: any, @Body() dto : CreateCustomerDto) {
         const userId = req.user.userId;
         const customer = await this.customerService.createCustomer(userId, dto);
@@ -19,6 +23,7 @@ export class CustomerController {
     }
     
     @Get('me')
+    @Roles(Role.CUSTOMER)
     async getMyProfile(@Req() req: any){
         const userId = req.user.userId;
         const customer = await this.customerService.getCustomerByUserId(userId);
@@ -29,6 +34,7 @@ export class CustomerController {
     }
 
     @Get()
+    @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
     async getAllCustomers(){
         const customers = await this.customerService.getAllCustomers();
         return {
@@ -37,6 +43,7 @@ export class CustomerController {
     }
 
     @Put('me')
+    @Roles(Role.CUSTOMER)
     async updateMyProfile(@Req() req: any, @Body() dto: CreateCustomerDto) {
         const userId = req.user.userId;
         const customer = await this.customerService.updateCustomer(userId, dto);
