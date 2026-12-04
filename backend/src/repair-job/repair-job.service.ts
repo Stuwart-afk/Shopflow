@@ -1,12 +1,12 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AssignRepairJobDto, CreateJobNoteDto, CreateRepairJobDto, UpdateRepairStatusDto } from './dto/repair-job.dto.js';
+import { AssignRepairJobDto, CreateJobNoteDto, CreateRepairJobDto, UpdateRepairDocumentationDto, UpdateRepairStatusDto } from './dto/repair-job.dto.js';
 import { CreateEstimateDto, DecideEstimateDto } from './dto/estimate.dto.js';
 
 export const transitions: Record<string, string[]> = {
   received: ['inspection', 'cancelled'], inspection: ['awaiting_approval', 'on_hold'], awaiting_approval: ['scheduled', 'on_hold'], scheduled: ['in_progress', 'on_hold'], in_progress: ['quality_check', 'on_hold'], quality_check: ['ready_for_pickup', 'in_progress'], ready_for_pickup: ['delivered'], on_hold: ['inspection', 'awaiting_approval', 'in_progress', 'cancelled'], delivered: [], cancelled: [],
 };
-const fullJobInclude = { vehicle: true, appointment: { include: { service: true } }, assigned_mechanic: { select: { id: true, name: true, email: true } }, estimate: { include: { items: true } }, notes: { where: { visibility: 'customer' }, orderBy: { created_at: 'asc' as const } }, status_history: { orderBy: { changed_at: 'asc' as const } } };
+const fullJobInclude = { vehicle: true, appointment: { include: { service: true } }, assigned_mechanic: { select: { id: true, name: true, email: true } }, estimate: { include: { items: true, revisions: { include: { items: true }, orderBy: { revision_number: 'asc' as const } } } }, parts_used: { orderBy: { created_at: 'asc' as const } }, labor_entries: { orderBy: { created_at: 'asc' as const } }, notes: { where: { visibility: 'customer' }, orderBy: { created_at: 'asc' as const } }, status_history: { orderBy: { changed_at: 'asc' as const } } };
 
 @Injectable()
 export class RepairJobService {
@@ -47,11 +47,11 @@ export class RepairJobService {
     if (!job) throw new NotFoundException('Repair job not found'); return job;
   }
 
-  async listAssigned(mechanicId: string) { return this.prisma.repairJob.findMany({ where: { assigned_mechanic_id: mechanicId }, include: { vehicle: true, appointment: { include: { service: true } }, notes: true, status_history: { orderBy: { changed_at: 'asc' } } }, orderBy: { created_at: 'desc' } }); }
+  async listAssigned(mechanicId: string) { return this.prisma.repairJob.findMany({ where: { assigned_mechanic_id: mechanicId }, include: { ...fullJobInclude, notes: true }, orderBy: { created_at: 'desc' } }); }
 
   async listForStaff() {
     return this.prisma.repairJob.findMany({
-      include: { vehicle: true, appointment: { include: { customer: { include: { user: { select: { name: true, email: true } } } }, service: true } }, assigned_mechanic: { select: { id: true, name: true, email: true } }, estimate: { include: { items: true } }, notes: true, status_history: { orderBy: { changed_at: 'asc' } } },
+      include: { vehicle: true, appointment: { include: { customer: { include: { user: { select: { name: true, email: true } } } }, service: true } }, assigned_mechanic: { select: { id: true, name: true, email: true } }, estimate: { include: { items: true, revisions: { include: { items: true }, orderBy: { revision_number: 'asc' } } } }, parts_used: { orderBy: { created_at: 'asc' } }, labor_entries: { orderBy: { created_at: 'asc' } }, notes: true, status_history: { orderBy: { changed_at: 'asc' } } },
       orderBy: { created_at: 'desc' },
     });
   }
@@ -89,7 +89,22 @@ export class RepairJobService {
       });
       await tx.estimateItem.deleteMany({ where: { estimate_id: saved.id } });
       if (items.length) await tx.estimateItem.createMany({ data: items.map((item) => ({ ...item, estimate_id: saved.id })) });
-      return tx.repairEstimate.findUnique({ where: { id: saved.id }, include: { items: true } });
+      const previousRevisions = await tx.estimateRevision.count({ where: { estimate_id: saved.id } });
+      const revision = await tx.estimateRevision.create({
+        data: {
+          estimate_id: saved.id,
+          revision_number: previousRevisions + 1,
+          description: dto.description,
+          labor_amount: labor,
+          parts_amount: parts,
+          total_amount: total,
+          status: 'sent',
+          created_by: actorId,
+          items: { create: items },
+        },
+        include: { items: true },
+      });
+      return { ...saved, items, revisions: [revision] };
     });
     await this.audit(actorId, 'estimate_sent', 'repair_job', id, String(total));
     const vehicle = await this.prisma.vehicle.findUnique({ where: { id: job.vehicle_id }, select: { customer: { select: { user_id: true } } } });
@@ -102,7 +117,12 @@ export class RepairJobService {
     const job = await this.prisma.repairJob.findUnique({ where: { id }, include: { estimate: true, vehicle: true } });
     if (!customer || !job || job.vehicle.customer_id !== customer.id) throw new ForbiddenException('You do not have access to this repair job');
     if (!job.estimate || job.estimate.status !== 'sent') throw new BadRequestException('There is no pending estimate for this job');
-    const estimate = await this.prisma.repairEstimate.update({ where: { repair_job_id: id }, data: { status: dto.decision, customer_decision_at: new Date() } });
+    const estimate = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.repairEstimate.update({ where: { repair_job_id: id }, data: { status: dto.decision, customer_decision_at: new Date() } });
+      const latestRevision = await tx.estimateRevision.findFirst({ where: { estimate_id: updated.id }, orderBy: { revision_number: 'desc' } });
+      if (latestRevision) await tx.estimateRevision.update({ where: { id: latestRevision.id }, data: { status: dto.decision } });
+      return updated;
+    });
     await this.audit(userId, `estimate_${dto.decision}`, 'repair_job', id);
     return estimate;
   }
@@ -120,6 +140,30 @@ export class RepairJobService {
     await this.audit(actorId, 'repair_status_changed', 'repair_job', id, `${job.status}->${dto.status}`);
     const customer = await this.prisma.customer.findFirst({ where: { vehicles: { some: { id: job.vehicle_id } } }, select: { user_id: true } });
     if (customer) await this.notify(customer.user_id, 'repair_status', `Repair job ${job.job_number} is now ${dto.status.replaceAll('_', ' ')}.`);
+    return updated;
+  }
+
+  async updateDocumentation(actorId: string, role: string, id: string, dto: UpdateRepairDocumentationDto) {
+    const job = await this.prisma.repairJob.findUnique({ where: { id } });
+    if (!job) throw new NotFoundException('Repair job not found');
+    if (role === 'mechanic' && job.assigned_mechanic_id !== actorId) throw new ForbiddenException('You can only document jobs assigned to you');
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const data: any = {};
+      if (dto.inspection_findings !== undefined) data.inspection_findings = dto.inspection_findings;
+      if (dto.work_performed !== undefined) data.work_performed = dto.work_performed;
+      if (dto.quality_check_notes !== undefined) data.quality_check_notes = dto.quality_check_notes;
+      await tx.repairJob.update({ where: { id }, data });
+      if (dto.parts_used !== undefined) {
+        await tx.repairPartUsed.deleteMany({ where: { repair_job_id: id } });
+        if (dto.parts_used.length) await tx.repairPartUsed.createMany({ data: dto.parts_used.map((part) => ({ ...part, repair_job_id: id, created_by: actorId })) });
+      }
+      if (dto.labor_entries !== undefined) {
+        await tx.repairLaborEntry.deleteMany({ where: { repair_job_id: id } });
+        if (dto.labor_entries.length) await tx.repairLaborEntry.createMany({ data: dto.labor_entries.map((entry) => ({ ...entry, repair_job_id: id, created_by: actorId })) });
+      }
+      return tx.repairJob.findUnique({ where: { id }, include: fullJobInclude });
+    });
+    await this.audit(actorId, 'repair_documentation_updated', 'repair_job', id);
     return updated;
   }
 
