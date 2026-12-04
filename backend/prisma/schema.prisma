@@ -21,8 +21,22 @@ model User {
   authored_notes  JobNote[] @relation("NoteAuthor")
   notifications   Notification[]
   audit_logs      AuditLog[] @relation("AuditActor")
+  password_reset_tokens PasswordResetToken[]
 
   @@map("users")
+}
+
+model PasswordResetToken {
+  id         String   @id @default(uuid())
+  user_id    String   @map("user_id")
+  token_hash String   @unique @map("token_hash")
+  expires_at DateTime @map("expires_at")
+  created_at DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, expires_at])
+  @@map("password_reset_tokens")
 }
 
 model Customer {
@@ -116,10 +130,43 @@ model RepairJob {
   notes             JobNote[]
   status_history    JobStatusHistory[]
   estimate          RepairEstimate?
+  parts_used       RepairPartUsed[]
+  labor_entries    RepairLaborEntry[]
 
   @@index([vehicle_id, status])
   @@index([assigned_mechanic_id, status])
   @@map("repair_jobs")
+}
+
+model RepairPartUsed {
+  id            String   @id @default(uuid())
+  repair_job_id String   @map("repair_job_id")
+  part_name     String   @map("part_name")
+  part_number   String?  @map("part_number")
+  quantity      Int      @default(1)
+  notes         String?
+  created_by    String   @map("created_by")
+  created_at    DateTime @default(now()) @map("created_at")
+
+  repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
+
+  @@index([repair_job_id, created_at])
+  @@map("repair_parts_used")
+}
+
+model RepairLaborEntry {
+  id              String   @id @default(uuid())
+  repair_job_id   String   @map("repair_job_id")
+  description     String
+  minutes_worked  Int      @map("minutes_worked")
+  notes           String?
+  created_by      String   @map("created_by")
+  created_at      DateTime @default(now()) @map("created_at")
+
+  repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
+
+  @@index([repair_job_id, created_at])
+  @@map("repair_labor_entries")
 }
 
 model JobNote {
@@ -165,6 +212,7 @@ model RepairEstimate {
 
   repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
   items      EstimateItem[]
+  revisions  EstimateRevision[]
 
   @@map("repair_estimates")
 }
@@ -181,6 +229,40 @@ model EstimateItem {
 
   @@index([estimate_id])
   @@map("estimate_items")
+}
+
+model EstimateRevision {
+  id              String   @id @default(uuid())
+  estimate_id     String   @map("estimate_id")
+  revision_number Int      @map("revision_number")
+  description     String
+  labor_amount    Int      @map("labor_amount")
+  parts_amount    Int      @map("parts_amount")
+  total_amount    Int      @map("total_amount")
+  status          String   @default("sent")
+  created_by      String   @map("created_by")
+  created_at      DateTime @default(now()) @map("created_at")
+
+  estimate RepairEstimate        @relation(fields: [estimate_id], references: [id])
+  items    EstimateRevisionItem[]
+
+  @@unique([estimate_id, revision_number])
+  @@index([estimate_id, created_at])
+  @@map("estimate_revisions")
+}
+
+model EstimateRevisionItem {
+  id          String @id @default(uuid())
+  revision_id String @map("revision_id")
+  description String
+  quantity    Int    @default(1)
+  unit_price  Int    @map("unit_price")
+  item_type   String @map("item_type")
+
+  revision EstimateRevision @relation(fields: [revision_id], references: [id])
+
+  @@index([revision_id])
+  @@map("estimate_revision_items")
 }
 
 model Notification {
