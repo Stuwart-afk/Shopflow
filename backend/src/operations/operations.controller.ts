@@ -5,6 +5,7 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { Role } from '../auth/enums/role.enum.js';
 import { OperationsService } from './operations.service.js';
 import { ClosedDayDto, OperatingHourDto } from './dto/settings.dto.js';
+import { CreateStaffAccountDto, UpdateUserDto } from './dto/admin.dto.js';
 
 @Controller()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -16,15 +17,21 @@ export class OperationsController {
   @Get('service-history/me')
   @Roles(Role.CUSTOMER)
   history(@Req() req: any) { return this.operations.history(req.user.userId); }
+  @Get('booking-settings')
+  @Roles(Role.CUSTOMER)
+  bookingSettings() { return this.operations.bookingSettings(); }
   @Get('audit-logs')
   @Roles(Role.ADMIN)
   auditLogs() { return this.operations.auditLogs(); }
   @Get('admin/users')
   @Roles(Role.ADMIN)
   users() { return this.operations.users(); }
+  @Post('admin/users')
+  @Roles(Role.ADMIN)
+  createStaff(@Req() req: any, @Body() dto: CreateStaffAccountDto) { return this.operations.createStaffAccount(dto, req.user.userId); }
   @Patch('admin/users/:id')
   @Roles(Role.ADMIN)
-  updateUser(@Param('id') id: string, @Body() body: { role?: string; is_active?: boolean }) { return this.operations.updateUser(id, body); }
+  updateUser(@Req() req: any, @Param('id') id: string, @Body() body: UpdateUserDto) { return this.operations.updateUser(id, req.user.userId, body); }
   @Get('admin/operating-hours')
   @Roles(Role.ADMIN)
   operatingHours() { return this.operations.operatingHours(); }
