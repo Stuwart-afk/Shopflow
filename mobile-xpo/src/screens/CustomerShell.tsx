@@ -6,15 +6,7 @@ import HomeScreen from './HomeScreen';
 import VehiclesScreen from './VehiclesScreen';
 import BookingsScreen from './BookingsScreen';
 import CustomerUpdatesScreen from './CustomerUpdatesScreen';
-
-function ProfileScreen() {
-  return (
-    <View style={styles.placeholder}>
-      <Ionicons name="person" size={48} color="#64748B" />
-      <Text style={styles.placeholderText}>Profile — coming next!</Text>
-    </View>
-  );
-}
+import ProfileScreen from './ProfileScreen';
 
 // ── Bottom Tab Navigator ───────────────────────────────────────
 const Tab = createBottomTabNavigator();
