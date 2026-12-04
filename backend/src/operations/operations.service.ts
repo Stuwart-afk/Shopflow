@@ -1,6 +1,8 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ClosedDayDto, OperatingHourDto } from './dto/settings.dto.js';
+import { CreateStaffAccountDto, UpdateUserDto } from './dto/admin.dto.js';
+import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class OperationsService {
@@ -34,10 +36,25 @@ export class OperationsService {
   }
 
   operatingHours() { return this.prisma.operatingHour.findMany({ orderBy: { day_of_week: 'asc' } }); }
+  async bookingSettings() { const [operating_hours, closed_days] = await Promise.all([this.operatingHours(), this.closedDays()]); return { operating_hours, closed_days }; }
   saveOperatingHour(dto: OperatingHourDto) { return this.prisma.operatingHour.upsert({ where: { day_of_week: dto.day_of_week }, create: dto, update: dto }); }
   closedDays() { return this.prisma.closedDay.findMany({ orderBy: { date: 'asc' } }); }
   addClosedDay(dto: ClosedDayDto) { return this.prisma.closedDay.upsert({ where: { date: new Date(dto.date) }, create: { date: new Date(dto.date), reason: dto.reason }, update: { reason: dto.reason } }); }
   async removeClosedDay(id: string) { await this.prisma.closedDay.delete({ where: { id } }); return { message: 'Closed day removed' }; }
 
-  updateUser(id: string, data: { role?: string; is_active?: boolean }) { return this.prisma.user.update({ where: { id }, data, select: { id: true, name: true, email: true, role: true, is_active: true } }); }
+  async createStaffAccount(dto: CreateStaffAccountDto, actorId: string) {
+    const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    if (existing) throw new ConflictException('Email already registered');
+    const password_hash = await bcrypt.hash(dto.password, 10);
+    const created = await this.prisma.user.create({ data: { name: dto.name, email: dto.email, password_hash, role: dto.role }, select: { id: true, name: true, email: true, role: true, is_active: true, created_at: true } });
+    await this.prisma.auditLog.create({ data: { actor_id: actorId, action: 'user_created', entity_type: 'user', entity_id: created.id, details: `${created.email} (${created.role})` } });
+    return created;
+  }
+
+  async updateUser(id: string, actorId: string, data: UpdateUserDto) {
+    if (id === actorId && data.is_active === false) throw new BadRequestException('You cannot deactivate your own administrator account');
+    const updated = await this.prisma.user.update({ where: { id }, data, select: { id: true, name: true, email: true, role: true, is_active: true } });
+    await this.prisma.auditLog.create({ data: { actor_id: actorId, action: 'user_access_updated', entity_type: 'user', entity_id: id, details: JSON.stringify(data) } });
+    return updated;
+  }
 }
