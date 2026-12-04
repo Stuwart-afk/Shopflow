@@ -3,7 +3,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { Role } from '../auth/enums/role.enum.js';
-import { AssignRepairJobDto, CreateJobNoteDto, CreateRepairJobDto, UpdateRepairStatusDto } from './dto/repair-job.dto.js';
+import { AssignRepairJobDto, CreateJobNoteDto, CreateRepairJobDto, UpdateRepairDocumentationDto, UpdateRepairStatusDto } from './dto/repair-job.dto.js';
 import { CreateEstimateDto, DecideEstimateDto } from './dto/estimate.dto.js';
 import { RepairJobService } from './repair-job.service.js';
 
@@ -41,6 +41,9 @@ export class RepairJobController {
   @Patch(':id/status')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
   updateStatus(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateRepairStatusDto) { return this.jobs.updateStatus(req.user.userId, req.user.role, id, dto); }
+  @Patch(':id/documentation')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
+  updateDocumentation(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateRepairDocumentationDto) { return this.jobs.updateDocumentation(req.user.userId, req.user.role, id, dto); }
   @Post(':id/notes')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
   addNote(@Req() req: any, @Param('id') id: string, @Body() dto: CreateJobNoteDto) { return this.jobs.addNote(req.user.userId, req.user.role, id, dto); }
