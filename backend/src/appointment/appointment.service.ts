@@ -23,6 +23,40 @@ export class AppointmentService {
     await this.prisma.notification.create({ data: { user_id: userId, type, message } });
   }
 
+  private async validateConfiguredSlot(startAt: Date, endAt: Date, excludeAppointmentId?: string) {
+    if (startAt.getDate() !== endAt.getDate() || startAt.getMonth() !== endAt.getMonth() || startAt.getFullYear() !== endAt.getFullYear()) {
+      throw new BadRequestException('Appointments must start and finish on the same day');
+    }
+
+    const dayStart = new Date(startAt.getFullYear(), startAt.getMonth(), startAt.getDate());
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    const [hours, closedDay] = await Promise.all([
+      this.prisma.operatingHour.findUnique({ where: { day_of_week: startAt.getDay() } }),
+      this.prisma.closedDay.findFirst({ where: { date: { gte: dayStart, lt: dayEnd } } }),
+    ]);
+    if (closedDay || hours?.is_closed) throw new BadRequestException('The workshop is closed on the selected date');
+
+    const parseTime = (value: string) => {
+      const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+      if (!match) return null;
+      return Number(match[1]) * 60 + Number(match[2]);
+    };
+    const openingMinutes = parseTime(hours?.open_time ?? '08:00');
+    const closingMinutes = parseTime(hours?.close_time ?? '17:00');
+    const startMinutes = startAt.getHours() * 60 + startAt.getMinutes();
+    const endMinutes = endAt.getHours() * 60 + endAt.getMinutes();
+    if (openingMinutes === null || closingMinutes === null || startMinutes < openingMinutes || endMinutes > closingMinutes) {
+      throw new BadRequestException(`Appointments must be between ${hours?.open_time ?? '08:00'} and ${hours?.close_time ?? '17:00'}`);
+    }
+
+    if (hours) {
+      const where: any = { status: { in: BOOKABLE_STATUSES }, start_at: { gte: dayStart, lt: dayEnd } };
+      if (excludeAppointmentId) where.id = { not: excludeAppointmentId };
+      const scheduledCount = await this.prisma.appointment.count({ where });
+      if (scheduledCount >= hours.capacity) throw new ConflictException('The selected date has reached its appointment capacity');
+    }
+  }
+
   private async getCustomerId(userId: string) {
     const customer = await this.prisma.customer.findUnique({ where: { user_id: userId } });
     if (!customer) throw new ForbiddenException('Customer profile not found');
@@ -45,9 +79,7 @@ export class AppointmentService {
     if (!service || !service.is_active) throw new BadRequestException('Selected service is unavailable');
 
     const endAt = new Date(startAt.getTime() + service.estimated_duration_minutes * 60_000);
-    if (startAt.getHours() < 8 || endAt.getHours() > 17 || endAt.getDate() !== startAt.getDate()) {
-      throw new BadRequestException('Appointments must be between 8:00 AM and 5:00 PM');
-    }
+    await this.validateConfiguredSlot(startAt, endAt);
 
     const conflict = await this.prisma.appointment.findFirst({
       where: {
@@ -157,9 +189,7 @@ export class AppointmentService {
       throw new BadRequestException('Appointment must be scheduled in the future');
     }
     const endAt = new Date(startAt.getTime() + appointment.service.estimated_duration_minutes * 60_000);
-    if (startAt.getHours() < 8 || endAt.getHours() > 17 || endAt.getDate() !== startAt.getDate()) {
-      throw new BadRequestException('Appointments must be between 8:00 AM and 5:00 PM');
-    }
+    await this.validateConfiguredSlot(startAt, endAt, appointmentId);
     const conflict = await this.prisma.appointment.findFirst({
       where: {
         id: { not: appointmentId },
