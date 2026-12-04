@@ -68,22 +68,28 @@ export class CustomerService {
     }
 
     async updateCustomer(userId: string, dto: CreateCustomerDto) {
-        const customer = await this.prisma.customer.findUnique({
-            where: {user_id: userId},
-        });
+        const customer = await this.prisma.customer.findUnique({ where: { user_id: userId }, include: { user: true } });
 
         if (!customer) {
             throw new NotFoundException('Customer profile not found');
         }
 
-        const updated = await this.prisma.customer.update({
-            where: {user_id: userId},
-            data: {
-                phone: dto.phone,
-            },
-        });
+        if (dto.email && dto.email !== customer.user.email) {
+            const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
+            if (existing && existing.id !== userId) throw new ConflictException('Email already registered');
+        }
 
-        return updated;
+        return this.prisma.$transaction(async (tx) => {
+            const user = await tx.user.update({
+                where: { id: userId },
+                data: {
+                    ...(dto.name === undefined ? {} : { name: dto.name }),
+                    ...(dto.email === undefined ? {} : { email: dto.email }),
+                },
+                select: { id: true, name: true, email: true, role: true },
+            });
+            const profile = await tx.customer.update({ where: { user_id: userId }, data: { ...(dto.phone === undefined ? {} : { phone: dto.phone }) } });
+            return { ...user, phone: profile.phone };
+        });
     }
 }
-
