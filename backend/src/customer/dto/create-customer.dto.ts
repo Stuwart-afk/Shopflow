@@ -1,7 +1,16 @@
-import { IsString, IsOptional, Matches} from "class-validator";
+import { IsEmail, IsString, IsOptional, MinLength } from 'class-validator';
 
 export class CreateCustomerDto {
     @IsOptional()
     @IsString()
-    phone: string;
+    @MinLength(2)
+    name?: string;
+
+    @IsOptional()
+    @IsEmail()
+    email?: string;
+
+    @IsOptional()
+    @IsString()
+    phone?: string;
 }
