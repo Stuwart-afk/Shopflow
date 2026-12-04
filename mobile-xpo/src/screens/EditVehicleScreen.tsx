@@ -1,0 +1,56 @@
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { api } from '../api';
+
+export default function EditVehicleScreen({ navigation, route }: any) {
+  const vehicle = route.params?.vehicle;
+  const [plate, setPlate] = useState(vehicle?.plate_number || '');
+  const [make, setMake] = useState(vehicle?.make || '');
+  const [model, setModel] = useState(vehicle?.model || '');
+  const [year, setYear] = useState(vehicle?.year ? String(vehicle.year) : '');
+  const [loading, setLoading] = useState(false);
+
+  const save = async () => {
+    const normalizedPlate = plate.trim().toUpperCase();
+    const yearNumber = Number(year);
+    if (!/^[A-Z]{3}-\d{4}$/.test(normalizedPlate)) {
+      Alert.alert('Invalid plate', 'Use the format ABC-1234.');
+      return;
+    }
+    if (!make.trim() || !model.trim()) {
+      Alert.alert('Missing information', 'Enter the vehicle make and model.');
+      return;
+    }
+    if (!Number.isInteger(yearNumber) || yearNumber < 1900 || yearNumber > 2030) {
+      Alert.alert('Invalid year', 'Year must be between 1900 and 2030.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.updateVehicle(vehicle.id, { plate_number: normalizedPlate, make: make.trim(), model: model.trim(), year: yearNumber });
+      Alert.alert('Vehicle updated', 'Your vehicle details were saved.', [{ text: 'OK', onPress: () => navigation.goBack() }]);
+    } catch (error: any) {
+      const message = error?.response?.data?.message || 'Could not update vehicle.';
+      Alert.alert('Update failed', Array.isArray(message) ? message.join('\n') : message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.header}><TouchableOpacity onPress={() => navigation.goBack()}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.title}>Edit Vehicle</Text><View style={{ width: 24 }} /></View>
+      <Field label="Plate number"><TextInput style={styles.input} value={plate} onChangeText={setPlate} autoCapitalize="characters" maxLength={8} placeholder="ABC-1234" placeholderTextColor="#94A3B8" /></Field>
+      <Field label="Make"><TextInput style={styles.input} value={make} onChangeText={setMake} autoCapitalize="words" placeholder="Toyota" placeholderTextColor="#94A3B8" /></Field>
+      <Field label="Model"><TextInput style={styles.input} value={model} onChangeText={setModel} autoCapitalize="words" placeholder="Vios" placeholderTextColor="#94A3B8" /></Field>
+      <Field label="Year"><TextInput style={styles.input} value={year} onChangeText={setYear} keyboardType="numeric" maxLength={4} placeholder="2022" placeholderTextColor="#94A3B8" /></Field>
+      <View style={styles.info}><Ionicons name="information-circle" size={20} color="#245FF2" /><Text style={styles.infoText}>Only the stored vehicle details are shown here. Service history and repair progress come from your workshop records.</Text></View>
+      <TouchableOpacity style={[styles.save, loading && styles.disabled]} onPress={save} disabled={loading}>{loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save changes</Text>}</TouchableOpacity>
+      <TouchableOpacity style={styles.cancel} onPress={() => navigation.goBack()} disabled={loading}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+    </ScrollView>
+  </KeyboardAvoidingView>;
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) { return <View><Text style={styles.label}>{label}</Text>{children}</View>; }
+const styles = StyleSheet.create({ page: { flex: 1, backgroundColor: '#F1F5F9' }, content: { padding: 20 }, header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 24 }, title: { fontSize: 20, fontWeight: '700', color: '#0F172A' }, label: { fontSize: 14, fontWeight: '600', color: '#334155', marginBottom: 6, marginTop: 16 }, input: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, color: '#0F172A' }, info: { flexDirection: 'row', alignItems: 'flex-start', backgroundColor: '#EFF6FF', padding: 16, borderRadius: 12, marginTop: 24, gap: 10 }, infoText: { flex: 1, fontSize: 13, color: '#1E40AF', lineHeight: 18 }, save: { backgroundColor: '#245FF2', paddingVertical: 16, borderRadius: 14, alignItems: 'center', marginTop: 28 }, disabled: { backgroundColor: '#93B4F8' }, saveText: { fontSize: 16, fontWeight: '700', color: '#FFF' }, cancel: { paddingVertical: 16, alignItems: 'center', marginTop: 12 }, cancelText: { fontSize: 16, fontWeight: '600', color: '#64748B' } });

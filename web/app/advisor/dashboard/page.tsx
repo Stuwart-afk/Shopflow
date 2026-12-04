@@ -1,217 +1,228 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { staffApi } from '@/lib/api';
 
-const navItems = ['Overview', 'Appointments', 'Customers', 'Vehicles', 'Job board', 'Assignments', 'Reports', 'Settings'];
+const labels: Record<string, string> = {
+  requested: 'Requested',
+  confirmed: 'Confirmed',
+  cancelled: 'Cancelled',
+  received: 'Received',
+  inspection: 'Inspection',
+  awaiting_approval: 'Awaiting approval',
+  scheduled: 'Scheduled',
+  in_progress: 'In progress',
+  quality_check: 'Quality check',
+  ready_for_pickup: 'Ready for pickup',
+  delivered: 'Delivered',
+  on_hold: 'On hold',
+};
 
-const appointments = [
-  ['09:00', 'Maria Santos · NCD 4821', 'Brake inspection', 'Confirmed'],
-  ['10:00', 'Carlo Dela Cruz · NFP 7312', 'Oil change', 'Confirmed'],
-  ['11:00', 'Liza Garcia · ABL 2198', 'AC diagnosis', 'Requested'],
-  ['13:00', 'Paolo Mendoza · NHT 6084', 'Periodic maintenance', 'Confirmed'],
-];
+type ModalKind = 'job' | 'estimate' | 'reschedule' | null;
 
-const activeJobs = [
-  ['SF-2026-0001 / NCD 4821', 'Maria Santos', 'Front brakes', 'Rafael Cruz', 'Awaiting Approval', 'Review estimate →'],
-  ['SF-2026-0002 / NFP 7312', 'Carlo Dela Cruz', 'Oil & filter', 'Ben Torres', 'In Progress', 'View job →'],
-  ['SF-2026-0003 / ABL 2198', 'Liza Garcia', 'AC diagnosis', 'Joey Lim', 'On Hold · parts', 'Review hold →'],
-];
+type ModalState = {
+  kind: ModalKind;
+  appointment?: any;
+  job?: any;
+};
 
-function formatCebuTime(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Manila',
-    weekday: 'short',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).formatToParts(date).reduce<Record<string, string>>((result, part) => {
-    result[part.type] = part.value;
-    return result;
-  }, {});
-
-  return `${parts.weekday}, ${parts.day} ${parts.month} ${parts.year} · ${parts.hour}:${parts.minute} ${parts.dayPeriod} · Asia/Cebu`;
+function toLocalDateTime(value?: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  const offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60_000).toISOString().slice(0, 16);
 }
 
 export default function AdvisorDashboard() {
   const [user, setUser] = useState<any>(null);
-  const [activeNav, setActiveNav] = useState('Overview');
-  const [cebuTime, setCebuTime] = useState('');
+  const [appointments, setAppointments] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [mechanics, setMechanics] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [modal, setModal] = useState<ModalState>({ kind: null });
+  const [saving, setSaving] = useState(false);
+  const [complaint, setComplaint] = useState('');
+  const [estimateDescription, setEstimateDescription] = useState('');
+  const [laborDescription, setLaborDescription] = useState('Labor');
+  const [laborAmount, setLaborAmount] = useState('800');
+  const [partsDescription, setPartsDescription] = useState('Parts');
+  const [partsQuantity, setPartsQuantity] = useState('1');
+  const [partsUnitPrice, setPartsUnitPrice] = useState('1500');
+  const [rescheduleDate, setRescheduleDate] = useState('');
   const router = useRouter();
 
+  const load = useCallback(async () => {
+    try {
+      setError('');
+      const [a, j, m] = await Promise.all([staffApi.appointments(), staffApi.repairJobs(), staffApi.mechanics()]);
+      setAppointments(a);
+      setJobs(j);
+      setMechanics(m);
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'Cannot load the live workshop data.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    const storedUser = localStorage.getItem('user');
-    if (!storedUser) {
+    const stored = localStorage.getItem('user');
+    if (!stored) {
       router.push('/login');
       return;
     }
-
     try {
-      const parsedUser = JSON.parse(storedUser);
-      if (parsedUser.role !== 'service_advisor') {
+      const parsed = JSON.parse(stored);
+      if (parsed.role !== 'service_advisor') {
         router.push('/login');
         return;
       }
-      setUser(parsedUser);
+      setUser(parsed);
+      load();
     } catch {
-      localStorage.removeItem('user');
       router.push('/login');
     }
-  }, [router]);
+  }, [router, load]);
 
-  useEffect(() => {
-    const updateClock = () => setCebuTime(formatCebuTime());
-    updateClock();
-    const interval = window.setInterval(updateClock, 60_000);
-    return () => window.clearInterval(interval);
-  }, []);
+  const action = async (fn: () => Promise<any>) => {
+    try {
+      setError('');
+      await fn();
+      await load();
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'Action failed.');
+    }
+  };
 
-  const handleLogout = () => {
+  const openJobModal = (appointment: any) => {
+    setComplaint('');
+    setModal({ kind: 'job', appointment });
+  };
+
+  const openEstimateModal = (job: any) => {
+    setEstimateDescription('');
+    setLaborDescription('Labor');
+    setLaborAmount('800');
+    setPartsDescription('Parts');
+    setPartsQuantity('1');
+    setPartsUnitPrice('1500');
+    setModal({ kind: 'estimate', job });
+  };
+
+  const openRescheduleModal = (appointment: any) => {
+    setRescheduleDate(toLocalDateTime(appointment.start_at));
+    setModal({ kind: 'reschedule', appointment });
+  };
+
+  const closeModal = () => {
+    if (!saving) setModal({ kind: null });
+  };
+
+  const submitModal = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      if (modal.kind === 'job' && modal.appointment) {
+        if (!complaint.trim()) throw new Error('Enter the customer concern before creating the job.');
+        await staffApi.createRepairJob({ appointment_id: modal.appointment.id, complaint: complaint.trim() });
+      }
+      if (modal.kind === 'estimate' && modal.job) {
+        const labor = Number(laborAmount);
+        const quantity = Number(partsQuantity);
+        const unitPrice = Number(partsUnitPrice);
+        if (!estimateDescription.trim()) throw new Error('Enter a repair recommendation.');
+        if (!Number.isInteger(labor) || labor < 0) throw new Error('Labor amount must be a whole peso amount.');
+        if (!Number.isInteger(quantity) || quantity < 1) throw new Error('Parts quantity must be at least 1.');
+        if (!Number.isInteger(unitPrice) || unitPrice < 0) throw new Error('Parts price must be a whole peso amount.');
+        const items = [
+          { description: laborDescription.trim() || 'Labor', quantity: 1, unit_price: labor, item_type: 'labor' as const },
+          ...(unitPrice > 0 ? [{ description: partsDescription.trim() || 'Parts', quantity, unit_price: unitPrice, item_type: 'part' as const }] : []),
+        ];
+        await staffApi.createEstimate(modal.job.id, {
+          description: estimateDescription.trim(),
+          labor_amount: labor,
+          parts_amount: quantity * unitPrice,
+          items,
+        });
+      }
+      if (modal.kind === 'reschedule' && modal.appointment) {
+        if (!rescheduleDate) throw new Error('Choose a new appointment date and time.');
+        await staffApi.rescheduleAppointment(modal.appointment.id, new Date(rescheduleDate).toISOString());
+      }
+      setModal({ kind: null });
+      await load();
+    } catch (e: any) {
+      setError(e?.response?.data?.message || e?.message || 'Action failed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const logout = () => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('user');
     router.push('/login');
   };
 
-  const handleAction = (label: string) => {
-    window.alert(`${label} is ready to be connected to a route.`);
-  };
+  const activeJobs = useMemo(() => jobs.filter((j) => !['delivered', 'cancelled'].includes(j.status)), [jobs]);
 
   if (!user) return <div className="min-h-screen bg-slate-100 p-8 text-sm text-slate-500">Loading...</div>;
+
+  const requested = appointments.filter((a) => a.status === 'requested').length;
+  const unassigned = activeJobs.filter((j) => !j.assigned_mechanic_id).length;
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
       <div className="flex min-h-screen">
-        <aside className="hidden w-52 shrink-0 flex-col bg-slate-900 px-4 py-7 text-white lg:flex">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-blue-600">
-              <div className="h-3 w-3 rounded-full bg-blue-600" />
-            </div>
-            <div className="text-xl font-bold tracking-tight">ShopFlow.</div>
-          </div>
-
-          <div className="mt-7 text-xs leading-5">
-            <div className="font-bold">Stuwart Auto Care</div>
-            <div className="text-slate-400">Cebu City, Philippines</div>
-          </div>
-
-          <nav className="mt-7 flex flex-col gap-1.5">
-            {navItems.map((item) => (
-              <button
-                key={item}
-                onClick={() => setActiveNav(item)}
-                className={`h-11 rounded-lg px-4 text-left text-xs transition ${activeNav === item ? 'bg-blue-600 font-bold text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
-              >
-                {item}
-              </button>
+        <aside className="hidden w-56 shrink-0 flex-col bg-slate-900 px-4 py-7 text-white lg:flex">
+          <div className="text-xl font-bold">ShopFlow.</div>
+          <div className="mt-8 text-xs"><b>Workshop operations</b><div className="mt-1 text-slate-400">Cebu City · Live database</div></div>
+          <nav className="mt-8 space-y-2">
+            {['Overview', 'Appointments', 'Repair jobs', 'Mechanics', 'Reports'].map((item) => (
+              <a key={item} href={item === 'Reports' ? '/advisor/reports' : `/advisor/dashboard#${item === 'Appointments' ? 'appointments' : item === 'Repair jobs' ? 'repair-jobs' : item === 'Mechanics' ? 'mechanics' : 'overview'}`} className={`block rounded-lg px-4 py-3 text-xs hover:bg-slate-800 hover:text-white ${item === 'Overview' ? 'bg-blue-600 font-bold text-white' : 'text-slate-400'}`}>{item}</a>
             ))}
           </nav>
-
-          <div className="mt-auto text-xs leading-5">
-            <div className="text-slate-400">● Live workshop · Cebu time</div>
-            <div className="mt-4 font-bold">{user.name || 'Ana Reyes'}</div>
-            <button onClick={handleLogout} className="text-left text-slate-400 hover:text-white">Service advisor · Sign out</button>
-          </div>
+          <div className="mt-auto text-xs"><div className="font-bold">{user.name}</div><button onClick={logout} className="mt-1 text-slate-400 hover:text-white">Service advisor · Sign out</button></div>
         </aside>
 
         <main className="min-w-0 flex-1">
-          <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 bg-white px-5 py-4 lg:px-7">
-            <button onClick={() => handleAction('Search')} className="text-left text-xs text-slate-500">
-              Search jobs, customers or plates <span className="ml-5 rounded border border-slate-200 px-1.5 py-0.5">⌘ K</span>
-            </button>
-            <div className="text-xs text-slate-500">{cebuTime || 'Loading time...'} <span className="mx-4">/</span> AR</div>
-          </header>
+          <header className="flex items-center justify-between bg-white px-5 py-4 lg:px-8"><div className="text-xs text-slate-500">Advisor dispatch workspace</div><button onClick={() => { setLoading(true); load(); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold hover:border-blue-600">Refresh</button></header><nav className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-5 py-3 lg:hidden"><a href="/advisor/dashboard#overview" className="whitespace-nowrap rounded bg-blue-600 px-3 py-2 text-xs font-bold text-white">Overview</a><a href="/advisor/dashboard#appointments" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Appointments</a><a href="/advisor/dashboard#repair-jobs" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Repair jobs</a><a href="/advisor/dashboard#mechanics" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Mechanics</a><a href="/advisor/reports" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Reports</a></nav>
+          <div id="overview" className="space-y-5 p-5 lg:p-8">
+            <div><div className="font-mono text-xs text-blue-600">W02 / WORKSHOP OPERATIONS</div><h1 className="mt-1 text-3xl font-bold">Good morning, {user.name}.</h1><p className="mt-1 text-xs text-slate-500">Coordinate customers, bays, and mechanics from one live queue.</p></div>
+            {error && <div className="flex items-start justify-between gap-4 rounded-lg border border-red-100 bg-red-50 p-3 text-xs text-red-700"><span>{error}</span><button onClick={() => setError('')} className="font-bold">Dismiss</button></div>}
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4"><Stat value={String(appointments.length)} label="Appointments" /><Stat value={String(requested)} label="Needs confirmation" /><Stat value={String(activeJobs.length)} label="Open repair jobs" /><Stat value={String(unassigned)} label="Unassigned jobs" /></div>
 
-          <div className="space-y-5 p-5 lg:p-7">
-            <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
-              <div>
-                <div className="font-mono text-xs text-blue-600">W02 / WORKSHOP OPERATIONS</div>
-                <h1 className="mt-1 text-3xl font-bold leading-10">Good morning, {user.name || 'Ana'}.</h1>
-                <p className="text-xs leading-5 text-slate-500">Your workshop at a glance · {cebuTime || 'Loading time...'} · Live workspace</p>
-              </div>
-              <button onClick={() => handleAction('New appointment')} className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700">＋ New appointment</button>
-            </section>
+            <div id="appointments"><Panel title="Appointment queue">
+              <div className="overflow-x-auto"><div className="min-w-[760px]"><div className="grid grid-cols-[150px_1.4fr_1fr_110px_220px] gap-3 bg-slate-100 p-3 text-[10px] font-bold text-slate-500"><div>DATE / TIME</div><div>CUSTOMER / VEHICLE</div><div>SERVICE</div><div>STATUS</div><div>ADVISOR ACTIONS</div></div>
+                {loading ? <div className="p-5 text-xs text-slate-500">Loading appointments...</div> : appointments.map((a) => <div key={a.id} className="grid grid-cols-[150px_1.4fr_1fr_110px_220px] items-center gap-3 border-b border-slate-200 bg-white p-3 text-xs"><div className="font-semibold text-blue-600">{new Date(a.start_at).toLocaleString()}</div><div><b>{a.customer?.user?.name}</b><div className="text-slate-500">{a.vehicle?.year} {a.vehicle?.make} {a.vehicle?.model} · {a.vehicle?.plate_number}</div></div><div>{a.service?.name}</div><div><Status label={labels[a.status] || a.status} /></div><div className="flex flex-wrap gap-2">{a.status === 'requested' && <button onClick={() => action(() => staffApi.confirmAppointment(a.id))} className="rounded bg-blue-600 px-2 py-1 text-[11px] font-bold text-white">Confirm</button>}{['requested', 'confirmed'].includes(a.status) && <><button onClick={() => openRescheduleModal(a)} className="rounded border border-slate-200 px-2 py-1 text-[11px]">Reschedule</button><button onClick={() => action(() => staffApi.cancelAppointment(a.id))} className="rounded border border-slate-200 px-2 py-1 text-[11px]">Cancel</button></>}{a.status === 'confirmed' && !jobs.some((j) => j.appointment_id === a.id) && <button onClick={() => openJobModal(a)} className="rounded border border-blue-200 px-2 py-1 text-[11px] text-blue-600">Create job</button>}</div></div>)}
+              </div></div>
+            </Panel></div>
 
-            <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-              <Stat icon="◷" value="08" label="Appointments today" />
-              <Stat icon="⌁" value="08" label="Vehicles in service" />
-              <Stat icon="◇" value="01" label="Awaiting approval" />
-              <Stat icon="◉" value="02" label="In progress" />
-              <Stat icon="△" value="01" label="On hold" />
-              <Stat icon="✓" value="01" label="Ready for pickup" />
-            </section>
-
-            <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-              <Panel title="Today's appointments">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-500">8 bookings · 3 bays</span>
-                  <button onClick={() => handleAction('View calendar')} className="text-xs text-blue-600">View calendar →</button>
-                </div>
-                <TableHeader columns={['TIME', 'CUSTOMER / VEHICLE', 'SERVICE', 'STATE']} />
-                {appointments.map(([time, customer, service, state], index) => (
-                  <div key={time} className={`grid grid-cols-4 gap-2 border-b border-slate-200 p-3 text-xs ${index === 0 ? 'bg-indigo-50' : 'bg-white'}`}>
-                    <div className="font-bold text-blue-600">{time}</div><div>{customer}</div><div>{service}</div><div>{state}</div>
-                  </div>
-                ))}
-              </Panel>
-
-              <div className="space-y-4">
-                <Panel title="Mechanic workload">
-                  <div className="space-y-2 text-xs leading-5">
-                    <Workload name="Rafael Cruz" detail="2 jobs · 1 pending approval" />
-                    <Workload name="Ben Torres" detail="2 jobs · Available at 11:00" />
-                    <Workload name="Joey Lim" detail="1 job · On hold" />
-                    <ActionButton label="Manage assignments" onClick={handleAction} />
-                  </div>
-                </Panel>
-                <div className="rounded-lg bg-orange-100 p-3 text-xs leading-4 text-yellow-700">Approval needed: E-0001 v1 / ₱2,300 sent to Maria Santos at 10:05 AM. Work is blocked until approved.</div>
-              </div>
-            </section>
-
-            <Panel title="Active jobs">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-500">8 open records · showing the next 3 actions</span>
-                <ActionButton label="＋ New job" onClick={handleAction} />
-              </div>
-              <div className="overflow-x-auto">
-                <div className="min-w-[850px]">
-                  <TableHeader columns={['JOB / PLATE', 'CUSTOMER', 'SERVICE', 'MECHANIC', 'STATUS', 'NEXT ACTION']} />
-                  {activeJobs.map((job, index) => (
-                    <div key={job[0]} className={`grid grid-cols-6 gap-3 border-b border-slate-200 p-3 text-xs ${index === 0 ? 'bg-indigo-50' : 'bg-white'}`}>
-                      {job.map((value, valueIndex) => valueIndex === 0 ? <div key={value} className="font-bold text-blue-600">{value}</div> : <div key={value}>{value}</div>)}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </Panel>
-
-            <p className="text-[10px] text-slate-500">Illustrative operational data · Status updates and approvals remain attached to each job record.</p>
+            <div id="repair-jobs"><Panel title="Dispatch board"><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{activeJobs.map((job) => <div key={job.id} className="rounded-xl border border-slate-200 p-4"><div className="flex justify-between"><b className="font-mono text-xs text-blue-600">{job.job_number}</b><Status label={labels[job.status] || job.status} /></div><h3 className="mt-3 font-bold">{job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}</h3><p className="mt-1 text-xs text-slate-500">{job.appointment?.customer?.user?.name} · {job.vehicle?.plate_number}</p><p className="mt-3 text-xs">{job.complaint}</p><label className="mt-4 block text-[11px] font-bold text-slate-500">ASSIGN MECHANIC<select value={job.assigned_mechanic_id || ''} onChange={(e) => e.target.value && action(() => staffApi.assignRepairJob(job.id, e.target.value))} className="mt-1 w-full rounded border border-slate-200 bg-white p-2 text-xs"><option value="">Select mechanic</option>{mechanics.map((m) => <option value={m.id} key={m.id}>{m.name} · {m.email}</option>)}</select></label><div className="mt-3 flex items-center justify-between gap-2"><span className="text-[11px] text-slate-500">Estimate: {job.estimate ? `Revision ${job.estimate.revisions?.length || 1} · ₱${job.estimate.total_amount.toLocaleString()} · ${job.estimate.status}` : 'Not prepared'}</span><button onClick={() => openEstimateModal(job)} className="rounded border border-blue-200 px-2 py-1 text-[11px] text-blue-600">{job.estimate ? 'Revise estimate' : 'Prepare estimate'}</button></div></div>)}{!loading && activeJobs.length === 0 && <p className="text-xs text-slate-500">No active repair jobs yet.</p>}</div></Panel></div>
           </div>
         </main>
       </div>
+
+      {modal.kind && <Modal title={modal.kind === 'job' ? 'Create repair job' : modal.kind === 'estimate' ? 'Prepare repair estimate' : 'Reschedule appointment'} onClose={closeModal}>
+        <form onSubmit={submitModal} className="space-y-4">
+          {modal.kind === 'job' && <><div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><b>{modal.appointment?.customer?.user?.name}</b><div>{modal.appointment?.vehicle?.year} {modal.appointment?.vehicle?.make} {modal.appointment?.vehicle?.model} · {modal.appointment?.vehicle?.plate_number}</div></div><Field label="Customer concern"><textarea required autoFocus value={complaint} onChange={(e) => setComplaint(e.target.value)} rows={5} maxLength={2000} placeholder="Describe the customer's reported concern..." className="input-style resize-none" /></Field></>}
+          {modal.kind === 'estimate' && <><div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><b>{modal.job?.job_number}</b><div>{modal.job?.vehicle?.year} {modal.job?.vehicle?.make} {modal.job?.vehicle?.model} · {modal.job?.vehicle?.plate_number}</div></div><Field label="Recommended repair"><textarea required autoFocus value={estimateDescription} onChange={(e) => setEstimateDescription(e.target.value)} rows={3} maxLength={2000} placeholder="Explain the recommended repair..." className="input-style resize-none" /></Field><div className="grid gap-3 sm:grid-cols-2"><Field label="Labor description"><input value={laborDescription} onChange={(e) => setLaborDescription(e.target.value)} className="input-style" /></Field><Field label="Labor amount (₱)"><input required type="number" min="0" step="1" value={laborAmount} onChange={(e) => setLaborAmount(e.target.value)} className="input-style" /></Field><Field label="Parts description"><input value={partsDescription} onChange={(e) => setPartsDescription(e.target.value)} className="input-style" /></Field><Field label="Parts quantity"><input required type="number" min="1" step="1" value={partsQuantity} onChange={(e) => setPartsQuantity(e.target.value)} className="input-style" /></Field><Field label="Parts unit price (₱)"><input required type="number" min="0" step="1" value={partsUnitPrice} onChange={(e) => setPartsUnitPrice(e.target.value)} className="input-style" /></Field></div><div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800">Estimated total: <b>₱{(Math.max(0, Number(laborAmount) || 0) + Math.max(0, Number(partsQuantity) || 0) * Math.max(0, Number(partsUnitPrice) || 0)).toLocaleString()}</b></div></>}
+          {modal.kind === 'reschedule' && <><div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><b>{modal.appointment?.customer?.user?.name}</b><div>Current: {new Date(modal.appointment?.start_at).toLocaleString()}</div></div><Field label="New date and time"><input required autoFocus type="datetime-local" value={rescheduleDate} onChange={(e) => setRescheduleDate(e.target.value)} className="input-style" /></Field><p className="text-[11px] text-slate-500">The backend will validate operating hours, closed days, capacity, and conflicts before saving.</p></>}
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" onClick={closeModal} disabled={saving} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Cancel</button><button type="submit" disabled={saving} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-60">{saving ? 'Saving...' : modal.kind === 'job' ? 'Create repair job' : modal.kind === 'estimate' ? 'Send estimate' : 'Save new schedule'}</button></div>
+        </form>
+      </Modal>}
     </div>
   );
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="rounded-2xl border border-slate-200 bg-white p-3.5"><h2 className="mb-3 text-base font-bold leading-5">{title}</h2>{children}</section>;
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="advisor-modal-title"><div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"><div className="mb-5 flex items-start justify-between gap-4"><h2 id="advisor-modal-title" className="text-xl font-bold">{title}</h2><button onClick={onClose} className="rounded-lg px-2 py-1 text-xl leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close dialog">×</button></div>{children}</div></div>;
 }
 
-function Stat({ icon, value, label }: { icon: string; value: string; label: string }) {
-  return <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="mb-2 text-xl text-blue-600">{icon}</div><div className="text-3xl font-bold leading-10">{value}</div><div className="text-[10px] text-slate-500">{label}</div></div>;
-}
+function Field({ label, children }: { label: string; children: ReactNode }) { return <label className="block text-xs font-bold text-slate-600">{label}<span className="mt-1 block">{children}</span></label>; }
 
-function TableHeader({ columns }: { columns: string[] }) {
-  return <div className="grid gap-2 bg-slate-100 p-3 text-[10px] font-bold text-slate-500" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>{columns.map((column) => <div key={column}>{column}</div>)}</div>;
-}
-
-function Workload({ name, detail }: { name: string; detail: string }) {
-  return <div><span className="text-slate-500">{name} / </span><span className="font-semibold text-slate-800">{detail}</span></div>;
-}
-
-function ActionButton({ label, onClick }: { label: string; onClick: (label: string) => void }) {
-  return <button onClick={() => onClick(label)} className="min-h-9 rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-800 hover:border-blue-600 hover:text-blue-600">{label}</button>;
-}
+function Panel({ title, children }: { title: string; children: ReactNode }) { return <section className="rounded-2xl border border-slate-200 bg-white p-4"><h2 className="mb-3 text-base font-bold">{title}</h2>{children}</section>; }
+function Stat({ value, label }: { value: string; label: string }) { return <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-3xl font-bold">{value}</div><div className="mt-1 text-xs text-slate-500">{label}</div></div>; }
+function Status({ label }: { label: string }) { return <span className="inline-flex rounded-full bg-indigo-50 px-2 py-1 text-[11px] font-bold text-blue-600">{label}</span>; }

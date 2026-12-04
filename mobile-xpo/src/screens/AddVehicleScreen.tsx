@@ -64,7 +64,7 @@ export default function AddVehicleScreen({ navigation }: any) {
     setLoading(true);
 
     try {
-      const token = await AsyncStorage.getItem('token');
+      const token = await AsyncStorage.getItem('access_token');
 
       // Build the data object to send to the backend.
       // The backend expects: plate_number, make, model, year, odometer

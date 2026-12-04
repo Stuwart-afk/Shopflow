@@ -10,9 +10,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SvgXml } from 'react-native-svg';
-import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_URL } from '../config';
+import { api } from '../api';
 
 
 // ── Your wrench logo as SVG XML ────────────────────────────────
@@ -24,6 +23,9 @@ const LOGO_SVG = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xm
 export default function HomeScreen({ navigation }: any) {
   const [userName, setUserName] = useState('Customer');
   const [vehicles, setVehicles] = useState<any[]>([]);
+  const [activeJob, setActiveJob] = useState<any>(null);
+  const [upcomingAppointment, setUpcomingAppointment] = useState<any>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -44,12 +46,16 @@ export default function HomeScreen({ navigation }: any) {
         return;
       }
 
-      // Same endpoint you debugged in Flutter
-      const response = await axios.get(`${API_URL}/vehicle`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      setVehicles(response.data?.data ?? []);
+      const [vehicleResponse, jobs, appointments, notifications] = await Promise.all([
+        api.getVehicles(),
+        api.getRepairJobs(),
+        api.getAppointments(),
+        api.getNotifications(),
+      ]);
+      setVehicles(vehicleResponse);
+      setActiveJob(jobs.find((job: any) => !['delivered', 'cancelled'].includes(job.status)) ?? null);
+      setUpcomingAppointment(appointments.filter((item: any) => !['cancelled', 'completed'].includes(item.status) && new Date(item.start_at) >= new Date()).sort((a: any, b: any) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime())[0] ?? null);
+      setUnreadCount(notifications.filter((item: any) => !item.read_at).length);
       setIsLoading(false);
     } catch (error: any) {
       if (error.response?.status === 401) {
@@ -152,10 +158,10 @@ export default function HomeScreen({ navigation }: any) {
             color="#245FF2"
             style={styles.notifIcon}
           />
-          <Text style={styles.notifText}>You have 2 unread updates</Text>
-          <View style={styles.notifBadge}>
-            <Text style={styles.notifBadgeText}>2</Text>
-          </View>
+          <Text style={styles.notifText}>{unreadCount ? `You have ${unreadCount} unread update${unreadCount === 1 ? '' : 's'}` : 'You are all caught up'}</Text>
+          {unreadCount > 0 && <View style={styles.notifBadge}>
+            <Text style={styles.notifBadgeText}>{unreadCount}</Text>
+          </View>}
         </View>
 
         {/* 3. Vehicle card */}
@@ -178,7 +184,7 @@ export default function HomeScreen({ navigation }: any) {
               </Text>
             </View>
           </View>
-          <TouchableOpacity>
+          <TouchableOpacity onPress={() => navigation.navigate('CustomerShell', { screen: 'Vehicles' })}>
             <Text style={styles.linkText}>
               Manage vehicles & service history →
             </Text>
@@ -186,57 +192,56 @@ export default function HomeScreen({ navigation }: any) {
         </View>
 
         {/* 4. Active job card (dark) */}
-        <View style={styles.darkCard}>
+        {activeJob ? <View style={styles.darkCard}>
           <View style={styles.darkCardTop}>
-            <Text style={styles.jobNumber}>SF-2026-0001</Text>
+            <Text style={styles.jobNumber}>{activeJob.job_number}</Text>
             <View style={styles.yellowBadge}>
-              <Text style={styles.yellowBadgeText}>Action needed</Text>
+              <Text style={styles.yellowBadgeText}>{activeJob.status.replaceAll('_', ' ')}</Text>
             </View>
           </View>
-          <Text style={styles.darkCardTitle}>Your estimate is ready.</Text>
+          <Text style={styles.darkCardTitle}>{activeJob.estimate ? 'Your estimate is ready.' : 'Your repair is in progress.'}</Text>
           <Text style={styles.darkCardDesc}>
-            Front brake pad replacement · ₱2,300. Review the scope before the
-            workshop starts.
+            {activeJob.estimate ? `${activeJob.estimate.description} · ₱${Number(activeJob.estimate.total_amount).toLocaleString()}. Review the scope before the workshop starts.` : 'Follow the latest inspection, work performed, and customer updates from your repair record.'}
           </Text>
-          <TouchableOpacity style={styles.blueButton}>
-            <Text style={styles.blueButtonText}>Review estimate →</Text>
+          <TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('RepairTracking')}>
+            <Text style={styles.blueButtonText}>{activeJob.estimate ? 'Review estimate →' : 'Track repair →'}</Text>
           </TouchableOpacity>
           <Text style={styles.darkCardFooter}>
-            Awaiting Approval · Updated today, 10:05 AM
+            {activeJob.status.replaceAll('_', ' ')} · Updated {new Date(activeJob.updated_at || activeJob.created_at).toLocaleString()}
           </Text>
-        </View>
+        </View> : <View style={styles.darkCard}><Text style={styles.darkCardTitle}>No active repair</Text><Text style={styles.darkCardDesc}>When the workshop creates a repair job, its live status and estimate will appear here.</Text><TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}><Text style={styles.blueButtonText}>Book a service →</Text></TouchableOpacity></View>}
 
         {/* 5. Appointment card */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Upcoming appointment</Text>
-          <View style={styles.apptTop}>
-            <Text style={styles.apptDate}>30 Oct · 3:00 PM</Text>
+          {upcomingAppointment ? <><View style={styles.apptTop}>
+            <Text style={styles.apptDate}>{new Date(upcomingAppointment.start_at).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })} · {new Date(upcomingAppointment.start_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
             <View style={styles.yellowBadge}>
-              <Text style={styles.yellowBadgeText}>Requested</Text>
+              <Text style={styles.yellowBadgeText}>{upcomingAppointment.status}</Text>
             </View>
           </View>
           <Text style={styles.apptService}>
-            Oil & filter service · Toyota Vios
+            {upcomingAppointment.service?.name || 'Service appointment'} · {upcomingAppointment.vehicle?.make} {upcomingAppointment.vehicle?.model}
           </Text>
           <Text style={styles.apptRef}>
-            <Text style={styles.apptRefGray}>AP-2026-0052 / </Text>
+            <Text style={styles.apptRefGray}>AP-{upcomingAppointment.id.slice(0, 8).toUpperCase()} / </Text>
             <Text style={styles.apptRefBold}>
-              Awaiting shop confirmation
+              {upcomingAppointment.status}
             </Text>
-          </Text>
-          <TouchableOpacity>
+          </Text></> : <Text style={styles.vehicleDetails}>No upcoming appointments. Book a service when your vehicle needs attention.</Text>}
+          <TouchableOpacity onPress={() => navigation.navigate('CustomerShell', { screen: 'Bookings' })}>
             <Text style={styles.linkText}>Manage appointment →</Text>
           </TouchableOpacity>
         </View>
 
         {/* 6. Book a service button */}
-        <TouchableOpacity style={styles.blueButton}>
+        <TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}>
           <Text style={styles.blueButtonText}>＋ Book a service</Text>
         </TouchableOpacity>
 
         {/* 7. Footer */}
         <Text style={styles.footer}>
-          Santos Auto Care · Mon–Sat, 8 AM–5 PM
+          Santos Auto Care · Live workshop availability
         </Text>
       </ScrollView>
     </SafeAreaView>

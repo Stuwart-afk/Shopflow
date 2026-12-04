@@ -1,0 +1,50 @@
+import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/guards/jwt.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { Role } from '../auth/enums/role.enum.js';
+import { AssignRepairJobDto, CreateJobNoteDto, CreateRepairJobDto, UpdateRepairDocumentationDto, UpdateRepairStatusDto } from './dto/repair-job.dto.js';
+import { CreateEstimateDto, DecideEstimateDto } from './dto/estimate.dto.js';
+import { RepairJobService } from './repair-job.service.js';
+
+@Controller('repair-jobs')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class RepairJobController {
+  constructor(private readonly jobs: RepairJobService) {}
+  @Post()
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  create(@Req() req: any, @Body() dto: CreateRepairJobDto) { return this.jobs.create(req.user.userId, dto); }
+  @Get()
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  listForStaff() { return this.jobs.listForStaff(); }
+  @Get('mechanics')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  listMechanics() { return this.jobs.listMechanics(); }
+  @Get('me')
+  @Roles(Role.CUSTOMER)
+  listMine(@Req() req: any) { return this.jobs.listForCustomer(req.user.userId); }
+  @Get('me/:id')
+  @Roles(Role.CUSTOMER)
+  getMine(@Req() req: any, @Param('id') id: string) { return this.jobs.getForCustomer(req.user.userId, id); }
+  @Get('assigned')
+  @Roles(Role.MECHANIC)
+  listAssigned(@Req() req: any) { return this.jobs.listAssigned(req.user.userId); }
+  @Patch(':id/assign')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  assign(@Req() req: any, @Param('id') id: string, @Body() dto: AssignRepairJobDto) { return this.jobs.assign(req.user.userId, id, dto); }
+  @Post(':id/estimate')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  createEstimate(@Req() req: any, @Param('id') id: string, @Body() dto: CreateEstimateDto) { return this.jobs.createEstimate(req.user.userId, id, dto); }
+  @Post(':id/estimate/decision')
+  @Roles(Role.CUSTOMER)
+  decideEstimate(@Req() req: any, @Param('id') id: string, @Body() dto: DecideEstimateDto) { return this.jobs.decideEstimate(req.user.userId, id, dto); }
+  @Patch(':id/status')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
+  updateStatus(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateRepairStatusDto) { return this.jobs.updateStatus(req.user.userId, req.user.role, id, dto); }
+  @Patch(':id/documentation')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
+  updateDocumentation(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateRepairDocumentationDto) { return this.jobs.updateDocumentation(req.user.userId, req.user.role, id, dto); }
+  @Post(':id/notes')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
+  addNote(@Req() req: any, @Param('id') id: string, @Body() dto: CreateJobNoteDto) { return this.jobs.addNote(req.user.userId, req.user.role, id, dto); }
+}

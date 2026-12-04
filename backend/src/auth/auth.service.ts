@@ -9,6 +9,8 @@ import { LoginDto } from './dto/login.dto.js';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Role } from './enums/role.enum.js';
+import { RequestPasswordResetDto, ResetPasswordDto } from './dto/password-reset.dto.js';
+import { createHash, randomBytes } from 'node:crypto';
 
 @Injectable()
 export class AuthService {
@@ -34,7 +36,10 @@ export class AuthService {
         name: dto.name,
         email: dto.email,
         password_hash,
-        role: dto.role ?? Role.CUSTOMER,
+        role: Role.CUSTOMER,
+        customer: {
+          create: {},
+        },
       },
     });
 
@@ -76,5 +81,43 @@ export class AuthService {
         role: user.role,
       },
     };
+  }
+
+  async requestPasswordReset(dto: RequestPasswordResetDto) {
+    const user = await this.prisma.user.findUnique({ where: { email: dto.email.toLowerCase().trim() } });
+    const response: { message: string; reset_token?: string } = {
+      message: 'If an account exists for this email, a password reset token has been created.',
+    };
+    if (!user || !user.is_active) return response;
+
+    await this.prisma.passwordResetToken.deleteMany({ where: { user_id: user.id } });
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    await this.prisma.passwordResetToken.create({
+      data: {
+        user_id: user.id,
+        token_hash: tokenHash,
+        expires_at: new Date(Date.now() + 30 * 60 * 1000),
+      },
+    });
+
+    // Email delivery is not configured in this defense build. Returning the token
+    // keeps the local demonstration functional without storing a raw token.
+    return { ...response, reset_token: rawToken };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    const tokenHash = createHash('sha256').update(dto.token.trim()).digest('hex');
+    const token = await this.prisma.passwordResetToken.findUnique({ where: { token_hash: tokenHash } });
+    if (!token || token.expires_at <= new Date()) {
+      throw new UnauthorizedException('Reset token is invalid or expired');
+    }
+
+    const password_hash = await bcrypt.hash(dto.password, 10);
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: token.user_id }, data: { password_hash } }),
+      this.prisma.passwordResetToken.delete({ where: { id: token.id } }),
+    ]);
+    return { message: 'Password reset successfully. You can now sign in.' };
   }
 }

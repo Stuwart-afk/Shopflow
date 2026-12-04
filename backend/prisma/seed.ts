@@ -12,18 +12,41 @@ async function main() {
 
     console.log('🌱 Seeding database...');
 
+    await prisma.appointment.deleteMany();
+    await prisma.service.deleteMany();
     await prisma.vehicle.deleteMany();
     await prisma.customer.deleteMany();
     await prisma.user.deleteMany();
 
     console.log('🗑️  Cleared old data');
 
+    await prisma.service.createMany({
+        data: [
+            {
+                name: 'Oil Change',
+                description: 'Engine oil and oil filter replacement.',
+                estimated_duration_minutes: 60,
+            },
+            {
+                name: 'Brake Inspection',
+                description: 'Inspection of brake pads, rotors, and brake fluid.',
+                estimated_duration_minutes: 90,
+            },
+            {
+                name: 'Preventive Maintenance',
+                description: 'General inspection and scheduled vehicle maintenance.',
+                estimated_duration_minutes: 120,
+            },
+        ],
+    });
+    console.log('✅ Starter services created');
+
     const saltRounds = 10;
     const adminPassword = await bcrypt.hash('admin12345', saltRounds);
     const advisorPassword = await bcrypt.hash('advisor123', saltRounds);
     const mechanicPassword = await bcrypt.hash('mechanic123', saltRounds);
     const customerPassword = await bcrypt.hash('customer123', saltRounds);
-    const validatorPassword = await bcrypt.hash('validator123', saltRounds);
+
 
     const admin = await prisma.user.create({
         data: {
@@ -44,16 +67,6 @@ async function main() {
         },
     });
     console.log(`✅ Service Advisor: ${advisor.email}`);
-
-    const validator = await prisma.user.create({
-        data: {
-            name: 'Stuwart-Validator',
-            email: 'validator@validator.com',
-            password_hash: validatorPassword,
-            role: 'validator',
-        },
-    });
-    console.log(`✅ Validator: ${validator.email}`);
 
     const mechanic1 = await prisma.user.create({
         data: {

@@ -15,10 +15,14 @@ import {
 import { VehicleService } from './vehicle.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { Role } from '../auth/enums/role.enum.js';
 import { CreateVehicleDto } from './dto/create-vehicle.dto.js';
 
 @Controller('vehicle')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.CUSTOMER)
 export class VehicleController {
     constructor(
         private readonly vehicleService: VehicleService,

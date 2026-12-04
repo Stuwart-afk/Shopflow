@@ -1,0 +1,70 @@
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
+import { api } from '../api';
+
+export default function ProfileScreen({ navigation }: any) {
+  const [profile, setProfile] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const result = await api.getProfile();
+      setProfile(result);
+      setName(result?.name || '');
+      setEmail(result?.email || '');
+      setPhone(result?.phone || '');
+    } catch {
+      Alert.alert('Unable to load profile', 'Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const save = async () => {
+    if (name.trim().length < 2) { Alert.alert('Invalid name', 'Enter your full name.'); return; }
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { Alert.alert('Invalid email', 'Enter a valid email address.'); return; }
+    setSaving(true);
+    try {
+      const result = await api.updateProfile({ name: name.trim(), email: email.trim(), phone: phone.trim() || undefined });
+      const updated = { ...profile, ...result };
+      setProfile(updated);
+      await AsyncStorage.setItem('user', JSON.stringify({ id: updated.id, name: updated.name, email: updated.email, role: updated.role }));
+      setEditing(false);
+      Alert.alert('Profile updated', 'Your account details were saved.');
+    } catch (error: any) {
+      const message = error?.response?.data?.message || 'Could not update your profile.';
+      Alert.alert('Update failed', Array.isArray(message) ? message.join('\n') : message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const logout = async () => {
+    await AsyncStorage.multiRemove(['access_token', 'user', 'user_role', 'user_name']);
+    navigation.getParent()?.replace('Login');
+  };
+
+  if (loading) return <View style={styles.center}><ActivityIndicator color="#245FF2" /></View>;
+
+  return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <View style={styles.hero}><View style={styles.avatar}><Ionicons name="person" size={32} color="#245FF2" /></View><Text style={styles.name}>{profile?.name || 'Customer'}</Text><Text style={styles.email}>{profile?.email || ''}</Text></View>
+    <View style={styles.card}>
+      <View style={styles.cardHeader}><Text style={styles.cardTitle}>Account details</Text><TouchableOpacity onPress={() => setEditing((value) => !value)}><Text style={styles.edit}>{editing ? 'Cancel' : 'Edit'}</Text></TouchableOpacity></View>
+      {editing ? <><Field label="Full name"><TextInput style={styles.input} value={name} onChangeText={setName} autoCapitalize="words" /></Field><Field label="Email"><TextInput style={styles.input} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" /></Field><Field label="Phone"><TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="Optional" placeholderTextColor="#94A3B8" /></Field><TouchableOpacity style={[styles.save, saving && styles.disabled]} onPress={save} disabled={saving}>{saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save profile</Text>}</TouchableOpacity></> : <><Text style={styles.label}>Phone</Text><Text style={styles.value}>{profile?.phone || 'Not provided'}</Text><Text style={styles.label}>Account role</Text><Text style={styles.value}>{profile?.role || 'customer'}</Text></>}
+    </View>
+    <TouchableOpacity style={styles.logout} onPress={logout}><Ionicons name="log-out-outline" size={20} color="#B91C1C" /><Text style={styles.logoutText}>Sign out</Text></TouchableOpacity>
+  </ScrollView></KeyboardAvoidingView>;
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) { return <View><Text style={styles.label}>{label}</Text>{children}</View>; }
+const styles = StyleSheet.create({ page: { flex: 1, backgroundColor: '#F3F6FA' }, content: { padding: 22, paddingBottom: 40 }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F3F6FA' }, hero: { alignItems: 'center', paddingVertical: 28 }, avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#EAF0FF', alignItems: 'center', justifyContent: 'center' }, name: { fontSize: 24, fontWeight: '800', color: '#102A56', marginTop: 14 }, email: { color: '#64748B', marginTop: 5 }, card: { backgroundColor: '#FFF', borderRadius: 16, padding: 18 }, cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, cardTitle: { fontSize: 16, fontWeight: '800', color: '#102A56' }, edit: { color: '#245FF2', fontWeight: '800' }, label: { fontSize: 12, color: '#64748B', marginTop: 16, marginBottom: 5 }, value: { fontSize: 16, fontWeight: '700', color: '#102A56' }, input: { backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#D9E2EF', borderRadius: 10, padding: 12, color: '#102A56', fontSize: 15 }, save: { backgroundColor: '#245FF2', borderRadius: 10, padding: 13, alignItems: 'center', marginTop: 20 }, disabled: { opacity: 0.6 }, saveText: { color: '#FFF', fontWeight: '800' }, logout: { marginTop: 18, backgroundColor: '#FFF1F2', borderRadius: 14, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, logoutText: { color: '#B91C1C', fontWeight: '800' } });

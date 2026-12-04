@@ -9,12 +9,14 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
+import { api } from '../api';
 
 // ── Your computer's IP + backend port ──────────────────────────
 // iPhone is a real device, so we use the actual Wi-Fi IP.
@@ -26,6 +28,13 @@ export default function LoginScreen({ navigation }: any) {
   const [obscurePassword, setObscurePassword] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [forgotMode, setForgotMode] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetStep, setResetStep] = useState<'email' | 'password'>('email');
+  const [resetMessage, setResetMessage] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
 
   // ── Login handler ────────────────────────────────────────────
   const handleLogin = async () => {
@@ -62,6 +71,31 @@ export default function LoginScreen({ navigation }: any) {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleRequestReset = async () => {
+    setResetMessage(''); setResetLoading(true);
+    try {
+      const result = await api.requestPasswordReset(resetEmail.trim());
+      setResetToken(result.reset_token ?? '');
+      setResetMessage(result.reset_token ? 'Demo reset token created. Enter it below with your new password.' : result.message);
+      if (result.reset_token) setResetStep('password');
+    } catch (error: any) {
+      const msg = error.response?.data?.message || 'Unable to create a reset request.';
+      setResetMessage(Array.isArray(msg) ? msg.join(', ') : msg);
+    } finally { setResetLoading(false); }
+  };
+
+  const handleResetPassword = async () => {
+    setResetMessage(''); setResetLoading(true);
+    try {
+      await api.resetPassword(resetToken, newPassword);
+      setForgotMode(false); setResetStep('email'); setResetToken(''); setNewPassword('');
+      Alert.alert('Password updated', 'Your password was reset successfully. You can now sign in.');
+    } catch (error: any) {
+      const msg = error.response?.data?.message || 'Unable to reset the password.';
+      setResetMessage(Array.isArray(msg) ? msg.join(', ') : msg);
+    } finally { setResetLoading(false); }
   };
 
   return (
@@ -150,9 +184,37 @@ export default function LoginScreen({ navigation }: any) {
           </View>
 
           {/* ── Forgot password ────────────────────────────── */}
-          <TouchableOpacity style={styles.forgotButton}>
+          <TouchableOpacity style={styles.forgotButton} onPress={() => { setForgotMode(true); setResetEmail(email); setResetMessage(''); }}>
             <Text style={styles.forgotText}>Forgot password?</Text>
           </TouchableOpacity>
+
+          {forgotMode && (
+            <View style={styles.resetCard}>
+              <View style={styles.resetHeaderRow}>
+                <Text style={styles.resetTitle}>{resetStep === 'email' ? 'Reset your password' : 'Choose a new password'}</Text>
+                <TouchableOpacity onPress={() => setForgotMode(false)}><Ionicons name="close" size={20} color="#64748B" /></TouchableOpacity>
+              </View>
+              {resetStep === 'email' ? (
+                <>
+                  <Text style={styles.resetHint}>Enter your ShopFlow email to create a secure, expiring reset token.</Text>
+                  <TextInput style={styles.input} value={resetEmail} onChangeText={setResetEmail} placeholder="name@shopflow.com" placeholderTextColor="#94A3B8" keyboardType="email-address" autoCapitalize="none" />
+                  <TouchableOpacity style={styles.resetButton} onPress={handleRequestReset} disabled={resetLoading}>
+                    {resetLoading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.signInText}>Create reset token</Text>}
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.resetHint}>Paste the token shown by the defense/demo environment, then choose a password with at least 8 characters.</Text>
+                  <TextInput style={styles.input} value={resetToken} onChangeText={setResetToken} placeholder="Reset token" placeholderTextColor="#94A3B8" autoCapitalize="none" />
+                  <TextInput style={[styles.input, { marginTop: 10 }]} value={newPassword} onChangeText={setNewPassword} placeholder="New password" placeholderTextColor="#94A3B8" secureTextEntry />
+                  <TouchableOpacity style={styles.resetButton} onPress={handleResetPassword} disabled={resetLoading}>
+                    {resetLoading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.signInText}>Reset password</Text>}
+                  </TouchableOpacity>
+                </>
+              )}
+              {resetMessage !== '' && <Text style={styles.resetMessage}>{resetMessage}</Text>}
+            </View>
+          )}
 
           {/* ── Error message ──────────────────────────────── */}
           {errorMessage !== '' && (
@@ -336,6 +398,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#245FF2',
   },
+  resetCard: { marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: '#F1F5FF', borderWidth: 1, borderColor: '#C9D8FF' },
+  resetHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  resetTitle: { color: '#17253C', fontSize: 15, fontWeight: '700' },
+  resetHint: { color: '#64748B', fontSize: 12, lineHeight: 18, marginTop: 8, marginBottom: 10 },
+  resetButton: { backgroundColor: '#245FF2', borderRadius: 10, height: 44, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  resetMessage: { color: '#245FF2', fontSize: 12, lineHeight: 17, marginTop: 10 },
 
   // Error
   errorBox: {
