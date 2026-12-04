@@ -10,6 +10,10 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
+  const [resetToken, setResetToken] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetMessage, setResetMessage] = useState('');
 
   const router = useRouter();
 
@@ -46,6 +50,26 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleRequestReset = async () => {
+    setError(''); setResetMessage(''); setLoading(true);
+    try {
+      const response = await api.post('/auth/request-password-reset', { email });
+      setResetToken(response.data.reset_token || '');
+      setResetMessage(response.data.reset_token ? 'Demo reset token created. Use it below to choose a new password.' : response.data.message);
+    } catch (err: any) { setError(err.response?.data?.message || 'Unable to create a reset request.'); }
+    finally { setLoading(false); }
+  };
+
+  const handleResetPassword = async () => {
+    setError(''); setResetMessage(''); setLoading(true);
+    try {
+      await api.post('/auth/reset-password', { token: resetToken, password: resetPassword });
+      setResetMode(false); setResetToken(''); setResetPassword('');
+      setResetMessage('Password updated. You can now sign in.');
+    } catch (err: any) { setError(err.response?.data?.message || 'Unable to reset the password.'); }
+    finally { setLoading(false); }
   };
 
   return (
@@ -210,14 +234,32 @@ export default function LoginPage() {
 
             <button
               type="button"
-              onClick={() =>
-                setError('Please contact your administrator to reset your password.')
-              }
+              onClick={() => { setResetMode(true); setResetMessage(''); setError(''); }}
               className="text-blue-600 text-xs font-normal font-['Inter'] leading-4 hover:underline"
             >
               Forgot password?
             </button>
           </div>
+
+          {resetMode && (
+            <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-100 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-slate-800 text-sm font-bold">Reset your password</p>
+                <button type="button" onClick={() => setResetMode(false)} className="text-slate-500 text-xs">Close</button>
+              </div>
+              <p className="text-slate-500 text-xs leading-5">Request a secure, expiring reset token for this staff account.</p>
+              {!resetToken ? (
+                <button type="button" onClick={handleRequestReset} disabled={loading} className="w-full min-h-10 bg-blue-600 rounded-lg text-white text-sm font-bold disabled:opacity-50">{loading ? 'Creating token...' : 'Create reset token'}</button>
+              ) : (
+                <>
+                  <input value={resetToken} onChange={(e) => setResetToken(e.target.value)} placeholder="Reset token" className="w-full min-h-11 p-2.5 bg-white rounded-lg outline outline-1 outline-slate-200 text-slate-800 text-sm" />
+                  <input type="password" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder="New password (8+ characters)" className="w-full min-h-11 p-2.5 bg-white rounded-lg outline outline-1 outline-slate-200 text-slate-800 text-sm" />
+                  <button type="button" onClick={handleResetPassword} disabled={loading} className="w-full min-h-10 bg-blue-600 rounded-lg text-white text-sm font-bold disabled:opacity-50">{loading ? 'Updating...' : 'Reset password'}</button>
+                </>
+              )}
+              {resetMessage && <p className="text-blue-700 text-xs leading-5">{resetMessage}</p>}
+            </div>
+          )}
 
           {/* Error Message */}
           {error && (
