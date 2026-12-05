@@ -1,0 +1,758 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { staffApi } from "@/lib/api";
+import StaffFrame from "@/components/StaffFrame";
+
+const labels: Record<string, string> = {
+  requested: "Requested",
+  confirmed: "Confirmed",
+  cancelled: "Cancelled",
+  completed: "Completed",
+  received: "Received",
+};
+const statusClass = (status: string) =>
+  status === "confirmed"
+    ? "sf-status sf-status-success"
+    : status === "requested"
+      ? "sf-status sf-status-warning"
+      : "sf-status";
+
+export default function AdminAppointments() {
+  const [appointments, setAppointments] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [services, setServices] = useState<any[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [serviceFilter, setServiceFilter] = useState("all");
+  const [todayKey, setTodayKey] = useState("");
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [viewMode, setViewMode] = useState<"day" | "week">("day");
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [modal, setModal] = useState<"reschedule" | "job" | "create" | null>(
+    null,
+  );
+  const [date, setDate] = useState("");
+  const [complaint, setComplaint] = useState("");
+  const [createCustomer, setCreateCustomer] = useState("");
+  const [createVehicle, setCreateVehicle] = useState("");
+  const [createService, setCreateService] = useState("");
+  const [createStart, setCreateStart] = useState("");
+  const [createNotes, setCreateNotes] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setError("");
+      const [a, j, c, s] = await Promise.all([
+        staffApi.appointments(),
+        staffApi.repairJobs(),
+        staffApi.customers(),
+        staffApi.servicesAll(),
+      ]);
+      setAppointments(a);
+      setJobs(j);
+      setCustomers(c);
+      setServices(s);
+      setSelectedId((current) => current || a[0]?.id || "");
+    } catch (e: any) {
+      setError(e?.response?.data?.message || "Unable to load appointments.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    setTodayKey(new Date().toISOString().slice(0, 10));
+  }, []);
+
+  const visible = useMemo(
+    () =>
+      appointments.filter((a) => {
+        const matchesStatus = filter === "all" || a.status === filter;
+        const matchesDate =
+          !dateFilter ||
+          new Date(a.start_at).toISOString().slice(0, 10) === dateFilter;
+        const matchesService =
+          serviceFilter === "all" || a.service?.name === serviceFilter;
+        const haystack =
+          `${a.customer?.user?.name || ""} ${a.vehicle?.plate_number || ""} ${a.service?.name || ""}`.toLowerCase();
+        return (
+          matchesStatus &&
+          matchesDate &&
+          matchesService &&
+          haystack.includes(search.toLowerCase())
+        );
+      }),
+    [appointments, dateFilter, filter, search, serviceFilter],
+  );
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const paginated = visible.slice((page - 1) * pageSize, page * pageSize);
+  const selected = appointments.find((a) => a.id === selectedId) || visible[0];
+  const selectedJob = selected
+    ? jobs.find((job) => job.appointment_id === selected.id)
+    : null;
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount));
+  }, [pageCount]);
+
+  const action = async (fn: () => Promise<any>) => {
+    setSaving(true);
+    setError("");
+    try {
+      await fn();
+      setModal(null);
+      await load();
+    } catch (e: any) {
+      setError(e?.response?.data?.message || "Action failed.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const openCreateAppointment = () => {
+    setCreateCustomer("");
+    setCreateVehicle("");
+    setCreateService(services[0]?.id || "");
+    setCreateStart(
+      dateFilter ? `${dateFilter}T09:00` : `${todayKey || "2026-12-06"}T09:00`,
+    );
+    setCreateNotes("");
+    setError("");
+    setModal("create");
+  };
+  const submitModal = async (event: FormEvent) => {
+    event.preventDefault();
+    if (modal === "create") {
+      if (!createCustomer || !createVehicle || !createService || !createStart)
+        return;
+      await action(() =>
+        staffApi.createStaffAppointment({
+          customer_id: createCustomer,
+          vehicle_id: createVehicle,
+          service_id: createService,
+          start_at: new Date(createStart).toISOString(),
+          notes: createNotes.trim() || undefined,
+        }),
+      );
+      return;
+    }
+    if (!selected) return;
+    if (modal === "reschedule") {
+      if (!date) return;
+      await action(() =>
+        staffApi.rescheduleAppointment(
+          selected.id,
+          new Date(date).toISOString(),
+        ),
+      );
+    }
+    if (modal === "job") {
+      if (!complaint.trim()) return;
+      await action(() =>
+        staffApi.createRepairJob({
+          appointment_id: selected.id,
+          complaint: complaint.trim(),
+        }),
+      );
+    }
+  };
+
+  return (
+    <StaffFrame role="admin" active="Appointments">
+      <main className="sf-page p-5 lg:p-8 xl:p-10">
+        <div className="flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <div className="sf-kicker">A05 / owner operations</div>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              All appointments
+            </h1>
+            <p className="mt-2 text-sm text-slate-500">
+              Owner view · Manage every shop booking with advisor-confirmed
+              scheduling.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openCreateAppointment}
+            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+          >
+            + New appointment
+          </button>
+        </div>
+        <section className="mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <label className="text-[11px] font-bold text-slate-500">
+            Date
+            <input
+              aria-label="Choose appointment date"
+              type="date"
+              value={dateFilter}
+              onChange={(e) => {
+                setDateFilter(e.target.value);
+                setPage(1);
+              }}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            />
+          </label>
+          <label className="text-[11px] font-bold text-slate-500">
+            Service
+            <select
+              aria-label="Filter appointment service"
+              className="sf-input mt-2 w-full p-3 text-sm"
+              value={serviceFilter}
+              onChange={(e) => {
+                setServiceFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="all">All services</option>
+              {Array.from(
+                new Set(
+                  appointments.map((a) => a.service?.name).filter(Boolean),
+                ),
+              ).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[11px] font-bold text-slate-500">
+            Status
+            <select
+              aria-label="Filter appointment status"
+              className="sf-input mt-2 w-full p-3 text-sm"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="all">All statuses</option>
+              <option value="requested">Requested</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <label className="text-[11px] font-bold text-slate-500">
+            Search
+            <input
+              aria-label="Search appointments"
+              className="sf-input mt-2 w-full p-3 text-sm"
+              placeholder="Customer, plate or AP number"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+        </section>
+        <div className="mt-5 flex items-center justify-between gap-3">
+          <button
+            onClick={() => {
+              setWeekOffset((value) => value - 1);
+              setDateFilter("");
+            }}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+          >
+            ← Previous week
+          </button>
+          <span className="text-xs font-bold text-slate-500">
+            Live appointment week
+          </span>
+          <button
+            onClick={() => {
+              setWeekOffset((value) => value + 1);
+              setDateFilter("");
+            }}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+          >
+            Next week →
+          </button>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+          {[...Array(7)].map((_, index) => {
+            const d = new Date(todayKey || "2000-01-01");
+            d.setDate(d.getDate() + index - 2 + weekOffset * 7);
+            const key = d.toISOString().slice(0, 10);
+            const count = appointments.filter(
+              (a) => new Date(a.start_at).toISOString().slice(0, 10) === key,
+            ).length;
+            return (
+              <button
+                key={key}
+                onClick={() => {
+                  setDateFilter(key);
+                  setPage(1);
+                }}
+                className={`rounded-lg border p-3 text-left ${dateFilter === key ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}
+              >
+                <b className="block text-xs">
+                  {d.toLocaleDateString("en-US", {
+                    weekday: "short",
+                    day: "2-digit",
+                  })}
+                </b>
+                <small className="mt-1 block text-[10px] opacity-70">
+                  {count ? `${count} records` : "Past"}
+                </small>
+              </button>
+            );
+          })}
+        </div>
+
+        <section className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,.75fr)]">
+          <div>
+            <div className="mb-4 flex rounded-lg bg-slate-200 p-1 text-center text-xs font-bold">
+              <button
+                onClick={() => setViewMode("day")}
+                className={`flex-1 rounded-md px-3 py-2 ${viewMode === "day" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500"}`}
+              >
+                Day list
+              </button>
+              <button
+                onClick={() => setViewMode("week")}
+                className={`flex-1 rounded-md px-3 py-2 ${viewMode === "week" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500"}`}
+              >
+                Week calendar
+              </button>
+            </div>
+            <div className="sf-card overflow-hidden">
+              <div className="flex items-start justify-between px-5 pb-3">
+                <div>
+                  <h2 className="text-sm font-bold">
+                    {viewMode === "day" ? "Appointment day" : "Week calendar"}
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {visible.length} appointments · live database
+                  </p>
+                </div>
+              </div>
+              {viewMode === "week" ? (
+                <div className="space-y-2 px-5 pb-5">
+                  {[...Array(7)].map((_, index) => {
+                    const d = new Date(todayKey || "2000-01-01");
+                    d.setDate(d.getDate() + index - 2 + weekOffset * 7);
+                    const key = d.toISOString().slice(0, 10);
+                    const items = appointments.filter(
+                      (a) =>
+                        new Date(a.start_at).toISOString().slice(0, 10) === key,
+                    );
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => {
+                          setDateFilter(key);
+                          setViewMode("day");
+                          setPage(1);
+                        }}
+                        className="grid w-full grid-cols-[110px_1fr] gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3 text-left text-xs"
+                      >
+                        <span className="font-bold text-slate-600">
+                          {d.toLocaleDateString("en-US", {
+                            weekday: "short",
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </span>
+                        <span className="text-slate-500">
+                          {items.length
+                            ? items
+                                .map(
+                                  (a) =>
+                                    `${new Date(a.start_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${a.customer?.user?.name || "Customer"}`,
+                                )
+                                .join("  •  ")
+                            : "No bookings · click to view this day"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
+                  <div className="sf-table-head hidden grid-cols-[100px_1.4fr_1fr_125px] gap-3 bg-slate-50 px-5 py-3 md:grid">
+                    <span>TIME / ID</span>
+                    <span>CUSTOMER / VEHICLE</span>
+                    <span>SERVICE</span>
+                    <span>STATUS</span>
+                  </div>
+                  <div>
+                    {loading ? (
+                      <div className="p-8 text-sm text-slate-500">
+                        Loading appointments...
+                      </div>
+                    ) : visible.length === 0 ? (
+                      <div className="p-8 text-sm text-slate-500">
+                        No appointments match the selected filters.
+                      </div>
+                    ) : (
+                      paginated.map((appointment) => (
+                        <button
+                          key={appointment.id}
+                          onClick={() => setSelectedId(appointment.id)}
+                          className={`grid w-full grid-cols-1 gap-2 border-t border-slate-100 px-5 py-4 text-left text-xs transition hover:bg-blue-50 md:grid-cols-[100px_1.4fr_1fr_125px] md:items-center md:gap-3 ${selected?.id === appointment.id ? "bg-blue-50" : "bg-white"}`}
+                        >
+                          <span className="font-semibold text-blue-600">
+                            {new Date(appointment.start_at).toLocaleString([], {
+                              month: "short",
+                              day: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}
+                            <small className="mt-1 block">
+                              AP-{appointment.id.slice(0, 8).toUpperCase()}
+                            </small>
+                          </span>
+                          <span>
+                            <b>
+                              {appointment.customer?.user?.name || "Customer"}
+                            </b>
+                            <small className="mt-1 block text-slate-500">
+                              {appointment.vehicle?.make}{" "}
+                              {appointment.vehicle?.model} ·{" "}
+                              {appointment.vehicle?.plate_number || "No plate"}
+                            </small>
+                          </span>
+                          <span>
+                            {appointment.service?.name || "Service appointment"}
+                          </span>
+                          <span className={statusClass(appointment.status)}>
+                            {labels[appointment.status] || appointment.status}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
+                <span className="text-slate-500">
+                  Showing {visible.length ? (page - 1) * pageSize + 1 : 0}–
+                  {Math.min(page * pageSize, visible.length)} of{" "}
+                  {visible.length} appointments
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    disabled={page <= 1}
+                    onClick={() =>
+                      setPage((current) => Math.max(1, current - 1))
+                    }
+                    className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="rounded bg-blue-600 px-3 py-1.5 font-bold text-white">
+                    Page {page} of {pageCount}
+                  </span>
+                  <button
+                    disabled={page >= pageCount}
+                    onClick={() =>
+                      setPage((current) => Math.min(pageCount, current + 1))
+                    }
+                    className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
+              Capacity checks are calculated from operating hours, closed days,
+              bays, and active bookings.
+            </div>
+          </div>
+
+          <aside className="sf-card p-5">
+            {!selected ? (
+              <p className="text-sm text-slate-500">
+                Select an appointment to view its details.
+              </p>
+            ) : (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="sf-kicker">Selected booking</div>
+                    <h2 className="mt-1 text-xl font-bold">
+                      {selected.customer?.user?.name || "Customer"}
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-500">
+                      AP-{selected.id.slice(0, 8).toUpperCase()}
+                    </p>
+                  </div>
+                  <span className={statusClass(selected.status)}>
+                    {labels[selected.status] || selected.status}
+                  </span>
+                </div>
+                <div className="mt-5 space-y-3 rounded-xl bg-slate-50 p-4 text-xs">
+                  <Detail
+                    label="Date and time"
+                    value={new Date(selected.start_at).toLocaleString()}
+                  />
+                  <Detail
+                    label="Vehicle"
+                    value={`${selected.vehicle?.year || ""} ${selected.vehicle?.make || ""} ${selected.vehicle?.model || ""}`}
+                  />
+                  <Detail
+                    label="Plate number"
+                    value={selected.vehicle?.plate_number || "Not recorded"}
+                  />
+                  <Detail
+                    label="Service"
+                    value={selected.service?.name || "Service appointment"}
+                  />
+                  <Detail
+                    label="Duration"
+                    value={`${selected.service?.estimated_duration_minutes || "—"} minutes`}
+                  />
+                </div>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {selected.status === "requested" && (
+                    <button
+                      disabled={saving}
+                      onClick={() =>
+                        action(() => staffApi.confirmAppointment(selected.id))
+                      }
+                      className="sf-primary rounded-lg px-3 py-2 text-xs font-bold"
+                    >
+                      Confirm appointment
+                    </button>
+                  )}
+                  {["requested", "confirmed"].includes(selected.status) && (
+                    <>
+                      <button
+                        disabled={saving}
+                        onClick={() => {
+                          setDate("");
+                          setModal("reschedule");
+                        }}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"
+                      >
+                        Reschedule
+                      </button>
+                      <button
+                        disabled={saving}
+                        onClick={() =>
+                          action(() => staffApi.cancelAppointment(selected.id))
+                        }
+                        className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  )}
+                  {selected.status === "confirmed" && !selectedJob && (
+                    <button
+                      disabled={saving}
+                      onClick={() => {
+                        setComplaint("");
+                        setModal("job");
+                      }}
+                      className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-600"
+                    >
+                      Create repair job
+                    </button>
+                  )}
+                </div>
+                {selectedJob && (
+                  <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-xs text-emerald-800">
+                    <b>Repair job created</b>
+                    <div className="mt-1 font-mono">
+                      {selectedJob.job_number}
+                    </div>
+                    <a
+                      href="/admin/repair-jobs"
+                      className="mt-2 block font-bold underline"
+                    >
+                      Open repair job →
+                    </a>
+                  </div>
+                )}
+                <p className="mt-5 text-[11px] leading-5 text-slate-500">
+                  Appointment changes are validated by the backend against
+                  operating hours, closed dates, daily capacity, and conflicts.
+                </p>
+              </>
+            )}
+          </aside>
+        </section>
+        {modal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+            <form
+              onSubmit={submitModal}
+              className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            >
+              <div className="flex items-start justify-between">
+                <div>
+                  <div className="sf-kicker">Connected action</div>
+                  <h2 className="mt-1 text-xl font-bold">
+                    {modal === "create"
+                      ? "New appointment"
+                      : modal === "reschedule"
+                        ? "Reschedule appointment"
+                        : "Create repair job"}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModal(null)}
+                  className="text-2xl text-slate-400"
+                >
+                  ×
+                </button>
+              </div>
+              {modal === "create" ? (
+                <div className="mt-6 space-y-4">
+                  <label className="block text-xs font-bold text-slate-600">
+                    Customer
+                    <select
+                      required
+                      value={createCustomer}
+                      onChange={(e) => {
+                        setCreateCustomer(e.target.value);
+                        setCreateVehicle("");
+                      }}
+                      className="sf-input mt-2 w-full p-3 text-sm"
+                    >
+                      <option value="">Choose customer</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.user?.name} · {c.user?.email}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-bold text-slate-600">
+                    Vehicle
+                    <select
+                      required
+                      value={createVehicle}
+                      onChange={(e) => setCreateVehicle(e.target.value)}
+                      className="sf-input mt-2 w-full p-3 text-sm"
+                    >
+                      <option value="">Choose vehicle</option>
+                      {(
+                        customers.find((c) => c.id === createCustomer)
+                          ?.vehicles || []
+                      ).map((v: any) => (
+                        <option key={v.id} value={v.id}>
+                          {v.plate_number} · {v.year} {v.make} {v.model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-bold text-slate-600">
+                    Service
+                    <select
+                      required
+                      value={createService}
+                      onChange={(e) => setCreateService(e.target.value)}
+                      className="sf-input mt-2 w-full p-3 text-sm"
+                    >
+                      <option value="">Choose service</option>
+                      {services
+                        .filter((service) => service.is_active !== false)
+                        .map((service) => (
+                          <option key={service.id} value={service.id}>
+                            {service.name} ·{" "}
+                            {service.estimated_duration_minutes} min
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-bold text-slate-600">
+                    Date and time
+                    <input
+                      required
+                      type="datetime-local"
+                      value={createStart}
+                      onChange={(e) => setCreateStart(e.target.value)}
+                      className="sf-input mt-2 w-full p-3 text-sm"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-600">
+                    Booking note
+                    <textarea
+                      rows={3}
+                      value={createNotes}
+                      onChange={(e) => setCreateNotes(e.target.value)}
+                      className="sf-input mt-2 w-full p-3 text-sm"
+                      placeholder="Optional customer concern or booking note"
+                    />
+                  </label>
+                </div>
+              ) : modal === "reschedule" ? (
+                <label className="mt-6 block text-xs font-bold text-slate-600">
+                  New date and time
+                  <input
+                    required
+                    autoFocus
+                    type="datetime-local"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="sf-input mt-2 w-full p-3 text-sm"
+                  />
+                  <span className="mt-2 block font-normal text-slate-500">
+                    The backend will validate hours, closed dates, capacity, and
+                    conflicts.
+                  </span>
+                </label>
+              ) : (
+                <label className="mt-6 block text-xs font-bold text-slate-600">
+                  Customer concern
+                  <textarea
+                    required
+                    autoFocus
+                    rows={5}
+                    value={complaint}
+                    onChange={(e) => setComplaint(e.target.value)}
+                    className="sf-input mt-2 w-full p-3 text-sm"
+                    placeholder="Describe the reported concern..."
+                  />
+                </label>
+              )}
+              <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setModal(null)}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={saving}
+                  className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
+                >
+                  {saving
+                    ? "Saving..."
+                    : modal === "create"
+                      ? "Create appointment"
+                      : modal === "reschedule"
+                        ? "Save schedule"
+                        : "Create repair job"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </main>
+    </StaffFrame>
+  );
+}
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <span className="text-slate-500">{label}</span>
+      <b className="text-right text-slate-800">{value}</b>
+    </div>
+  );
+}
