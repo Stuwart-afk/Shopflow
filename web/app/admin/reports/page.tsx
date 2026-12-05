@@ -1,20 +1,509 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { staffApi } from '@/lib/api';
+import { useEffect, useMemo, useState } from "react";
+import { staffApi } from "@/lib/api";
+import StaffFrame from "@/components/StaffFrame";
 
-const metrics = [['Appointments', 'appointments'], ['Open jobs', 'openJobs'], ['Awaiting approval', 'awaitingApproval'], ['In progress', 'inProgress'], ['On hold', 'onHold'], ['Ready for pickup', 'readyForPickup'], ['Completed jobs', 'completedJobs']];
-
-function downloadCsv(filename: string, rows: string[][]) {
-  const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url);
-}
+const statusLabels: Record<string, string> = {
+  received: "Received",
+  inspection: "Inspection",
+  awaiting_approval: "Awaiting approval",
+  in_progress: "In progress",
+  on_hold: "On hold",
+  quality_check: "Quality check",
+  ready_for_pickup: "Ready for pickup",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
+const formatDate = (value: any) =>
+  value ? new Date(value).toLocaleDateString() : "—";
+const formatTime = (value: any) =>
+  value
+    ? new Date(value).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "—";
+const minutesBetween = (start: any, end: any) =>
+  start && end
+    ? Math.max(
+        0,
+        Math.round(
+          (new Date(end).getTime() - new Date(start).getTime()) / 60000,
+        ),
+      )
+    : null;
+const duration = (minutes: number | null) =>
+  minutes === null
+    ? "—"
+    : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 
 export default function ReportsPage() {
-  const [data, setData] = useState<any>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
-  const load = async () => { setLoading(true); try { setError(''); setData(await staffApi.reportSummary()); } catch (e: any) { setError(e?.response?.data?.message || 'Unable to load reports.'); } finally { setLoading(false); } };
-  useEffect(() => { load(); }, []);
-  const exportReport = () => downloadCsv(`shopflow-report-${new Date().toISOString().slice(0, 10)}.csv`, [['Metric', 'Value'], ...metrics.map(([label, key]) => [label, String(data?.[key] ?? 0)])]);
-  return <main className="min-h-screen bg-slate-100 p-5 text-slate-800 lg:p-10"><div className="flex flex-wrap items-center justify-between gap-3"><div><a href="/admin/dashboard" className="text-sm font-bold text-blue-600">← Back to dashboard</a><h1 className="mt-6 text-3xl font-bold">Reports</h1><p className="mt-1 text-sm text-slate-500">Live operational summary from the shared database.</p></div><button disabled={!data} onClick={exportReport} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Export CSV</button></div>{error && <p className="mt-5 rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">{error}</p>}{loading ? <p className="mt-8 text-sm text-slate-500">Loading report data...</p> : <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{metrics.map(([label, key]) => <div className="rounded-2xl bg-white p-5 shadow-sm" key={key}><div className="text-3xl font-bold">{data?.[key] ?? 0}</div><div className="mt-1 text-sm text-slate-500">{label}</div></div>)}</div>}</main>;
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [mechanics, setMechanics] = useState<any[]>([]);
+  const [services, setServices] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [status, setStatus] = useState("all");
+  const [mechanic, setMechanic] = useState("all");
+  const [service, setService] = useState("all");
+  const [page, setPage] = useState(1);
+  const pageSize = 5;
+  const load = async () => {
+    setLoading(true);
+    try {
+      setError("");
+      const [workspace, serviceRows] = await Promise.all([
+        staffApi.staffWorkspace(),
+        staffApi.servicesAll(),
+      ]);
+      setJobs(workspace.jobs || []);
+      setMechanics(workspace.mechanics || []);
+      setServices(serviceRows || []);
+    } catch (e: any) {
+      setError(
+        e?.response?.data?.message || "Unable to load operational reports.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  const filtered = useMemo(
+    () =>
+      jobs.filter((job) => {
+        const created = new Date(job.created_at).getTime();
+        const after = from
+          ? created >= new Date(`${from}T00:00:00`).getTime()
+          : true;
+        const before = to
+          ? created <= new Date(`${to}T23:59:59`).getTime()
+          : true;
+        return (
+          after &&
+          before &&
+          (status === "all" || job.status === status) &&
+          (mechanic === "all" || job.assigned_mechanic_id === mechanic) &&
+          (service === "all" || job.appointment?.service_id === service)
+        );
+      }),
+    [jobs, from, to, status, mechanic, service],
+  );
+  useEffect(() => {
+    setPage(1);
+  }, [from, to, status, mechanic, service]);
+  const delivered = filtered.filter(
+    (job) =>
+      job.status === "delivered" &&
+      minutesBetween(job.work_started_at, job.delivered_at) !== null,
+  );
+  const open = filtered.filter(
+    (job) => !["delivered", "cancelled"].includes(job.status),
+  );
+  const totalMinutes = delivered.reduce(
+    (sum, job) =>
+      sum + (minutesBetween(job.work_started_at, job.delivered_at) || 0),
+    0,
+  );
+  const average = delivered.length
+    ? Math.round(totalMinutes / delivered.length)
+    : 0;
+  const distribution = Object.keys(statusLabels)
+    .map((key) => ({
+      key,
+      label: statusLabels[key],
+      count: filtered.filter((job) => job.status === key).length,
+    }))
+    .filter((item) => item.count > 0);
+  const maxCount = Math.max(1, ...distribution.map((item) => item.count));
+  const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const exportReport = () => {
+    const rows = [
+      [
+        "Job",
+        "Service",
+        "Mechanic",
+        "Status",
+        "Created",
+        "Started",
+        "Delivered",
+        "Turnaround",
+      ],
+    ];
+    filtered.forEach((job) =>
+      rows.push([
+        job.job_number,
+        job.appointment?.service?.name || "",
+        job.assigned_mechanic?.name || "Unassigned",
+        statusLabels[job.status] || job.status,
+        String(job.created_at),
+        String(job.work_started_at || ""),
+        String(job.delivered_at || ""),
+        duration(minutesBetween(job.work_started_at, job.delivered_at)),
+      ]),
+    );
+    const csv = rows
+      .map((row) =>
+        row
+          .map((value) => `"${String(value).replaceAll('"', '""')}"`)
+          .join(","),
+      )
+      .join("\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    link.download = "shopflow-operational-report.csv";
+    link.click();
+  };
+
+  return (
+    <StaffFrame role="admin" active="Reports">
+      <main className="sf-page min-h-full bg-[#f3f8fc] p-5 lg:p-8 xl:p-10">
+        <div className="flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <div className="sf-kicker">A08 / owner operations</div>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              Operational reports
+            </h1>
+            <p className="mt-2 text-sm text-slate-500">
+              Workshop status and elapsed turnaround, not financial performance.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={exportReport}
+            disabled={loading || !filtered.length}
+            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-50"
+          >
+            ↓ Export CSV
+          </button>
+        </div>
+        {error && (
+          <div className="mt-5 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
+            {error}
+            <button
+              type="button"
+              onClick={load}
+              className="ml-3 font-bold underline"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        <section className="mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <label className="text-[10px] font-bold text-slate-500">
+            DATE FROM
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            />
+          </label>
+          <label className="text-[10px] font-bold text-slate-500">
+            DATE TO
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            />
+          </label>
+          <label className="text-[10px] font-bold text-slate-500">
+            JOB STATUS
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            >
+              <option value="all">All statuses</option>
+              {Object.entries(statusLabels).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[10px] font-bold text-slate-500">
+            MECHANIC
+            <select
+              value={mechanic}
+              onChange={(e) => setMechanic(e.target.value)}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            >
+              <option value="all">All mechanics</option>
+              {mechanics.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
+        <label className="mt-3 block max-w-[calc(25%-0.75rem)] text-[10px] font-bold text-slate-500 xl:ml-[75%]">
+          SERVICE
+          <select
+            value={service}
+            onChange={(e) => setService(e.target.value)}
+            className="sf-input mt-2 w-full p-3 text-sm"
+          >
+            <option value="all">All services</option>
+            {services.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="mt-4 text-xs">
+          <span className="rounded-full bg-blue-50 px-3 py-1.5 font-bold text-blue-700">
+            {filtered.length} matching job records
+          </span>
+          <span className="ml-3 text-slate-500">
+            Live database · Filters apply to the report and CSV export
+          </span>
+        </div>
+        {loading ? (
+          <div className="mt-6 p-8 text-sm text-slate-500">
+            Loading operational report...
+          </div>
+        ) : (
+          <>
+            <section className="mt-5 grid gap-4 lg:grid-cols-3">
+              <Metric
+                value={String(delivered.length).padStart(2, "0")}
+                label="Delivered jobs"
+                note={`${delivered.length} delivered with valid timestamps`}
+              />
+              <Metric
+                value={duration(average)}
+                label="Average turnaround"
+                note={`${delivered.length} delivered jobs included`}
+              />
+              <Metric
+                value={String(open.length).padStart(2, "0")}
+                label="Open jobs"
+                note="Not delivered or cancelled"
+              />
+            </section>
+            <section className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_1fr]">
+              <div className="sf-card p-5">
+                <h2 className="text-base font-bold">Status distribution</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  {filtered.length} records · Current filtered snapshot
+                </p>
+                <div className="mt-5 space-y-3">
+                  {distribution.length === 0 ? (
+                    <p className="text-sm text-slate-500">
+                      No jobs match the selected filters.
+                    </p>
+                  ) : (
+                    distribution.map((item) => (
+                      <div
+                        className="grid grid-cols-[125px_1fr_25px] items-center gap-3 text-xs"
+                        key={item.key}
+                      >
+                        <span>{item.label}</span>
+                        <div className="h-3 rounded-full bg-slate-100">
+                          <div
+                            className={`h-3 rounded-full ${item.key === "delivered" ? "bg-emerald-600" : item.key === "on_hold" ? "bg-amber-600" : "bg-blue-600"}`}
+                            style={{
+                              width: `${(item.count / maxCount) * 100}%`,
+                            }}
+                          />
+                        </div>
+                        <b className="text-right">{item.count}</b>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <p className="mt-5 text-[11px] text-slate-500">
+                  Open stages: {open.length} · Delivered: {delivered.length}.
+                  Cancelled jobs are shown separately when present.
+                </p>
+              </div>
+              <div className="space-y-5">
+                <div className="sf-card p-5">
+                  <h2 className="text-base font-bold">
+                    Turnaround by delivered job
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Elapsed time in hours · Includes pauses and closures
+                  </p>
+                  <div className="mt-5 space-y-3">
+                    {delivered.slice(0, 5).map((job) => (
+                      <div
+                        className="grid grid-cols-[1fr_110px_60px] items-center gap-3 text-xs"
+                        key={job.id}
+                      >
+                        <span className="truncate">
+                          {job.job_number.replace("SF-", "")} ·{" "}
+                          {job.appointment?.service?.name || "Service"}
+                        </span>
+                        <div className="h-3 rounded-full bg-slate-100">
+                          <div
+                            className="h-3 rounded-full bg-blue-600"
+                            style={{
+                              width: `${Math.min(100, ((minutesBetween(job.work_started_at, job.delivered_at) || 0) / Math.max(1, ...delivered.map((row) => minutesBetween(row.work_started_at, row.delivered_at) || 0))) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                        <b className="text-right">
+                          {duration(
+                            minutesBetween(
+                              job.work_started_at,
+                              job.delivered_at,
+                            ),
+                          )}
+                        </b>
+                      </div>
+                    ))}
+                    {!delivered.length && (
+                      <p className="text-sm text-slate-500">
+                        No delivered jobs with both timestamps.
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="sf-card p-5">
+                  <h2 className="text-base font-bold">Calculation & scope</h2>
+                  <div className="mt-4 space-y-3 text-xs text-slate-500">
+                    <p>
+                      Turnaround ={" "}
+                      <b className="text-slate-800">
+                        DeliveredAt − WorkStartedAt
+                      </b>
+                    </p>
+                    <p>
+                      Total elapsed /{" "}
+                      <b className="text-slate-800">
+                        {totalMinutes} minutes across {delivered.length}{" "}
+                        delivered jobs
+                      </b>
+                    </p>
+                    <p>
+                      Average /{" "}
+                      <b className="text-slate-800">
+                        {totalMinutes} ÷ {delivered.length || 1} = {average}{" "}
+                        minutes
+                      </b>
+                    </p>
+                    <p>
+                      Excluded from average /{" "}
+                      <b className="text-slate-800">
+                        {open.length} open jobs · not delivered
+                      </b>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section className="sf-card mt-5 overflow-hidden">
+              <div className="p-5">
+                <h2 className="text-base font-bold">
+                  Delivered-job underlying records
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  {delivered.length} valid delivered records · Times shown in
+                  your browser locale
+                </p>
+              </div>
+              <div className="hidden grid-cols-[1.4fr_1fr_1fr_1fr_90px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid">
+                <span>JOB / SERVICE</span>
+                <span>MECHANIC</span>
+                <span>WORK STARTED</span>
+                <span>DELIVERED</span>
+                <span>TURNAROUND</span>
+              </div>
+              {visible.map((job) => (
+                <div
+                  className="grid gap-2 border-t border-slate-100 px-5 py-4 text-xs md:grid-cols-[1.4fr_1fr_1fr_1fr_90px] md:items-center"
+                  key={job.id}
+                >
+                  <span className="font-bold text-blue-600">
+                    {job.job_number}
+                    <small className="mt-1 block font-normal text-slate-600">
+                      {job.appointment?.service?.name || "Service"}
+                    </small>
+                  </span>
+                  <span>{job.assigned_mechanic?.name || "Unassigned"}</span>
+                  <span>
+                    {formatDate(job.work_started_at)}
+                    <small className="mt-1 block text-slate-500">
+                      {formatTime(job.work_started_at)}
+                    </small>
+                  </span>
+                  <span>
+                    {formatDate(job.delivered_at)}
+                    <small className="mt-1 block text-slate-500">
+                      {formatTime(job.delivered_at)}
+                    </small>
+                  </span>
+                  <b>
+                    {duration(
+                      minutesBetween(job.work_started_at, job.delivered_at),
+                    )}
+                  </b>
+                </div>
+              ))}
+              {visible.length === 0 && (
+                <p className="p-8 text-sm text-slate-500">
+                  No records match the current filters.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
+                <span className="text-slate-500">
+                  Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}–
+                  {Math.min(page * pageSize, filtered.length)} of{" "}
+                  {filtered.length}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((value) => value - 1)}
+                    className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="rounded bg-blue-600 px-3 py-1.5 font-bold text-white">
+                    {page} / {pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page >= pageCount}
+                    onClick={() => setPage((value) => value + 1)}
+                    className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+    </StaffFrame>
+  );
+}
+function Metric({
+  value,
+  label,
+  note,
+}: {
+  value: string;
+  label: string;
+  note: string;
+}) {
+  return (
+    <div className="sf-card p-5">
+      <div className="text-3xl font-bold">{value}</div>
+      <div className="mt-2 text-sm font-bold">{label}</div>
+      <p className="mt-2 text-xs text-slate-500">{note}</p>
+    </div>
+  );
 }
