@@ -1,18 +1,373 @@
-'use client';
+"use client";
 
-import { useEffect, useMemo, useState } from 'react';
-import { staffApi } from '@/lib/api';
+import { useEffect, useMemo, useState } from "react";
+import { staffApi } from "@/lib/api";
+import StaffFrame from "@/components/StaffFrame";
 
-function downloadCsv(rows: any[]) {
-  const values = [['Time', 'Actor', 'Action', 'Entity', 'Details'], ...rows.map((row) => [new Date(row.created_at).toISOString(), row.actor?.name || row.actor_id, row.action, row.entity_type, row.details || row.entity_id])];
-  const csv = values.map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); const link = document.createElement('a'); link.href = url; link.download = `shopflow-audit-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(url);
-}
+const resultFor = (row: any) =>
+  /fail|error/i.test(`${row.action} ${row.details || ""}`)
+    ? "Failed"
+    : /pending|sent|request/i.test(`${row.action} ${row.details || ""}`)
+      ? "Pending"
+      : /deliver/i.test(`${row.action} ${row.details || ""}`)
+        ? "Delivered"
+        : "Success";
+const resultClass = (result: string) =>
+  result === "Failed"
+    ? "bg-red-50 text-red-700"
+    : result === "Pending"
+      ? "bg-amber-50 text-amber-700"
+      : result === "Delivered"
+        ? "bg-emerald-50 text-emerald-700"
+        : "bg-emerald-50 text-emerald-700";
+const displayAction = (value: string) =>
+  value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+const exportCsv = (rows: any[]) => {
+  const values = [
+    ["Timestamp", "Actor", "Action", "Entity", "Result", "Details"],
+    ...rows.map((row) => [
+      new Date(row.created_at).toISOString(),
+      row.actor?.name || row.actor_id,
+      row.action,
+      row.entity_type,
+      resultFor(row),
+      row.details || row.entity_id,
+    ]),
+  ];
+  const csv = values
+    .map((row) =>
+      row
+        .map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`)
+        .join(","),
+    )
+    .join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  link.download = "shopflow-audit-records.csv";
+  link.click();
+};
 
 export default function AuditPage() {
-  const [rows, setRows] = useState<any[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [query, setQuery] = useState(''); const [action, setAction] = useState('all'); const [entity, setEntity] = useState('all');
-  useEffect(() => { staffApi.auditLogs().then(setRows).catch((e: any) => setError(e?.response?.data?.message || 'Unable to load audit logs.')).finally(() => setLoading(false)); }, []);
-  const actions = useMemo(() => [...new Set(rows.map((row) => row.action))].sort(), [rows]); const entities = useMemo(() => [...new Set(rows.map((row) => row.entity_type))].sort(), [rows]);
-  const filtered = useMemo(() => rows.filter((row) => { const haystack = `${row.actor?.name || ''} ${row.actor_id || ''} ${row.action || ''} ${row.entity_type || ''} ${row.details || ''} ${row.entity_id || ''}`.toLowerCase(); return (action === 'all' || row.action === action) && (entity === 'all' || row.entity_type === entity) && (!query.trim() || haystack.includes(query.toLowerCase())); }), [rows, query, action, entity]);
-  return <main className="min-h-screen bg-slate-100 p-5 text-slate-800 lg:p-10"><div className="flex flex-wrap items-center justify-between gap-3"><div><a href="/admin/dashboard" className="text-sm font-bold text-blue-600">← Back to dashboard</a><h1 className="mt-6 text-3xl font-bold">Audit log</h1><p className="mt-1 text-sm text-slate-500">Recent role and workflow actions.</p></div><button disabled={!filtered.length} onClick={() => downloadCsv(filtered)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Export CSV</button></div>{error && <p className="mt-5 rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">{error}</p>}<div className="mt-8 grid gap-3 rounded-2xl bg-white p-4 shadow-sm md:grid-cols-[1fr_180px_180px]"><input className="rounded-lg border border-slate-200 p-3 text-sm" placeholder="Search actor, action, entity, or details" value={query} onChange={(e) => setQuery(e.target.value)} /><select className="rounded-lg border border-slate-200 p-3 text-sm" value={action} onChange={(e) => setAction(e.target.value)}><option value="all">All actions</option>{actions.map((value) => <option key={value}>{value}</option>)}</select><select className="rounded-lg border border-slate-200 p-3 text-sm" value={entity} onChange={(e) => setEntity(e.target.value)}><option value="all">All entities</option>{entities.map((value) => <option key={value}>{value}</option>)}</select></div><div className="mt-5 overflow-x-auto rounded-2xl bg-white shadow-sm"><table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Time</th><th className="p-4">Actor</th><th className="p-4">Action</th><th className="p-4">Entity</th><th className="p-4">Details</th></tr></thead><tbody>{loading ? <tr><td className="p-6 text-slate-500" colSpan={5}>Loading audit logs...</td></tr> : filtered.map((row) => <tr className="border-t border-slate-100" key={row.id}><td className="p-4 text-slate-500">{new Date(row.created_at).toLocaleString()}</td><td className="p-4">{row.actor?.name || row.actor_id}</td><td className="p-4 font-semibold">{row.action}</td><td className="p-4">{row.entity_type}</td><td className="p-4 text-slate-500">{row.details || row.entity_id}</td></tr>)}{!loading && filtered.length === 0 && <tr><td className="p-6 text-slate-500" colSpan={5}>No matching audit events found.</td></tr>}</tbody></table></div></main>;
+  const [rows, setRows] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [actor, setActor] = useState("all");
+  const [action, setAction] = useState("all");
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 7;
+  const load = async () => {
+    setLoading(true);
+    try {
+      setError("");
+      const data = await staffApi.auditLogs();
+      setRows(data);
+      setSelectedId((current) => current || data[0]?.id || "");
+    } catch (e: any) {
+      setError(e?.response?.data?.message || "Unable to load audit records.");
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  const actors = useMemo(
+    () =>
+      [...new Map(rows.map((row) => [row.actor_id, row.actor])).values()]
+        .filter(Boolean)
+        .sort((a: any, b: any) => a.name.localeCompare(b.name)),
+    [rows],
+  );
+  const actions = useMemo(
+    () => [...new Set(rows.map((row) => row.action))].sort(),
+    [rows],
+  );
+  const filtered = useMemo(
+    () =>
+      rows.filter((row) => {
+        const timestamp = new Date(row.created_at).getTime();
+        const matchesFrom =
+          !from || timestamp >= new Date(`${from}T00:00:00`).getTime();
+        const matchesTo =
+          !to || timestamp <= new Date(`${to}T23:59:59`).getTime();
+        const haystack =
+          `${row.actor?.name || ""} ${row.actor?.email || ""} ${row.actor_id || ""} ${row.action || ""} ${row.entity_type || ""} ${row.entity_id || ""} ${row.details || ""}`.toLowerCase();
+        return (
+          matchesFrom &&
+          matchesTo &&
+          (actor === "all" || row.actor_id === actor) &&
+          (action === "all" || row.action === action) &&
+          (!query.trim() || haystack.includes(query.toLowerCase()))
+        );
+      }),
+    [rows, from, to, actor, action, query],
+  );
+  useEffect(() => {
+    setPage(1);
+  }, [from, to, actor, action, query]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const selected = filtered.find((row) => row.id === selectedId) || visible[0];
+  useEffect(() => {
+    if (visible[0] && !filtered.some((row) => row.id === selectedId))
+      setSelectedId(visible[0].id);
+  }, [filtered, selectedId, visible]);
+  const selectedResult = selected ? resultFor(selected) : "Success";
+
+  return (
+    <StaffFrame role="admin" active="Audit log">
+      <main className="sf-page min-h-full bg-[#f3f8fc] p-5 lg:p-8 xl:p-10">
+        <div className="flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <div className="sf-kicker">A09 / owner operations</div>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              Audit records
+            </h1>
+            <p className="mt-2 text-sm text-slate-500">
+              Owner-only access · Read-only event history with actor, entity and
+              outcome.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={!filtered.length}
+            onClick={() => exportCsv(filtered)}
+            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-50"
+          >
+            ↓ Export CSV
+          </button>
+        </div>
+        <div className="mt-6 rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-700">
+          Restricted to Owner / admin. Events are append-only and retained by
+          the shop audit policy. There are no edit or delete controls for audit
+          records.
+        </div>
+        {error && (
+          <div className="mt-4 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
+            {error}
+            <button
+              type="button"
+              onClick={load}
+              className="ml-3 font-bold underline"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        <section className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <label className="text-[10px] font-bold text-slate-500">
+            DATE FROM
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            />
+          </label>
+          <label className="text-[10px] font-bold text-slate-500">
+            DATE TO
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            />
+          </label>
+          <label className="text-[10px] font-bold text-slate-500">
+            ACTOR
+            <select
+              value={actor}
+              onChange={(e) => setActor(e.target.value)}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            >
+              <option value="all">All actors</option>
+              {actors.map((item: any) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[10px] font-bold text-slate-500">
+            ACTION / RESULT
+            <select
+              value={action}
+              onChange={(e) => setAction(e.target.value)}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            >
+              <option value="all">All events</option>
+              {actions.map((value) => (
+                <option key={value} value={value}>
+                  {displayAction(value)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
+        <label className="mt-3 block max-w-[360px] text-[10px] font-bold text-slate-500">
+          ENTITY SEARCH
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Job, user, estimate or AP ID"
+            className="sf-input mt-2 w-full p-3 text-sm"
+          />
+        </label>
+        <section className="sf-card mt-5 overflow-hidden">
+          <div className="p-5">
+            <h2 className="text-base font-bold">Chronological event log</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Newest first · {filtered.length} matching events · Asia/Manila
+              (UTC+08:00)
+            </p>
+          </div>
+          <div className="hidden grid-cols-[160px_1fr_1.3fr_1fr_100px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid">
+            <span>TIMESTAMP</span>
+            <span>ACTOR</span>
+            <span>ACTION</span>
+            <span>ENTITY</span>
+            <span>RESULT</span>
+          </div>
+          {loading ? (
+            <div className="p-8 text-sm text-slate-500">
+              Loading audit records...
+            </div>
+          ) : visible.length === 0 ? (
+            <div className="p-8 text-sm text-slate-500">
+              No matching audit events found.
+            </div>
+          ) : (
+            visible.map((row) => {
+              const result = resultFor(row);
+              return (
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(row.id)}
+                  className={`grid w-full grid-cols-1 gap-2 border-t border-slate-100 px-5 py-4 text-left text-xs md:grid-cols-[160px_1fr_1.3fr_1fr_100px] md:items-center ${selected?.id === row.id ? "bg-blue-50" : "bg-white"} hover:bg-blue-50`}
+                  key={row.id}
+                >
+                  <span className="font-bold text-blue-600">
+                    {new Date(row.created_at).toLocaleDateString()}
+                    <small className="mt-1 block">
+                      {new Date(row.created_at).toLocaleTimeString()}
+                    </small>
+                  </span>
+                  <span>{row.actor?.name || "System"}</span>
+                  <span className="font-semibold">
+                    {displayAction(row.action)}
+                  </span>
+                  <span>
+                    {row.entity_type} · {row.entity_id}
+                  </span>
+                  <span className={`sf-status ${resultClass(result)}`}>
+                    {result}
+                  </span>
+                </button>
+              );
+            })
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
+            <span className="text-slate-500">
+              Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}–
+              {Math.min(page * pageSize, filtered.length)} of {filtered.length}
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((value) => value - 1)}
+                className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="rounded bg-blue-600 px-3 py-1.5 font-bold text-white">
+                {page} / {pageCount}
+              </span>
+              <button
+                type="button"
+                disabled={page >= pageCount}
+                onClick={() => setPage((value) => value + 1)}
+                className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </section>
+        {selected && (
+          <section className="mt-5 grid gap-5 xl:grid-cols-[1.25fr_1fr]">
+            <div className="sf-card p-5">
+              <h2 className="text-base font-bold">
+                Selected event · {displayAction(selected.action)}
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                {selected.id} · {new Date(selected.created_at).toLocaleString()}
+              </p>
+              <div className="mt-5 space-y-4 text-xs">
+                <Line
+                  label="Actor"
+                  value={`${selected.actor?.name || "System"}${selected.actor?.role ? ` · ${selected.actor.role}` : ""}`}
+                />
+                <Line
+                  label="Entity"
+                  value={`${selected.entity_type} · ${selected.entity_id}`}
+                />
+                <Line
+                  label="Action"
+                  value={`${displayAction(selected.action)} · ${selectedResult}`}
+                />
+                <div className="rounded-lg bg-slate-50 p-4">
+                  <div className="text-[10px] font-bold text-slate-500">
+                    RECORDED DETAILS
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap text-slate-700">
+                    {selected.details ||
+                      "No additional details were recorded for this event."}
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="space-y-5">
+              <div className="sf-card p-5">
+                <h2 className="text-base font-bold">Retention & access</h2>
+                <p className="mt-3 text-xs leading-5 text-slate-500">
+                  Audit records are read-only. The source event remains
+                  available for operational review and is not changed when
+                  related records are edited.
+                </p>
+                <div className="mt-4 rounded-lg bg-blue-50 p-3 text-xs text-blue-700">
+                  Only authenticated administrators can access this screen.
+                </div>
+              </div>
+              <div className="sf-card p-5">
+                <h2 className="text-base font-bold">Event outcome</h2>
+                <div
+                  className={`mt-4 inline-flex sf-status ${resultClass(selectedResult)}`}
+                >
+                  {selectedResult}
+                </div>
+                <p className="mt-3 text-xs leading-5 text-slate-500">
+                  Outcome is inferred from the recorded action and details
+                  because the current audit schema stores the event payload
+                  without a separate result column.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+      </main>
+    </StaffFrame>
+  );
+}
+function Line({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <span className="w-20 text-slate-500">{label}</span>
+      <b className="text-slate-800">{value}</b>
+    </div>
+  );
 }
