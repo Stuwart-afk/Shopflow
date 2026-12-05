@@ -21,6 +21,16 @@ export class OperationsService {
     return { appointments, openJobs, awaitingApproval, inProgress, onHold, readyForPickup: ready, completedJobs: completed };
   }
 
+  async staffWorkspace() {
+    const [appointments, jobs, mechanics, customers] = await Promise.all([
+      this.prisma.appointment.findMany({ include: { customer: { include: { user: { select: { name: true, email: true } } } }, vehicle: true, service: true }, orderBy: { start_at: 'asc' } }),
+      this.prisma.repairJob.findMany({ include: { vehicle: true, appointment: { include: { customer: { include: { user: { select: { name: true, email: true } } } }, service: true } }, assigned_mechanic: { select: { id: true, name: true, email: true } }, estimate: { include: { items: true, revisions: { include: { items: true }, orderBy: { revision_number: 'asc' } } } } }, orderBy: { created_at: 'desc' } }),
+      this.prisma.user.findMany({ where: { role: 'mechanic', is_active: true }, select: { id: true, name: true, email: true }, orderBy: { name: 'asc' } }),
+      this.prisma.customer.findMany({ include: { user: { select: { id: true, name: true, email: true } }, vehicles: true }, orderBy: { created_at: 'desc' } }),
+    ]);
+    return { appointments, jobs, mechanics, customers };
+  }
+
   async history(userId: string) {
     const customer = await this.prisma.customer.findUnique({ where: { user_id: userId } });
     if (!customer) throw new ForbiddenException('Customer profile not found');

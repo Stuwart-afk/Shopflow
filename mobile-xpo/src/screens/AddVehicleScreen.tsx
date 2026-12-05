@@ -230,7 +230,7 @@ export default function AddVehicleScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#F3F8FC',
   },
   scroll: {
     flex: 1,
@@ -248,7 +248,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#0F172A',
+    color: '#17253C',
   },
   label: {
     fontSize: 14,
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     fontSize: 16,
-    color: '#0F172A',
+    color: '#17253C',
   },
   caption: {
     fontSize: 12,
@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
   infoBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EAF0FF',
     padding: 16,
     borderRadius: 12,
     marginTop: 24,

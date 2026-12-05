@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import { CreateStaffAppointmentDto } from './dto/create-staff-appointment.dto.js';
 import { RescheduleAppointmentDto } from './dto/reschedule-appointment.dto.js';
 
 const BOOKABLE_STATUSES = ['requested', 'confirmed'];
@@ -141,6 +142,30 @@ export class AppointmentService {
       include: { customer: { include: { user: { select: { name: true, email: true } } } }, vehicle: true, service: true },
       orderBy: { start_at: 'asc' },
     });
+  }
+
+  async createForStaff(actorId: string, dto: CreateStaffAppointmentDto) {
+    const startAt = new Date(dto.start_at);
+    if (Number.isNaN(startAt.getTime()) || startAt <= new Date()) throw new BadRequestException('Appointment must be scheduled in the future');
+    const [customer, vehicle, service] = await Promise.all([
+      this.prisma.customer.findUnique({ where: { id: dto.customer_id }, include: { user: true } }),
+      this.prisma.vehicle.findUnique({ where: { id: dto.vehicle_id } }),
+      this.prisma.service.findUnique({ where: { id: dto.service_id } }),
+    ]);
+    if (!customer) throw new NotFoundException('Customer not found');
+    if (!vehicle || vehicle.customer_id !== customer.id) throw new BadRequestException('The selected vehicle does not belong to this customer');
+    if (!service || !service.is_active) throw new BadRequestException('Selected service is unavailable');
+    const endAt = new Date(startAt.getTime() + service.estimated_duration_minutes * 60_000);
+    await this.validateConfiguredSlot(startAt, endAt);
+    const conflict = await this.prisma.appointment.findFirst({ where: { vehicle_id: vehicle.id, status: { in: BOOKABLE_STATUSES }, start_at: { lt: endAt }, end_at: { gt: startAt } } });
+    if (conflict) throw new ConflictException('This vehicle already has an appointment during that time');
+    const appointment = await this.prisma.appointment.create({
+      data: { customer_id: customer.id, vehicle_id: vehicle.id, service_id: service.id, start_at: startAt, end_at: endAt, status: 'confirmed', notes: dto.notes },
+      include: { customer: { include: { user: { select: { name: true, email: true } } } }, vehicle: true, service: true },
+    });
+    await this.audit(actorId, 'appointment_created_by_staff', appointment.id);
+    await this.notifyCustomer(customer.user_id, 'appointment_confirmed', `Your ShopFlow appointment was booked for ${startAt.toLocaleString()}.`);
+    return appointment;
   }
 
   async confirmForStaff(appointmentId: string, actorId: string) {

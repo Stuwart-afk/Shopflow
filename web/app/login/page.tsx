@@ -76,7 +76,7 @@ export default function LoginPage() {
     <div className="min-h-screen bg-white flex flex-col lg:flex-row">
 
       {/* LEFT PANEL */}
-      <aside className="w-full lg:w-[480px] xl:w-[560px] shrink-0 p-8 md:p-12 xl:p-14 bg-slate-900 flex flex-col gap-10 xl:gap-14">
+      <aside className="w-full lg:w-[480px] xl:w-[560px] shrink-0 p-8 md:p-12 xl:p-14 bg-[#101d32] flex flex-col gap-10 xl:gap-14">
 
         {/* Logo */}
         <div className="flex items-center gap-2.5">
@@ -100,7 +100,7 @@ export default function LoginPage() {
         </div>
 
         {/* Feature Cards */}
-        <div className="w-full p-6 bg-slate-800 rounded-2xl flex flex-col gap-5">
+        <div className="w-full p-6 bg-[#162a4a] rounded-2xl flex flex-col gap-5">
 
           <div className="flex items-start gap-4">
             <svg width="21" height="23" viewBox="0 0 21 23" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -157,9 +157,7 @@ export default function LoginPage() {
 
         {/* Top Bar */}
         <div className="w-full flex justify-between items-start gap-4">
-          <div className="px-2 py-[5px] bg-indigo-50 rounded-full">
-            
-          </div>
+          <div className="sf-kicker rounded-full bg-indigo-50 px-3 py-1">W01 / STAFF ACCESS</div>
           <a
             href="mailto:support@santosautocare.ph"
             className="text-slate-500 text-xs font-normal font-['Inter'] leading-4 hover:text-blue-600 transition-colors"

@@ -14,6 +14,9 @@ export class OperationsController {
   @Get('reports/summary')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
   summary() { return this.operations.summary(); }
+  @Get('staff/workspace')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  staffWorkspace() { return this.operations.staffWorkspace(); }
   @Get('service-history/me')
   @Roles(Role.CUSTOMER)
   history(@Req() req: any) { return this.operations.history(req.user.userId); }
