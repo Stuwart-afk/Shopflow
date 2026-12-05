@@ -1,20 +1,466 @@
-'use client';
+"use client";
 
-import { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { staffApi } from '@/lib/api';
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { staffApi } from "@/lib/api";
+import StaffFrame from "@/components/StaffFrame";
 
-const labels: Record<string, string> = { requested: 'Requested', confirmed: 'Confirmed', cancelled: 'Cancelled', received: 'Received', inspection: 'Inspection', awaiting_approval: 'Awaiting approval', scheduled: 'Scheduled', in_progress: 'In progress', quality_check: 'Quality check', ready_for_pickup: 'Ready for pickup', delivered: 'Delivered', on_hold: 'On hold' };
+const labels: Record<string, string> = {
+  requested: "Requested",
+  confirmed: "Confirmed",
+  cancelled: "Cancelled",
+  received: "Received",
+  inspection: "Inspection",
+  awaiting_approval: "Awaiting approval",
+  scheduled: "Scheduled",
+  in_progress: "In progress",
+  quality_check: "Quality check",
+  ready_for_pickup: "Ready for pickup",
+  delivered: "Delivered",
+  on_hold: "On hold",
+};
+const statusClass = (status: string) =>
+  ["confirmed", "in_progress", "ready_for_pickup"].includes(status)
+    ? "sf-status sf-status-success"
+    : ["requested", "awaiting_approval", "on_hold", "quality_check"].includes(
+          status,
+        )
+      ? "sf-status sf-status-warning"
+      : "sf-status";
+const person = (value: any) =>
+  value?.customer?.user?.name ||
+  value?.appointment?.customer?.user?.name ||
+  "Customer";
+
 export default function AdminDashboard() {
-  const [user, setUser] = useState<any>(null); const [appointments, setAppointments] = useState<any[]>([]); const [jobs, setJobs] = useState<any[]>([]); const [mechanics, setMechanics] = useState<any[]>([]); const [summary, setSummary] = useState<any>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const router = useRouter();
-  const load = useCallback(async () => { try { setError(''); const [a, j, m, s] = await Promise.all([staffApi.appointments(), staffApi.repairJobs(), staffApi.mechanics(), staffApi.reportSummary()]); setAppointments(a); setJobs(j); setMechanics(m); setSummary(s); } catch (e: any) { setError(e?.response?.data?.message || 'Cannot load live data.'); } finally { setLoading(false); } }, []);
-  useEffect(() => { const stored = localStorage.getItem('user'); if (!stored) { router.push('/login'); return; } try { const parsed = JSON.parse(stored); if (parsed.role !== 'admin') { router.push('/login'); return; } setUser(parsed); load(); } catch { router.push('/login'); } }, [router, load]);
-  const action = async (fn: () => Promise<any>) => { try { await fn(); await load(); } catch (e: any) { setError(e?.response?.data?.message || 'Action failed.'); } };
-  const logout = () => { localStorage.removeItem('access_token'); localStorage.removeItem('user'); router.push('/login'); };
-  if (!user) return <div className="min-h-screen bg-slate-100 p-8 text-sm text-slate-500">Loading...</div>;
-  const activeJobs = jobs.filter((j) => !['delivered', 'cancelled'].includes(j.status)); const awaiting = jobs.filter((j) => j.status === 'awaiting_approval').length; const unassigned = activeJobs.filter((j) => !j.assigned_mechanic_id).length; const reportAppointments = summary?.appointments ?? appointments.length; const reportOpenJobs = summary?.openJobs ?? activeJobs.length; const reportAwaiting = summary?.awaitingApproval ?? awaiting; const reportInProgress = summary?.inProgress ?? activeJobs.filter((j) => j.status === 'in_progress').length;
-  return <div className="min-h-screen bg-slate-100 text-slate-800"><div className="flex min-h-screen"><aside className="hidden w-56 shrink-0 flex-col bg-slate-900 px-4 py-7 text-white lg:flex"><div className="text-xl font-bold">ShopFlow.</div><div className="mt-8 text-xs"><b>Owner operations</b><div className="mt-1 text-slate-400">All role oversight · live data</div></div><nav className="mt-8 space-y-2">{['Overview', 'Appointments', 'Repair jobs', 'Mechanics', 'Users & roles', 'Services', 'Workshop settings', 'Reports', 'Audit log'].map((item) => <a key={item} href={item === 'Users & roles' ? '/admin/users' : item === 'Services' ? '/admin/services' : item === 'Workshop settings' ? '/admin/settings' : item === 'Reports' ? '/admin/reports' : item === 'Audit log' ? '/admin/audit' : `/admin/dashboard#${item === 'Appointments' ? 'appointments' : item === 'Repair jobs' ? 'repair-jobs' : item === 'Mechanics' ? 'mechanics' : 'overview'}`} className={`block rounded-lg px-4 py-3 text-xs hover:bg-slate-800 hover:text-white ${item === 'Overview' ? 'bg-blue-600 font-bold text-white' : 'text-slate-400'}`}>{item}</a>)}</nav><div className="mt-auto text-xs"><div className="font-bold">{user.name}</div><button onClick={logout} className="mt-1 text-slate-400 hover:text-white">Owner / admin · Sign out</button></div></aside><main className="min-w-0 flex-1"><header className="flex items-center justify-between bg-white px-5 py-4 lg:px-8"><div className="text-xs text-slate-500">Live cross-role operations</div><button onClick={() => { setLoading(true); load(); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold hover:border-blue-600">Refresh</button></header><nav className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-5 py-3 lg:hidden"><a href="/admin/dashboard#overview" className="whitespace-nowrap rounded bg-blue-600 px-3 py-2 text-xs font-bold text-white">Overview</a><a href="/admin/dashboard#appointments" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Appointments</a><a href="/admin/dashboard#repair-jobs" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Repair jobs</a><a href="/admin/dashboard#mechanics" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Mechanics</a><a href="/admin/users" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Users</a><a href="/admin/services" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Services</a><a href="/admin/settings" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Settings</a><a href="/admin/reports" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Reports</a><a href="/admin/audit" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Audit</a></nav><div id="overview" className="space-y-5 p-5 lg:p-8"><div><div className="font-mono text-xs text-blue-600">A01 / OWNER OPERATIONS</div><h1 className="mt-1 text-3xl font-bold">Good morning, {user.name}.</h1><p className="mt-1 text-xs text-slate-500">Monitor the same customer, advisor, and mechanic records in one operational view.</p></div>{error && <div className="rounded-lg border border-red-100 bg-red-50 p-3 text-xs text-red-700">{error}</div>}<div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"><Stat value={String(appointments.length)} label="Appointments" /><Stat value={String(activeJobs.length)} label="Open jobs" /><Stat value={String(awaiting)} label="Awaiting approval" /><Stat value={String(activeJobs.filter((j) => j.status === 'in_progress').length)} label="In progress" /><Stat value={String(unassigned)} label="Unassigned" /><Stat value={String(mechanics.length)} label="Active mechanics" /></div><div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]"><Panel title="Jobs needing attention"><div className="space-y-2">{activeJobs.filter((j) => ['awaiting_approval', 'on_hold', 'quality_check'].includes(j.status) || !j.assigned_mechanic_id).map((job) => <div key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 text-xs"><div><b className="text-blue-600">{job.job_number}</b><div>{job.appointment?.customer?.user?.name} · {job.vehicle?.plate_number}</div></div><Status label={labels[job.status] || job.status} /></div>)}{!loading && activeJobs.filter((j) => ['awaiting_approval', 'on_hold', 'quality_check'].includes(j.status) || !j.assigned_mechanic_id).length === 0 && <p className="text-xs text-slate-500">No jobs need attention.</p>}</div></Panel><Panel title="Mechanic workload"><div id="mechanics" className="space-y-3">{mechanics.map((m) => <div key={m.id} className="flex justify-between text-xs"><span>{m.name}</span><b>{activeJobs.filter((j) => j.assigned_mechanic_id === m.id).length} jobs</b></div>)}{mechanics.length === 0 && <p className="text-xs text-slate-500">No active mechanics found.</p>}</div></Panel></div><div id="repair-jobs"><Panel title="Live repair jobs"><div className="overflow-x-auto"><div className="min-w-[650px]"><div className="grid grid-cols-[120px_1.5fr_1fr_150px] gap-3 bg-slate-100 p-3 text-[10px] font-bold text-slate-500"><div>JOB</div><div>CUSTOMER / VEHICLE</div><div>MECHANIC</div><div>STATUS</div></div>{activeJobs.map((job) => <div key={job.id} className="grid grid-cols-[120px_1.5fr_1fr_150px] items-center gap-3 border-b border-slate-200 bg-white p-3 text-xs"><b className="font-mono text-blue-600">{job.job_number}</b><div>{job.appointment?.customer?.user?.name}<div className="text-slate-500">{job.vehicle?.make} {job.vehicle?.model} · {job.vehicle?.plate_number}</div></div><div>{job.assigned_mechanic?.name || 'Not assigned'}</div><Status label={labels[job.status] || job.status} /></div>)}</div></div></Panel></div><div id="appointments"><Panel title="Recent appointments"><div className="space-y-2">{appointments.slice(0, 8).map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 py-2 text-xs"><span><b>{a.customer?.user?.name}</b> · {a.service?.name}</span><Status label={labels[a.status] || a.status} /></div>)}</div></Panel></div></div></main></div></div>;
+  const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [workspace, setWorkspace] = useState<any>({
+    appointments: [],
+    jobs: [],
+    mechanics: [],
+    customers: [],
+  });
+  const [summary, setSummary] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [todayKey, setTodayKey] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setError("");
+      const [live, report] = await Promise.all([
+        staffApi.staffWorkspace(),
+        staffApi.reportSummary(),
+      ]);
+      setWorkspace(live);
+      setSummary(report);
+    } catch (e: any) {
+      setError(
+        e?.response?.data?.message ||
+          "Unable to load the live owner dashboard.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    const stored = localStorage.getItem("user");
+    if (!stored) {
+      router.push("/login");
+      return;
+    }
+    try {
+      const parsed = JSON.parse(stored);
+      if (parsed.role !== "admin") {
+        router.push("/login");
+        return;
+      }
+      setUser(parsed);
+      load();
+    } catch {
+      router.push("/login");
+    }
+  }, [load, router]);
+  useEffect(() => {
+    setTodayKey(new Date().toDateString());
+  }, []);
+  const activeJobs = useMemo(
+    () =>
+      workspace.jobs.filter(
+        (job: any) => !["delivered", "cancelled"].includes(job.status),
+      ),
+    [workspace.jobs],
+  );
+  const attentionJobs = useMemo(
+    () =>
+      activeJobs.filter(
+        (job: any) =>
+          ["awaiting_approval", "on_hold", "quality_check"].includes(
+            job.status,
+          ) || !job.assigned_mechanic_id,
+      ),
+    [activeJobs],
+  );
+  const todayAppointments = useMemo(
+    () =>
+      todayKey
+        ? workspace.appointments
+            .filter(
+              (item: any) =>
+                new Date(item.start_at).toDateString() === todayKey,
+            )
+            .slice(0, 8)
+        : [],
+    [todayKey, workspace.appointments],
+  );
+  const appointments = summary?.appointments ?? workspace.appointments.length;
+  const openJobs = summary?.openJobs ?? activeJobs.length;
+  const awaiting =
+    summary?.awaitingApproval ??
+    activeJobs.filter((job: any) => job.status === "awaiting_approval").length;
+  const inProgress =
+    summary?.inProgress ??
+    activeJobs.filter((job: any) => job.status === "in_progress").length;
+  const ready =
+    summary?.readyForPickup ??
+    activeJobs.filter((job: any) => job.status === "ready_for_pickup").length;
+  const unassigned = activeJobs.filter(
+    (job: any) => !job.assigned_mechanic_id,
+  ).length;
+  if (!user)
+    return (
+      <div className="min-h-screen bg-[#eef4f8] p-8 text-sm text-slate-500">
+        Loading owner workspace...
+      </div>
+    );
+  return (
+    <StaffFrame role="admin" active="Overview">
+      <main className="sf-page p-5 lg:p-8 xl:p-10">
+        <div className="flex flex-wrap items-start justify-between gap-5">
+          <div>
+            <div className="sf-kicker">A01 / owner operations</div>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              Good morning, {user.name}.
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm text-slate-500">
+              One connected view of customers, appointments, repair jobs,
+              mechanics, and workshop health.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="hidden rounded-full bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-700 sm:inline-flex">
+              Live database
+            </span>
+            <button
+              onClick={load}
+              disabled={loading}
+              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+            >
+              {loading ? "Refreshing..." : "Refresh overview"}
+            </button>
+          </div>
+        </div>
+        {error && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
+            <span>{error}</span>
+            <button onClick={load} className="font-bold underline">
+              Try again
+            </button>
+          </div>
+        )}
+        <section className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          <Metric
+            value={appointments}
+            label="Appointments"
+            detail="All bookings"
+          />
+          <Metric value={openJobs} label="Open jobs" detail="Not delivered" />
+          <Metric
+            value={awaiting}
+            label="Awaiting approval"
+            detail="Customer decision"
+            tone="warning"
+          />
+          <Metric
+            value={inProgress}
+            label="In progress"
+            detail="On the bay"
+            tone="success"
+          />
+          <Metric
+            value={unassigned}
+            label="Unassigned"
+            detail="Needs dispatch"
+            tone="warning"
+          />
+          <Metric
+            value={workspace.mechanics.length}
+            label="Active mechanics"
+            detail="Available staff"
+          />
+        </section>
+        <section className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(290px,.75fr)]">
+          <Panel
+            eyebrow="Needs attention"
+            title="Jobs needing attention"
+            action={{ label: "Open repair jobs", href: "/admin/repair-jobs" }}
+          >
+            {attentionJobs.length === 0 ? (
+              <Empty text="No jobs currently need owner attention." />
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {attentionJobs.slice(0, 6).map((job: any) => (
+                  <div
+                    key={job.id}
+                    className="flex flex-wrap items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <Link
+                        href="/admin/repair-jobs"
+                        className="font-mono text-xs font-bold text-blue-600 hover:underline"
+                      >
+                        {job.job_number}
+                      </Link>
+                      <div className="mt-1 truncate text-sm font-semibold">
+                        {person(job)} · {job.vehicle?.make} {job.vehicle?.model}
+                      </div>
+                      <div className="mt-1 text-xs text-slate-500">
+                        {job.assigned_mechanic?.name || "No mechanic assigned"}{" "}
+                        · {job.vehicle?.plate_number || "No plate"}
+                      </div>
+                    </div>
+                    <span className={statusClass(job.status)}>
+                      {labels[job.status] || job.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+          <Panel
+            eyebrow="Workshop capacity"
+            title="Mechanic workload"
+            action={{ label: "View mechanics", href: "/admin/mechanics" }}
+          >
+            {workspace.mechanics.length === 0 ? (
+              <Empty text="No active mechanics found." />
+            ) : (
+              <div className="space-y-4">
+                {workspace.mechanics.map((mechanic: any) => {
+                  const count = activeJobs.filter(
+                    (job: any) => job.assigned_mechanic_id === mechanic.id,
+                  ).length;
+                  return (
+                    <div key={mechanic.id}>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold">{mechanic.name}</span>
+                        <span className="text-slate-500">
+                          {count} active {count === 1 ? "job" : "jobs"}
+                        </span>
+                      </div>
+                      <div className="mt-2 h-2 rounded-full bg-slate-100">
+                        <div
+                          className="h-2 rounded-full bg-blue-600"
+                          style={{ width: `${Math.min(100, count * 25)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="mt-5 rounded-xl bg-blue-50 p-3 text-xs text-blue-800">
+              <b>{unassigned}</b> unassigned {unassigned === 1 ? "job" : "jobs"}{" "}
+              need dispatch attention.
+            </div>
+          </Panel>
+        </section>
+        <section className="sf-card mt-6 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+            <div>
+              <div className="sf-kicker">Live queue</div>
+              <h2 className="mt-1 text-base font-bold">Today’s appointments</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Bookings connected to the same customer and vehicle records.
+              </p>
+            </div>
+            <Link
+              href="/admin/appointments"
+              className="text-xs font-bold text-blue-600 hover:underline"
+            >
+              View all appointments →
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <div className="min-w-[760px]">
+              <div className="sf-table-head grid grid-cols-[130px_1.4fr_1fr_130px_100px] gap-3 px-5 py-3">
+                <span>TIME</span>
+                <span>CUSTOMER / VEHICLE</span>
+                <span>SERVICE</span>
+                <span>STATUS</span>
+                <span>JOB</span>
+              </div>
+              {loading ? (
+                <div className="p-6 text-sm text-slate-500">
+                  Loading today’s appointments...
+                </div>
+              ) : todayAppointments.length === 0 ? (
+                <div className="p-6 text-sm text-slate-500">
+                  No appointments scheduled for today.
+                </div>
+              ) : (
+                todayAppointments.map((appointment: any) => (
+                  <div
+                    key={appointment.id}
+                    className="grid grid-cols-[130px_1.4fr_1fr_130px_100px] items-center gap-3 border-t border-slate-100 px-5 py-3 text-xs"
+                  >
+                    <span className="font-semibold text-blue-600">
+                      {new Date(appointment.start_at).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                    <span>
+                      <b>{person(appointment)}</b>
+                      <small className="mt-1 block text-slate-500">
+                        {appointment.vehicle?.year} {appointment.vehicle?.make}{" "}
+                        {appointment.vehicle?.model} ·{" "}
+                        {appointment.vehicle?.plate_number}
+                      </small>
+                    </span>
+                    <span>
+                      {appointment.service?.name || "Service appointment"}
+                    </span>
+                    <span className={statusClass(appointment.status)}>
+                      {labels[appointment.status] || appointment.status}
+                    </span>
+                    <span>
+                      {workspace.jobs.some(
+                        (job: any) => job.appointment_id === appointment.id,
+                      ) ? (
+                        <span className="text-emerald-700">Created</span>
+                      ) : (
+                        <span className="text-slate-400">Pending</span>
+                      )}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </section>
+        <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Shortcut
+            href="/admin/users"
+            title="Users & roles"
+            text="Manage access and staff accounts."
+          />
+          <Shortcut
+            href="/admin/settings"
+            title="Operating hours"
+            text="Hours, capacity, and closed dates."
+          />
+          <Shortcut
+            href="/admin/services"
+            title="Service catalog"
+            text="Manage customer-bookable services."
+          />
+          <Shortcut
+            href="/admin/audit"
+            title="Audit log"
+            text="Review recorded system activity."
+          />
+        </section>
+        <div className="mt-5 text-xs text-slate-400">
+          {ready} {ready === 1 ? "job is" : "jobs are"} ready for pickup ·{" "}
+          {workspace.customers.length} customer profiles · Live owner workspace
+        </div>
+      </main>
+    </StaffFrame>
+  );
 }
-function Panel({ title, children }: { title: string; children: React.ReactNode }) { return <section className="rounded-2xl border border-slate-200 bg-white p-4"><h2 className="mb-3 text-base font-bold">{title}</h2>{children}</section>; }
-function Stat({ value, label }: { value: string; label: string }) { return <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-3xl font-bold">{value}</div><div className="mt-1 text-xs text-slate-500">{label}</div></div>; }
-function Status({ label }: { label: string }) { return <span className="inline-flex rounded-full bg-indigo-50 px-2 py-1 text-[11px] font-bold text-blue-600">{label}</span>; }
+function Metric({
+  value,
+  label,
+  detail,
+  tone,
+}: {
+  value: number;
+  label: string;
+  detail: string;
+  tone?: "warning" | "success";
+}) {
+  return (
+    <div className="sf-card p-4">
+      <div
+        className={`text-3xl font-bold ${tone === "warning" ? "text-amber-600" : tone === "success" ? "text-emerald-700" : "text-slate-900"}`}
+      >
+        {value}
+      </div>
+      <div className="mt-2 text-xs font-bold text-slate-700">{label}</div>
+      <div className="mt-1 text-[11px] text-slate-500">{detail}</div>
+    </div>
+  );
+}
+function Panel({
+  eyebrow,
+  title,
+  action,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  action?: { label: string; href: string };
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="sf-card p-5">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <div className="sf-kicker">{eyebrow}</div>
+          <h2 className="mt-1 text-base font-bold">{title}</h2>
+        </div>
+        {action && (
+          <Link
+            href={action.href}
+            className="text-xs font-bold text-blue-600 hover:underline"
+          >
+            {action.label} →
+          </Link>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+function Shortcut({
+  href,
+  title,
+  text,
+}: {
+  href: string;
+  title: string;
+  text: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="sf-card group p-4 transition hover:-translate-y-0.5 hover:border-blue-300"
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-bold">{title}</span>
+        <span className="text-blue-600 transition group-hover:translate-x-1">
+          →
+        </span>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">{text}</p>
+    </Link>
+  );
+}
+function Empty({ text }: { text: string }) {
+  return (
+    <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">{text}</p>
+  );
+}
