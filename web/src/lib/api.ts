@@ -5,9 +5,12 @@ api.interceptors.request.use((config) => { const token = typeof window !== 'unde
 
 export const staffApi = {
   async appointments() { return (await api.get('/appointments')).data; },
+  async createStaffAppointment(payload: { customer_id: string; vehicle_id: string; service_id: string; start_at: string; notes?: string }) { return (await api.post('/appointments/staff', payload)).data; },
   async repairJobs() { return (await api.get('/repair-jobs')).data; },
   async mechanics() { return (await api.get('/repair-jobs/mechanics')).data; },
+  async customers() { return (await api.get('/customers')).data.data; },
   async reportSummary() { return (await api.get('/reports/summary')).data; },
+  async staffWorkspace() { return (await api.get('/staff/workspace')).data; },
   async notifications() { return (await api.get('/notifications/me')).data; },
   async users() { return (await api.get('/admin/users')).data; },
   async createStaff(payload: { name: string; email: string; password: string; role: 'admin' | 'service_advisor' | 'mechanic' }) { return (await api.post('/admin/users', payload)).data; },
@@ -25,7 +28,7 @@ export const staffApi = {
   async confirmAppointment(id: string) { return (await api.post(`/appointments/${id}/confirm`)).data; },
   async cancelAppointment(id: string) { return (await api.post(`/appointments/${id}/staff-cancel`)).data; },
   async rescheduleAppointment(id: string, start_at: string) { return (await api.patch(`/appointments/${id}/reschedule`, { start_at })).data; },
-  async createRepairJob(payload: { appointment_id: string; complaint: string; assigned_mechanic_id?: string }) { return (await api.post('/repair-jobs', payload)).data; },
+  async createRepairJob(payload: { appointment_id: string; complaint: string; odometer_reading?: number; assigned_mechanic_id?: string }) { return (await api.post('/repair-jobs', payload)).data; },
   async assignRepairJob(id: string, mechanic_id: string) { return (await api.patch(`/repair-jobs/${id}/assign`, { mechanic_id })).data; },
   async createEstimate(id: string, payload: { description: string; labor_amount: number; parts_amount: number; items?: { description: string; quantity: number; unit_price: number; item_type: 'labor' | 'part' }[] }) { return (await api.post(`/repair-jobs/${id}/estimate`, payload)).data; },
 };
