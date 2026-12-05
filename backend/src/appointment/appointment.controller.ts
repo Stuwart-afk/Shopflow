@@ -5,6 +5,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { Role } from '../auth/enums/role.enum.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import { CreateStaffAppointmentDto } from './dto/create-staff-appointment.dto.js';
 import { RescheduleAppointmentDto } from './dto/reschedule-appointment.dto.js';
 
 @Controller('appointments')
@@ -40,6 +41,12 @@ export class AppointmentController {
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
   listForStaff() {
     return this.appointments.listForStaff();
+  }
+
+  @Post('staff')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  createForStaff(@Req() req: any, @Body() dto: CreateStaffAppointmentDto) {
+    return this.appointments.createForStaff(req.user.userId, dto);
   }
 
   @Post(':id/confirm')
