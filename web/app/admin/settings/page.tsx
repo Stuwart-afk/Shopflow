@@ -1,31 +1,456 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { staffApi } from '@/lib/api';
+import { useEffect, useMemo, useState } from "react";
+import { staffApi } from "@/lib/api";
+import StaffFrame from "@/components/StaffFrame";
 
-const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const defaults = (day_of_week: number) => ({ day_of_week, open_time: '08:00', close_time: '17:00', capacity: 4, is_closed: day_of_week === 0 });
+const days = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
+const dayNumber = (index: number) => (index === 6 ? 0 : index + 1);
+const defaults = (index: number) => ({
+  day_of_week: dayNumber(index),
+  open_time: "08:00",
+  close_time: "17:00",
+  capacity: 3,
+  is_closed: index === 6,
+});
 
-export default function SettingsPage() {
+export default function OperatingHoursPage() {
   const [hours, setHours] = useState<any[]>([]);
   const [closed, setClosed] = useState<any[]>([]);
-  const [date, setDate] = useState('');
-  const [reason, setReason] = useState('');
+  const [draftClosed, setDraftClosed] = useState<{
+    date: string;
+    reason: string;
+  } | null>(null);
+  const [draftDate, setDraftDate] = useState("");
+  const [draftReason, setDraftReason] = useState("");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState<number | null>(null);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
-  const load = async () => { setLoading(true); try { setError(''); const [h, c] = await Promise.all([staffApi.operatingHours(), staffApi.closedDays()]); setHours(h); setClosed(c); } catch (e: any) { setError(e?.response?.data?.message || 'Unable to load workshop settings.'); } finally { setLoading(false); } };
-  useEffect(() => { load(); }, []);
-  const rowFor = (i: number) => hours.find((item) => item.day_of_week === i) || defaults(i);
-  const updateRow = (i: number, patch: any) => setHours((current) => [...current.filter((item) => item.day_of_week !== i), { ...rowFor(i), ...patch }]);
-  const save = async (row: any) => { if (row.open_time >= row.close_time || Number(row.capacity) < 0) { setError('Closing time must be after opening time and capacity cannot be negative.'); return; } setSaving(row.day_of_week); setError(''); setSuccess(''); try { await staffApi.saveOperatingHour({ ...row, day_of_week: Number(row.day_of_week), capacity: Number(row.capacity) }); setSuccess(`${days[row.day_of_week]} settings saved.`); await load(); } catch (e: any) { setError(e?.response?.data?.message || 'Unable to save operating hours.'); } finally { setSaving(null); } };
-  const addClosed = async () => { if (!date) return; try { setError(''); await staffApi.addClosedDay({ date, reason }); setDate(''); setReason(''); setSuccess('Closed day added.'); await load(); } catch (e: any) { setError(e?.response?.data?.message || 'Unable to add closed day.'); } };
-  const removeClosed = async (id: string) => { try { setError(''); await staffApi.removeClosedDay(id); setSuccess('Closed day removed.'); await load(); } catch (e: any) { setError(e?.response?.data?.message || 'Unable to remove closed day.'); } };
+  const load = async () => {
+    setLoading(true);
+    try {
+      setError("");
+      const [weekly, closures] = await Promise.all([
+        staffApi.operatingHours(),
+        staffApi.closedDays(),
+      ]);
+      setHours(weekly);
+      setClosed(closures);
+      setDraftClosed(null);
+    } catch (e: any) {
+      setError(
+        e?.response?.data?.message || "Unable to load the operating calendar.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  const rowFor = (index: number) =>
+    hours.find((row) => row.day_of_week === dayNumber(index)) ||
+    defaults(index);
+  const updateRow = (index: number, patch: any) =>
+    setHours((current) => [
+      ...current.filter((row) => row.day_of_week !== dayNumber(index)),
+      { ...rowFor(index), ...patch },
+    ]);
+  const updateCapacity = (capacity: number) =>
+    setHours((current) =>
+      days.map((_, index) => ({
+        ...rowFor(index),
+        ...current.find((row) => row.day_of_week === dayNumber(index)),
+        capacity,
+      })),
+    );
+  const dirty =
+    Boolean(draftClosed) ||
+    days.some((_, index) => {
+      const current = rowFor(index);
+      const saved = hours.find((row) => row.day_of_week === dayNumber(index));
+      return (
+        !saved ||
+        current.open_time !== saved.open_time ||
+        current.close_time !== saved.close_time ||
+        current.capacity !== saved.capacity ||
+        current.is_closed !== saved.is_closed
+      );
+    });
+  const saveCalendar = async () => {
+    const invalid = days.find((_, index) => {
+      const row = rowFor(index);
+      return !row.is_closed && row.open_time >= row.close_time;
+    });
+    if (invalid) {
+      setError(`${invalid} must close after it opens.`);
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      for (let index = 0; index < days.length; index += 1) {
+        const row = rowFor(index);
+        await staffApi.saveOperatingHour({
+          day_of_week: dayNumber(index),
+          open_time: row.open_time,
+          close_time: row.close_time,
+          is_closed: Boolean(row.is_closed),
+          capacity: Number(row.capacity),
+        });
+      }
+      if (draftClosed) await staffApi.addClosedDay(draftClosed);
+      await load();
+      setSuccess("Operating calendar published.");
+    } catch (e: any) {
+      setError(
+        e?.response?.data?.message ||
+          "Unable to publish the operating calendar.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+  const addDraft = () => {
+    if (!draftDate) {
+      setError("Choose a closure date first.");
+      return;
+    }
+    setError("");
+    setDraftClosed({ date: draftDate, reason: draftReason || "Shop closure" });
+  };
+  const removeClosed = async (id: string) => {
+    setRemoving(id);
+    setError("");
+    try {
+      await staffApi.removeClosedDay(id);
+      setSuccess("Closed date removed.");
+      await load();
+    } catch (e: any) {
+      setError(e?.response?.data?.message || "Unable to remove closed date.");
+    } finally {
+      setRemoving(null);
+    }
+  };
+  const openRow = rowFor(0);
+  const previewSlots = useMemo(() => {
+    const row = openRow;
+    if (row.is_closed) return [];
+    const result: { time: string; text: string }[] = [];
+    const [startH, startM] = row.open_time.split(":").map(Number);
+    const [endH, endM] = row.close_time.split(":").map(Number);
+    for (let mins = startH * 60 + startM; mins < endH * 60 + endM; mins += 60) {
+      const time = `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+      result.push({ time, text: `${row.capacity} of ${row.capacity} bays` });
+    }
+    return result;
+  }, [openRow]);
 
-  return <main className="min-h-screen bg-slate-100 p-5 text-slate-800 lg:p-10"><a href="/admin/dashboard" className="text-sm font-bold text-blue-600">← Back to dashboard</a><h1 className="mt-6 text-3xl font-bold">Workshop settings</h1><p className="mt-1 text-sm text-slate-500">Configure operating hours, daily capacity, and closed dates.</p>{error && <p className="mt-5 rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">{error}</p>}{success && <p className="mt-5 rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-700">{success}</p>}
-    <section className="mt-8 rounded-2xl bg-white p-5 shadow-sm"><h2 className="font-bold">Operating hours and capacity</h2>{loading ? <p className="mt-4 text-sm text-slate-500">Loading settings...</p> : <div className="mt-4 space-y-3">{days.map((day, i) => { const row = rowFor(i); return <div className="grid items-center gap-2 rounded-lg border border-slate-100 p-3 md:grid-cols-[1fr_120px_120px_100px_100px_80px]" key={day}><span className="font-semibold">{day}</span><input aria-label={`${day} opening time`} type="time" className="rounded border p-2" value={row.open_time} disabled={row.is_closed} onChange={(e) => updateRow(i, { open_time: e.target.value })} /><input aria-label={`${day} closing time`} type="time" className="rounded border p-2" value={row.close_time} disabled={row.is_closed} onChange={(e) => updateRow(i, { close_time: e.target.value })} /><input aria-label={`${day} capacity`} className="rounded border p-2" type="number" min={0} value={row.capacity} disabled={row.is_closed} onChange={(e) => updateRow(i, { capacity: Number(e.target.value) })} /><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(row.is_closed)} onChange={(e) => updateRow(i, { is_closed: e.target.checked })} /> Closed</label><button disabled={saving === i} onClick={() => save(row)} className="rounded bg-blue-600 px-2 py-2 text-xs font-bold text-white disabled:opacity-60">{saving === i ? 'Saving' : 'Save'}</button></div>; })}</div>}</section>
-    <section className="mt-5 rounded-2xl bg-white p-5 shadow-sm"><h2 className="font-bold">Closed dates</h2><div className="mt-3 flex flex-wrap gap-2"><input className="rounded border p-2" type="date" value={date} onChange={(e) => setDate(e.target.value)} /><input className="rounded border p-2" placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} /><button onClick={addClosed} className="rounded bg-blue-600 px-3 py-2 text-xs font-bold text-white">Add closed day</button></div><div className="mt-4 space-y-2">{closed.length === 0 ? <p className="text-sm text-slate-500">No closed dates configured.</p> : closed.map((row) => <div className="flex justify-between rounded border p-3 text-sm" key={row.id}><span>{new Date(row.date).toLocaleDateString()} · {row.reason || 'Closed'}</span><button onClick={() => removeClosed(row.id)} className="font-semibold text-red-600">Remove</button></div>)}</div></section>
-  </main>;
+  return (
+    <StaffFrame role="admin" active="Operating hours">
+      <main className="sf-page min-h-full bg-[#f3f8fc] p-5 lg:p-8 xl:p-10">
+        <div className="flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <div className="sf-kicker">A03 / owner operations</div>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              Operating calendar
+            </h1>
+            <p className="mt-2 text-sm text-slate-500">
+              Set bookable hours, closures and capacity · All times in
+              Asia/Manila (UTC+08:00).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={saveCalendar}
+            disabled={saving || loading || !dirty}
+            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {saving ? "Publishing..." : "Publish calendar"}
+          </button>
+        </div>
+        <div className="mt-7 flex flex-wrap items-center gap-3 text-xs">
+          <span
+            className={`rounded-full px-3 py-1.5 font-bold ${dirty ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}`}
+          >
+            {dirty ? "Unsaved calendar draft" : "Published calendar"}
+          </span>
+          <span className="text-slate-500">
+            {dirty
+              ? "Changes are not visible to customers until published."
+              : "The current calendar is live for new bookings."}
+          </span>
+          {dirty && (
+            <button
+              type="button"
+              onClick={load}
+              className="ml-auto rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+            >
+              Discard draft
+            </button>
+          )}
+        </div>
+        {error && (
+          <div className="mt-4 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+        {success && (
+          <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-700">
+            {success}
+          </div>
+        )}
+        <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_350px]">
+          <section className="sf-card overflow-hidden">
+            <div className="p-5">
+              <h2 className="text-base font-bold">Weekly working hours</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Edit opening and closing times for each day. Appointment
+                capacity is applied per open day.
+              </p>
+            </div>
+            <div className="grid grid-cols-[1fr_110px_1fr_1fr] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500">
+              <span>DAY</span>
+              <span>BOOKABLE</span>
+              <span>OPENS</span>
+              <span>CLOSES</span>
+            </div>
+            {loading ? (
+              <div className="p-8 text-sm text-slate-500">
+                Loading calendar...
+              </div>
+            ) : (
+              <div className="px-5">
+                {days.map((day, index) => {
+                  const row = rowFor(index);
+                  return (
+                    <div
+                      key={day}
+                      className="grid grid-cols-1 gap-3 border-b border-slate-100 py-3 md:grid-cols-[1fr_110px_1fr_1fr] md:items-center"
+                    >
+                      <span className="text-xs font-bold text-blue-600">
+                        {day}
+                      </span>
+                      <label className="flex w-fit items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={!row.is_closed}
+                          onChange={(e) =>
+                            updateRow(index, { is_closed: !e.target.checked })
+                          }
+                          className="h-4 w-4 accent-blue-600"
+                        />
+                        <span
+                          className={`rounded-full px-2.5 py-1 font-bold ${row.is_closed ? "bg-slate-100 text-slate-500" : "bg-emerald-100 text-emerald-700"}`}
+                        >
+                          {row.is_closed ? "Closed" : "Open"}
+                        </span>
+                      </label>
+                      <label className="text-[10px] font-bold text-slate-500">
+                        OPENS
+                        <input
+                          type="time"
+                          aria-label={`${day} opening time`}
+                          disabled={row.is_closed}
+                          value={row.is_closed ? "" : row.open_time}
+                          onChange={(e) =>
+                            updateRow(index, { open_time: e.target.value })
+                          }
+                          className="sf-input mt-1 w-full p-2.5 text-sm disabled:bg-slate-50"
+                        />
+                      </label>
+                      <label className="text-[10px] font-bold text-slate-500">
+                        CLOSES
+                        <input
+                          type="time"
+                          aria-label={`${day} closing time`}
+                          disabled={row.is_closed}
+                          value={row.is_closed ? "" : row.close_time}
+                          onChange={(e) =>
+                            updateRow(index, { close_time: e.target.value })
+                          }
+                          className="sf-input mt-1 w-full p-2.5 text-sm disabled:bg-slate-50"
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="grid gap-4 p-5 md:grid-cols-2">
+              <label className="text-[10px] font-bold text-slate-500">
+                CONCURRENT SERVICE CAPACITY
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={openRow.capacity}
+                  onChange={(e) => updateCapacity(Number(e.target.value))}
+                  className="sf-input mt-1 w-full p-3 text-sm"
+                />
+                <span className="mt-1 block font-normal normal-case tracking-normal text-slate-500">
+                  Applied to appointment capacity for each open day.
+                </span>
+              </label>
+              <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-700">
+                The current backend stores weekly hours, bookability and
+                capacity. Customer availability updates only after you publish
+                the calendar.
+              </div>
+            </div>
+          </section>
+          <aside className="space-y-5">
+            <section className="sf-card p-5">
+              <h2 className="text-base font-bold">Capacity & slot rules</h2>
+              <label className="mt-5 block text-[10px] font-bold text-slate-500">
+                TIMEZONE
+                <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
+                  Asia/Manila · UTC+08:00
+                </div>
+              </label>
+              <label className="mt-4 block text-[10px] font-bold text-slate-500">
+                CONCURRENT SERVICE CAPACITY
+                <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
+                  {openRow.capacity} service bays
+                </div>
+              </label>
+              <label className="mt-4 block text-[10px] font-bold text-slate-500">
+                SLOT INTERVAL
+                <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
+                  60 minutes
+                </div>
+              </label>
+              <p className="mt-4 text-xs leading-5 text-slate-500">
+                Slot interval follows the current appointment availability
+                rules. Service duration still reserves capacity for the full
+                estimated service time.
+              </p>
+            </section>
+            <section className="sf-card p-5">
+              <h2 className="text-base font-bold">Available slot preview</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Published calendar · Monday · 60-minute service
+              </p>
+              <div className="mt-4 grid grid-cols-[90px_1fr] bg-slate-50 px-3 py-3 text-[10px] font-bold text-slate-500">
+                <span>START</span>
+                <span>CAPACITY REMAINING</span>
+              </div>
+              {previewSlots.slice(0, 9).map((slot) => (
+                <div
+                  key={slot.time}
+                  className="grid grid-cols-[90px_1fr] border-b border-slate-100 px-3 py-3 text-xs"
+                >
+                  <span className="font-bold text-blue-600">{slot.time}</span>
+                  <span>{slot.text}</span>
+                </div>
+              ))}
+              <p className="mt-4 text-xs leading-5 text-slate-500">
+                Preview uses Monday's published hours and capacity. Closed dates
+                override the weekly schedule.
+              </p>
+            </section>
+          </aside>
+        </div>
+        <section className="sf-card mt-5 p-5">
+          <h2 className="text-base font-bold">Special closed dates</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Published closures and the new draft are shown separately.
+          </p>
+          <div className="mt-4 hidden grid-cols-[160px_1fr_100px] bg-slate-50 px-3 py-3 text-[10px] font-bold text-slate-500 md:grid">
+            <span>DATE</span>
+            <span>REASON</span>
+            <span>STATE</span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {closed.map((row) => (
+              <div
+                className="grid gap-2 px-3 py-3 text-xs md:grid-cols-[160px_1fr_100px] md:items-center"
+                key={row.id}
+              >
+                <span className="font-bold text-blue-600">
+                  {new Date(row.date).toLocaleDateString()}
+                </span>
+                <span>{row.reason || "Shop closure · full day"}</span>
+                <span className="flex items-center justify-between gap-2">
+                  <span className="sf-status sf-status-success">Published</span>
+                  <button
+                    type="button"
+                    disabled={removing === row.id}
+                    onClick={() => removeClosed(row.id)}
+                    className="font-bold text-red-600 disabled:opacity-50"
+                  >
+                    {removing === row.id ? "..." : "Remove"}
+                  </button>
+                </span>
+              </div>
+            ))}
+            {draftClosed && (
+              <div className="grid gap-2 bg-amber-50 px-3 py-3 text-xs md:grid-cols-[160px_1fr_100px] md:items-center">
+                <span className="font-bold text-blue-600">
+                  {new Date(draftClosed.date).toLocaleDateString()}
+                </span>
+                <span>{draftClosed.reason}</span>
+                <span className="sf-status">Draft</span>
+              </div>
+            )}
+            {closed.length === 0 && !draftClosed && (
+              <p className="px-3 py-5 text-sm text-slate-500">
+                No special closures configured.
+              </p>
+            )}
+          </div>
+          <div className="mt-5 grid gap-3 md:grid-cols-[180px_1fr_auto]">
+            <label className="text-[10px] font-bold text-slate-500">
+              CLOSED DATE
+              <input
+                type="date"
+                value={draftDate}
+                onChange={(e) => setDraftDate(e.target.value)}
+                className="sf-input mt-1 w-full p-2.5 text-sm"
+              />
+            </label>
+            <label className="text-[10px] font-bold text-slate-500">
+              REASON
+              <input
+                value={draftReason}
+                onChange={(e) => setDraftReason(e.target.value)}
+                placeholder="e.g. Shop maintenance"
+                className="sf-input mt-1 w-full p-2.5 text-sm"
+              />
+            </label>
+            <div className="flex items-end gap-2">
+              <button
+                type="button"
+                onClick={addDraft}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold"
+              >
+                + Add closed date
+              </button>
+              {draftClosed && (
+                <button
+                  type="button"
+                  onClick={() => setDraftClosed(null)}
+                  className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold"
+                >
+                  Remove draft
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      </main>
+    </StaffFrame>
+  );
 }
