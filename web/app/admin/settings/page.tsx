@@ -168,7 +168,7 @@ export default function OperatingHoursPage() {
               Operating calendar
             </h1>
             <p className="mt-2 text-sm text-slate-500">
-              Set bookable hours, closures and capacity Â· All times in
+              Set bookable hours, closures and capacity · All times in
               Asia/Manila (UTC+08:00).
             </p>
           </div>
@@ -317,7 +317,7 @@ export default function OperatingHoursPage() {
               <label className="mt-5 block text-xs font-bold text-slate-500">
                 TIMEZONE
                 <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
-                  Asia/Manila Â· UTC+08:00
+                  Asia/Manila · UTC+08:00
                 </div>
               </label>
               <label className="mt-4 block text-xs font-bold text-slate-500">
@@ -341,7 +341,7 @@ export default function OperatingHoursPage() {
             <section className="sf-card p-5">
               <h2 className="text-base font-bold">Available slot preview</h2>
               <p className="mt-1 text-xs text-slate-500">
-                Published calendar Â· Monday Â· 60-minute service
+                Published calendar · Monday · 60-minute service
               </p>
               <div className="mt-4 grid grid-cols-[90px_1fr] bg-slate-50 px-3 py-3 text-xs font-bold text-slate-500">
                 <span>START</span>
@@ -382,7 +382,7 @@ export default function OperatingHoursPage() {
                 <span className="font-bold text-blue-600">
                   {new Date(row.date).toLocaleDateString()}
                 </span>
-                <span>{row.reason || "Shop closure Â· full day"}</span>
+                <span>{row.reason || "Shop closure · full day"}</span>
                 <span className="flex items-center justify-between gap-2">
                   <span className="sf-status sf-status-success">Published</span>
                   <button
