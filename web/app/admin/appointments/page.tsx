@@ -176,7 +176,7 @@ export default function AdminAppointments() {
               All appointments
             </h1>
             <p className="mt-2 text-sm text-slate-500">
-              Owner view · Manage every shop booking with advisor-confirmed
+              Owner view Manage every shop booking with advisor-confirmed
               scheduling.
             </p>
           </div>
@@ -189,7 +189,7 @@ export default function AdminAppointments() {
           </button>
         </div>
         <section className="mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <label className="text-[11px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             Date
             <input
               aria-label="Choose appointment date"
@@ -202,7 +202,7 @@ export default function AdminAppointments() {
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
-          <label className="text-[11px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             Service
             <select
               aria-label="Filter appointment service"
@@ -225,7 +225,7 @@ export default function AdminAppointments() {
               ))}
             </select>
           </label>
-          <label className="text-[11px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             Status
             <select
               aria-label="Filter appointment status"
@@ -242,7 +242,7 @@ export default function AdminAppointments() {
               <option value="cancelled">Cancelled</option>
             </select>
           </label>
-          <label className="text-[11px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             Search
             <input
               aria-label="Search appointments"
@@ -264,7 +264,7 @@ export default function AdminAppointments() {
             }}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
           >
-            ← Previous week
+            Previous week
           </button>
           <span className="text-xs font-bold text-slate-500">
             Live appointment week
@@ -276,7 +276,7 @@ export default function AdminAppointments() {
             }}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
           >
-            Next week →
+            Next week â†’
           </button>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
@@ -302,7 +302,7 @@ export default function AdminAppointments() {
                     day: "2-digit",
                   })}
                 </b>
-                <small className="mt-1 block text-[10px] opacity-70">
+                <small className="mt-1 block text-xs opacity-70">
                   {count ? `${count} records` : "Past"}
                 </small>
               </button>
@@ -333,7 +333,7 @@ export default function AdminAppointments() {
                     {viewMode === "day" ? "Appointment day" : "Week calendar"}
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">
-                    {visible.length} appointments · live database
+                    {visible.length} appointments 
                   </p>
                 </div>
               </div>
@@ -369,10 +369,10 @@ export default function AdminAppointments() {
                             ? items
                                 .map(
                                   (a) =>
-                                    `${new Date(a.start_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${a.customer?.user?.name || "Customer"}`,
+                                    `${new Date(a.start_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} Â· ${a.customer?.user?.name || "Customer"}`,
                                 )
-                                .join("  •  ")
-                            : "No bookings · click to view this day"}
+                                .join("  â€¢  ")
+                            : "No bookings Â· click to view this day"}
                         </span>
                       </button>
                     );
@@ -419,7 +419,7 @@ export default function AdminAppointments() {
                             </b>
                             <small className="mt-1 block text-slate-500">
                               {appointment.vehicle?.make}{" "}
-                              {appointment.vehicle?.model} ·{" "}
+                              {appointment.vehicle?.model} Â·{" "}
                               {appointment.vehicle?.plate_number || "No plate"}
                             </small>
                           </span>
@@ -437,7 +437,7 @@ export default function AdminAppointments() {
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
                 <span className="text-slate-500">
-                  Showing {visible.length ? (page - 1) * pageSize + 1 : 0}–
+                  Showing {visible.length ? (page - 1) * pageSize + 1 : 0}â€“
                   {Math.min(page * pageSize, visible.length)} of{" "}
                   {visible.length} appointments
                 </span>
@@ -512,7 +512,7 @@ export default function AdminAppointments() {
                   />
                   <Detail
                     label="Duration"
-                    value={`${selected.service?.estimated_duration_minutes || "—"} minutes`}
+                    value={`${selected.service?.estimated_duration_minutes || "â€”"} minutes`}
                   />
                 </div>
                 <div className="mt-5 flex flex-wrap gap-2">
@@ -582,11 +582,11 @@ export default function AdminAppointments() {
                       href="/admin/repair-jobs"
                       className="mt-2 block font-bold underline"
                     >
-                      Open repair job →
+                      Open repair job â†’
                     </a>
                   </div>
                 )}
-                <p className="mt-5 text-[11px] leading-5 text-slate-500">
+                <p className="mt-5 text-xs leading-5 text-slate-500">
                   Appointment changes are validated by the backend against
                   operating hours, closed dates, daily capacity, and conflicts.
                 </p>
@@ -616,7 +616,7 @@ export default function AdminAppointments() {
                   onClick={() => setModal(null)}
                   className="text-2xl text-slate-400"
                 >
-                  ×
+                  Ã—
                 </button>
               </div>
               {modal === "create" ? (
@@ -635,7 +635,7 @@ export default function AdminAppointments() {
                       <option value="">Choose customer</option>
                       {customers.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.user?.name} · {c.user?.email}
+                          {c.user?.name} Â· {c.user?.email}
                         </option>
                       ))}
                     </select>
@@ -654,7 +654,7 @@ export default function AdminAppointments() {
                           ?.vehicles || []
                       ).map((v: any) => (
                         <option key={v.id} value={v.id}>
-                          {v.plate_number} · {v.year} {v.make} {v.model}
+                          {v.plate_number} Â· {v.year} {v.make} {v.model}
                         </option>
                       ))}
                     </select>
@@ -672,7 +672,7 @@ export default function AdminAppointments() {
                         .filter((service) => service.is_active !== false)
                         .map((service) => (
                           <option key={service.id} value={service.id}>
-                            {service.name} ·{" "}
+                            {service.name} Â·{" "}
                             {service.estimated_duration_minutes} min
                           </option>
                         ))}
