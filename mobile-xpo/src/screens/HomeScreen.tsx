@@ -51,7 +51,25 @@ export default function HomeScreen({ navigation }: any) {
       ]);
       setVehicles(vehicleResponse);
       setActiveJob(jobs.find((job: any) => !['delivered', 'cancelled'].includes(job.status)) ?? null);
-      setUpcomingAppointment(appointments.filter((item: any) => !['cancelled', 'completed'].includes(item.status) && new Date(item.start_at) >= new Date()).sort((a: any, b: any) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime())[0] ?? null);
+      const nowMs = Date.now();
+      const nextAppointment =
+        appointments
+          .filter(
+            (item: any) =>
+              !['cancelled', 'completed'].includes(item.status) &&
+              !item.repair_job &&
+              new Date(item.start_at).getTime() >= nowMs,
+          )
+          .sort((a: any, b: any) => {
+            const diff =
+              new Date(a.start_at).getTime() - new Date(b.start_at).getTime();
+            if (diff !== 0) return diff;
+            return (
+              new Date(a.created_at || 0).getTime() -
+              new Date(b.created_at || 0).getTime()
+            );
+          })[0] ?? null;
+      setUpcomingAppointment(nextAppointment);
       setUnreadCount(notifications.filter((item: any) => !item.read_at).length);
       setIsLoading(false);
     } catch (error: any) {
