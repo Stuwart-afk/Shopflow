@@ -19,7 +19,7 @@ export default function BookingConfirmationScreen({ route, navigation }: any) {
 
   return (
     <View style={styles.screen}>
-      <Header code="CUSTOMER / C08" />
+      <Header code="BOOKING STATUS" />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>
           {isConfirmed ? "Appointment confirmed." : "Booking request sent."}
