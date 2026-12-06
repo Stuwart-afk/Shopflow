@@ -1051,19 +1051,43 @@ export class RepairJobService {
   }
 
   async checkIn(actorId: string, id: string) {
-    const job = await this.prisma.repairJob.findUnique({ where: { id } });
-    if (!job) throw new NotFoundException('Repair job not found');
-    if (job.status !== 'received')
-      throw new BadRequestException(
-        'Only received repair jobs can be checked in',
-      );
-    if (job.checked_in_at)
-      throw new BadRequestException('This vehicle has already been checked in');
     const updated = await this.prisma.$transaction(async (tx) => {
-      const checkedIn = await tx.repairJob.update({
+      const job = await tx.repairJob.findUnique({ where: { id } });
+      if (!job) throw new NotFoundException('Repair job not found');
+      if (job.status !== 'received')
+        throw new BadRequestException(
+          'Only received repair jobs can be checked in',
+        );
+      if (job.checked_in_at)
+        throw new BadRequestException('This vehicle has already been checked in');
+
+      const now = new Date();
+      const changed = await tx.repairJob.updateMany({
+        where: { id, status: 'received', checked_in_at: null },
+        data: {
+          checked_in_at: now,
+          checked_in_by: actorId,
+          status: 'inspection',
+          updated_at: now,
+        },
+      });
+      if (changed.count !== 1)
+        throw new BadRequestException(
+          'The repair job changed while checking in the vehicle. Refresh and try again.',
+        );
+      const checkedIn = await tx.repairJob.findUnique({
         where: { id },
-        data: { checked_in_at: new Date(), checked_in_by: actorId },
         include: fullJobInclude,
+      });
+      if (!checkedIn) throw new NotFoundException('Repair job not found');
+      await tx.jobStatusHistory.create({
+        data: {
+          repair_job_id: id,
+          old_status: 'received',
+          new_status: 'inspection',
+          changed_by: actorId,
+          changed_at: now,
+        },
       });
       await tx.auditLog.create({
         data: {
@@ -1071,7 +1095,12 @@ export class RepairJobService {
           action: 'vehicle_checked_in',
           entity_type: 'repair_job',
           entity_id: id,
-          details: checkedIn.job_number,
+          details: JSON.stringify({
+            job_number: checkedIn.job_number,
+            old_status: 'received',
+            new_status: 'inspection',
+          }),
+          created_at: now,
         },
       });
       return checkedIn;
@@ -1234,17 +1263,33 @@ export class RepairJobService {
     }
   }
 
+  private async resolveCatalogEstimateItems(items: any[]) {
+    return Promise.all(items.map(async (item) => {
+      if (item.catalog_service_id && item.catalog_part_id)
+        throw new BadRequestException('An estimate item cannot reference both a catalog service and a catalog part');
+      if (item.catalog_service_id) {
+        const service = await this.prisma.service.findUnique({ where: { id: item.catalog_service_id }, include: { category: true } });
+        if (!service || !service.is_active || !service.category.is_active)
+          throw new BadRequestException('The selected catalog service is inactive or unavailable');
+        return { ...item, description: service.name, item_type: 'labor', unit_price: Number(String(service.labor_price)), catalog_part_id: undefined };
+      }
+      if (item.catalog_part_id) {
+        const part = await this.prisma.part.findUnique({ where: { id: item.catalog_part_id } });
+        if (!part || !part.is_active)
+          throw new BadRequestException('The selected catalog part is inactive or unavailable');
+        return { ...item, description: part.name, item_type: 'part', unit_price: Number(String(part.unit_price)), catalog_service_id: undefined };
+      }
+      return item;
+    }));
+  }
+
   async createEstimate(actorId: string, id: string, dto: CreateEstimateDto) {
     const job = await this.prisma.repairJob.findUnique({
       where: { id },
       include: { appointment: { include: { service: true } } },
     });
     if (!job) throw new NotFoundException('Repair job not found');
-    if (['delivered', 'cancelled'].includes(job.status))
-      throw new BadRequestException(
-        'A closed repair job cannot receive an estimate',
-      );
-    const items = dto.items ?? [];
+    const items = await this.resolveCatalogEstimateItems(dto.items ?? []);
     await this.validateEstimateSources(id, job.appointment.service_id, items);
     const labor = items.length
       ? items
@@ -1257,7 +1302,18 @@ export class RepairJobService {
           .reduce((sum, item) => sum + item.quantity * item.unit_price, 0)
       : dto.parts_amount;
     const total = labor + parts;
-    const estimate = await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const currentJob = await tx.repairJob.findUnique({
+        where: { id },
+        include: { appointment: { include: { service: true } } },
+      });
+      if (!currentJob) throw new NotFoundException('Repair job not found');
+      if (currentJob.status !== 'inspection')
+        throw new BadRequestException(
+          'Estimates can only be sent for repair jobs in inspection',
+        );
+
+      const now = new Date();
       const saved = await tx.repairEstimate.upsert({
         where: { repair_job_id: id },
         create: {
@@ -1300,20 +1356,55 @@ export class RepairJobService {
         },
         include: { items: true },
       });
-      return { ...saved, items, revisions: [revision] };
+      const changed = await tx.repairJob.updateMany({
+        where: { id, status: 'inspection' },
+        data: { status: 'awaiting_approval', updated_at: now },
+      });
+      if (changed.count !== 1)
+        throw new BadRequestException(
+          'The repair job changed while sending the estimate. Refresh and try again.',
+        );
+      await tx.jobStatusHistory.create({
+        data: {
+          repair_job_id: id,
+          old_status: 'inspection',
+          new_status: 'awaiting_approval',
+          changed_by: actorId,
+          changed_at: now,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'estimate_sent',
+          entity_type: 'repair_job',
+          entity_id: id,
+          details: JSON.stringify({
+            total,
+            old_status: 'inspection',
+            new_status: 'awaiting_approval',
+            revision_id: revision.id,
+          }),
+          created_at: now,
+        },
+      });
+      return {
+        estimate: { ...saved, items, revisions: [revision] },
+        jobNumber: currentJob.job_number,
+        vehicleId: currentJob.vehicle_id,
+      };
     });
-    await this.audit(actorId, 'estimate_sent', 'repair_job', id, String(total));
     const vehicle = await this.prisma.vehicle.findUnique({
-      where: { id: job.vehicle_id },
+      where: { id: result.vehicleId },
       select: { customer: { select: { user_id: true } } },
     });
     if (vehicle)
       await this.notify(
         vehicle.customer.user_id,
         'estimate_requested',
-        `A repair estimate is ready for job ${job.job_number}.`,
+        `A repair estimate is ready for job ${result.jobNumber}.`,
       );
-    return estimate;
+    return result.estimate;
   }
 
   async decideEstimate(userId: string, id: string, dto: DecideEstimateDto) {
