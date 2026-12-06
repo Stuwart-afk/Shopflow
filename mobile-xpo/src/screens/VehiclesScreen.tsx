@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../api';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
+import { useDialog } from '../components/DialogProvider';
 
 type VehicleRecord = {
   id: string;
@@ -16,6 +17,7 @@ type VehicleRecord = {
 const isOpenJob = (job: any) => !['delivered', 'cancelled'].includes(job.status);
 
 export default function VehiclesScreen({ navigation }: any) {
+  const dialog = useDialog();
   const [vehicles, setVehicles] = useState<VehicleRecord[]>([]);
   const [activeJobs, setActiveJobs] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -57,25 +59,26 @@ export default function VehiclesScreen({ navigation }: any) {
     fetchData();
   };
 
-  const removeVehicle = (id: string) => Alert.alert(
-    'Delete vehicle?',
-    'This removes the vehicle from your customer profile.',
-    [
-      { text: 'Keep', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await api.deleteVehicle(id);
-            await fetchData();
-          } catch {
-            Alert.alert('Unable to delete', 'Please try again.');
-          }
-        },
+  const removeVehicle = (id: string) =>
+    dialog.confirm({
+      title: 'Delete vehicle?',
+      message: 'This removes the vehicle from your customer profile.',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Keep',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          await api.deleteVehicle(id);
+          await fetchData();
+        } catch {
+          dialog.alert({
+            title: 'Unable to delete',
+            message: 'Please try again.',
+            tone: 'danger',
+          });
+        }
       },
-    ],
-  );
+    });
 
   if (loading) {
     return <View style={styles.center}><ActivityIndicator size="large" color="#245FF2" /><Text style={styles.loadingText}>Loading vehicles...</Text></View>;
