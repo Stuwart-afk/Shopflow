@@ -21,6 +21,7 @@ const advisorItems = [
   ["Appointments", "/advisor/appointments"],
   ["Repair jobs", "/advisor/repair-jobs"],
   ["Mechanics", "/advisor/mechanics"],
+  ["Inspectors", "/advisor/inspectors"],
   ["Customers", "/advisor/customers"],
   ["Estimates", "/advisor/estimates"],
   ["Quality & release", "/advisor/quality"],
