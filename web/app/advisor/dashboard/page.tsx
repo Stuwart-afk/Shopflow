@@ -120,7 +120,7 @@ export default function AdvisorDashboard() {
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="sf-kicker">W02 / workshop overview</div>
+            <div className="sf-kicker">Workshop overview</div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
               Welcome back, {user.name}
             </h1>
@@ -139,7 +139,7 @@ export default function AdvisorDashboard() {
               href="/advisor/repair-jobs"
               className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
             >
-              Open job board â†’
+              Open job board →
             </Link>
           </div>
         </div>
@@ -187,7 +187,7 @@ export default function AdvisorDashboard() {
           <div className="sf-card p-5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="sf-kicker">Step 2 Â· Customer requests</div>
+                <div className="sf-kicker">Step 2 · Customer requests</div>
                 <h2 className="mt-1 text-lg font-bold text-slate-900">
                   Pending appointment confirmations
                 </h2>
@@ -196,7 +196,7 @@ export default function AdvisorDashboard() {
                 href="/advisor/appointments"
                 className="text-xs font-bold text-blue-600 hover:underline"
               >
-                View all â†’
+                View all →
               </Link>
             </div>
             {loading ? (
@@ -214,13 +214,13 @@ export default function AdvisorDashboard() {
                   >
                     <div>
                       <div className="font-bold text-slate-900">
-                        {a.customer?.user?.name || "Customer"} Â·{" "}
+                        {a.customer?.user?.name || "Customer"} ·{" "}
                         <span className="font-mono text-slate-600">
                           {a.vehicle?.plate_number}
                         </span>
                       </div>
                       <div className="mt-0.5 text-slate-600">
-                        {a.service?.name} Â·{" "}
+                        {a.service?.name} ·{" "}
                         {new Date(a.start_at).toLocaleString([], {
                           month: "short",
                           day: "numeric",
@@ -230,7 +230,7 @@ export default function AdvisorDashboard() {
                       </div>
                       {a.notes && (
                         <div className="mt-1 line-clamp-1 text-slate-500">
-                          â€œ{a.notes}â€
+                          “{a.notes}”
                         </div>
                       )}
                     </div>
@@ -259,7 +259,7 @@ export default function AdvisorDashboard() {
           <div className="sf-card p-5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="sf-kicker">Step 3â€“10 Â· Active pipeline</div>
+                <div className="sf-kicker">Step 3–10 · Active pipeline</div>
                 <h2 className="mt-1 text-lg font-bold text-slate-900">
                   Repair jobs requiring attention
                 </h2>
@@ -268,7 +268,7 @@ export default function AdvisorDashboard() {
                 href="/advisor/repair-jobs"
                 className="text-xs font-bold text-blue-600 hover:underline"
               >
-                Job board â†’
+                Job board →
               </Link>
             </div>
             {loading ? (
@@ -297,13 +297,13 @@ export default function AdvisorDashboard() {
                         </span>
                       </div>
                       <div className="mt-1 font-bold text-slate-900">
-                        {j.vehicle?.make} {j.vehicle?.model} Â·{" "}
+                        {j.vehicle?.make} {j.vehicle?.model} ·{" "}
                         {j.vehicle?.plate_number}
                       </div>
                       <div className="mt-0.5 text-slate-500">
                         {j.appointment?.customer?.user?.name}
                         {j.estimate
-                          ? ` Â· Est ${formatPeso(j.estimate.total_amount)}`
+                          ? ` · Est ${formatPeso(j.estimate.total_amount)}`
                           : ""}
                       </div>
                     </div>
@@ -314,14 +314,14 @@ export default function AdvisorDashboard() {
                             href={`/advisor/repair-jobs/${j.id}/estimate`}
                             className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                           >
-                            Estimate â†’
+                            Estimate →
                           </Link>
                         )}
                       <Link
                         href={`/advisor/repair-jobs/${j.id}`}
                         className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
                       >
-                        Open hub â†’
+                        Open hub →
                       </Link>
                     </div>
                   </div>
@@ -343,7 +343,7 @@ export default function AdvisorDashboard() {
               href="/advisor/mechanics"
               className="text-xs font-bold text-blue-600 hover:underline"
             >
-              Manage mechanics â†’
+              Manage mechanics →
             </Link>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
