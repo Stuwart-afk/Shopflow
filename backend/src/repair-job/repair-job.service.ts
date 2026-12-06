@@ -10,6 +10,7 @@ import {
   AssignRepairJobDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
+  SaveInspectionReportDto,
   UpdateRepairDocumentationDto,
   UpdateRepairStatusDto,
 } from './dto/repair-job.dto.js';
@@ -31,7 +32,9 @@ const fullJobInclude = {
   vehicle: true,
   appointment: { include: { service: true } },
   assigned_mechanic: { select: { id: true, name: true, email: true } },
-  assigned_inspector: { select: { id: true, name: true, email: true, role: true } },
+  assigned_inspector: {
+    select: { id: true, name: true, email: true, role: true },
+  },
   estimate: {
     include: {
       items: true,
@@ -48,6 +51,10 @@ const fullJobInclude = {
     orderBy: { created_at: 'asc' as const },
   },
   status_history: { orderBy: { changed_at: 'asc' as const } },
+};
+const inspectionReportInclude = {
+  findings: { orderBy: { created_at: 'asc' as const } },
+  submitter: { select: { id: true, name: true, email: true } },
 };
 
 @Injectable()
@@ -182,7 +189,9 @@ export class RepairJobService {
           },
         },
         assigned_mechanic: { select: { id: true, name: true, email: true } },
-        assigned_inspector: { select: { id: true, name: true, email: true, role: true } },
+        assigned_inspector: {
+          select: { id: true, name: true, email: true, role: true },
+        },
         estimate: {
           include: {
             items: true,
@@ -217,12 +226,17 @@ export class RepairJobService {
     });
     const counts = await this.prisma.repairJob.groupBy({
       by: ['assigned_inspector_id'],
-      where: { assigned_inspector_id: { not: null }, status: { notIn: ['delivered', 'cancelled'] } },
+      where: {
+        assigned_inspector_id: { not: null },
+        status: { notIn: ['delivered', 'cancelled'] },
+      },
       _count: { _all: true },
     });
     return inspectors.map((inspector) => ({
       ...inspector,
-      active_jobs: counts.find((item) => item.assigned_inspector_id === inspector.id)?._count._all ?? 0,
+      active_jobs:
+        counts.find((item) => item.assigned_inspector_id === inspector.id)
+          ?._count._all ?? 0,
     }));
   }
 
@@ -261,11 +275,19 @@ export class RepairJobService {
     ]);
     if (!job) throw new NotFoundException('Repair job not found');
     if (!job.checked_in_at)
-      throw new BadRequestException('The vehicle must be checked in before assigning an inspector');
+      throw new BadRequestException(
+        'The vehicle must be checked in before assigning an inspector',
+      );
     if (['delivered', 'cancelled'].includes(job.status))
       throw new BadRequestException('A closed repair job cannot be assigned');
-    if (!inspector || inspector.role !== 'vehicle_inspector' || !inspector.is_active)
-      throw new BadRequestException('Assigned user must be an active vehicle inspector');
+    if (
+      !inspector ||
+      inspector.role !== 'vehicle_inspector' ||
+      !inspector.is_active
+    )
+      throw new BadRequestException(
+        'Assigned user must be an active vehicle inspector',
+      );
     const previousInspectorId = job.assigned_inspector_id;
     const updated = await this.prisma.repairJob.update({
       where: { id },
@@ -277,7 +299,10 @@ export class RepairJobService {
       previousInspectorId ? 'inspector_reassigned' : 'inspector_assigned',
       'repair_job',
       id,
-      JSON.stringify({ previous_inspector_id: previousInspectorId, inspector_id: inspector.id }),
+      JSON.stringify({
+        previous_inspector_id: previousInspectorId,
+        inspector_id: inspector.id,
+      }),
     );
     await this.notify(
       inspector.id,
@@ -285,6 +310,183 @@ export class RepairJobService {
       `Inspection responsibility was assigned for repair job ${updated.job_number}.`,
     );
     return updated;
+  }
+
+  private async assertAssignedInspector(inspectorId: string, jobId: string) {
+    const job = await this.prisma.repairJob.findUnique({
+      where: { id: jobId },
+      include: { inspection_report: { include: inspectionReportInclude } },
+    });
+    if (!job) throw new NotFoundException('Repair job not found');
+    if (job.assigned_inspector_id !== inspectorId)
+      throw new ForbiddenException(
+        'Only the assigned inspector can manage this report',
+      );
+    if (!job.checked_in_at)
+      throw new BadRequestException(
+        'The vehicle must be checked in before creating an inspection report',
+      );
+    return job;
+  }
+
+  async getInspectionReport(actorId: string, role: string, jobId: string) {
+    const job = await this.prisma.repairJob.findUnique({
+      where: { id: jobId },
+      include: { inspection_report: { include: inspectionReportInclude } },
+    });
+    if (!job) throw new NotFoundException('Repair job not found');
+    if (role === 'vehicle_inspector' && job.assigned_inspector_id !== actorId)
+      throw new ForbiddenException(
+        'You can only view your assigned inspection report',
+      );
+    if (
+      role !== 'vehicle_inspector' &&
+      job.inspection_report?.status !== 'submitted'
+    )
+      throw new ForbiddenException(
+        'Only submitted inspection reports can be reviewed by advisors',
+      );
+    return job.inspection_report;
+  }
+
+  async createInspectionReport(
+    actorId: string,
+    jobId: string,
+    dto: SaveInspectionReportDto,
+  ) {
+    const job = await this.assertAssignedInspector(actorId, jobId);
+    if (job.inspection_report)
+      throw new BadRequestException(
+        'An initial inspection report already exists for this repair job',
+      );
+    const report = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.inspectionReport.create({
+        data: {
+          repair_job_id: jobId,
+          findings: {
+            create: dto.findings.map(({ id: _id, ...finding }) => finding),
+          },
+        },
+        include: inspectionReportInclude,
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'inspection_report_draft_created',
+          entity_type: 'inspection_report',
+          entity_id: created.id,
+          details: job.job_number,
+        },
+      });
+      return created;
+    });
+    return report;
+  }
+
+  async updateInspectionReport(
+    actorId: string,
+    jobId: string,
+    dto: SaveInspectionReportDto,
+  ) {
+    const job = await this.assertAssignedInspector(actorId, jobId);
+    if (!job.inspection_report)
+      throw new NotFoundException('Inspection report draft not found');
+    if (job.inspection_report.status !== 'draft')
+      throw new BadRequestException(
+        'Submitted inspection reports are immutable',
+      );
+    const reportId = job.inspection_report.id;
+    const report = await this.prisma.$transaction(async (tx) => {
+      for (const finding of dto.findings) {
+        const { id, ...data } = finding;
+        if (id) {
+          const existing = await tx.inspectionFinding.findFirst({
+            where: { id, inspection_report_id: reportId },
+          });
+          if (!existing)
+            throw new BadRequestException(
+              'A finding does not belong to this inspection report',
+            );
+          await tx.inspectionFinding.update({ where: { id }, data });
+        } else {
+          await tx.inspectionFinding.create({
+            data: { ...data, inspection_report_id: reportId },
+          });
+        }
+      }
+      const updated = await tx.inspectionReport.update({
+        where: { id: reportId },
+        data: { updated_at: new Date() },
+        include: inspectionReportInclude,
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'inspection_report_draft_updated',
+          entity_type: 'inspection_report',
+          entity_id: updated.id,
+          details: job.job_number,
+        },
+      });
+      return updated;
+    });
+    return report;
+  }
+
+  async submitInspectionReport(actorId: string, jobId: string) {
+    const job = await this.assertAssignedInspector(actorId, jobId);
+    if (!job.inspection_report)
+      throw new NotFoundException('Inspection report draft not found');
+    if (job.inspection_report.status !== 'draft')
+      throw new BadRequestException(
+        'Inspection report has already been submitted',
+      );
+    if (!job.inspection_report.findings?.length)
+      throw new BadRequestException(
+        'At least one inspection finding is required before submission',
+      );
+    const submitted = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.inspectionReport.updateMany({
+        where: { id: job.inspection_report!.id, status: 'draft' },
+        data: {
+          status: 'submitted',
+          submitted_at: new Date(),
+          submitted_by: actorId,
+        },
+      });
+      if (changed.count !== 1)
+        throw new BadRequestException(
+          'Inspection report has already been submitted',
+        );
+      const report = await tx.inspectionReport.findUniqueOrThrow({
+        where: { id: job.inspection_report!.id },
+        include: inspectionReportInclude,
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'inspection_report_submitted',
+          entity_type: 'inspection_report',
+          entity_id: report.id,
+          details: job.job_number,
+        },
+      });
+      return report;
+    });
+    const advisors = await this.prisma.user.findMany({
+      where: { role: 'service_advisor', is_active: true },
+      select: { id: true },
+    });
+    await Promise.all(
+      advisors.map((advisor) =>
+        this.notify(
+          advisor.id,
+          'inspection_report_submitted',
+          `Inspection report submitted for repair job ${job.job_number}.`,
+        ),
+      ),
+    );
+    return submitted;
   }
 
   async checkIn(actorId: string, id: string) {
