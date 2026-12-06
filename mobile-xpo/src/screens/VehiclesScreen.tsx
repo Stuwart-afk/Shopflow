@@ -123,8 +123,31 @@ export default function VehiclesScreen({ navigation }: any) {
             <View style={styles.detailRow}><Ionicons name="construct-outline" size={18} color="#64748B" /><Text style={styles.detailLabel}>Active job</Text><Text style={styles.detailValue}>{activeJob ? activeJob.job_number || 'In progress' : 'No active job'}</Text></View>
 
             <View style={styles.buttonRow}>
-              <TouchableOpacity style={styles.actionButton} onPress={() => navigation.getParent()?.navigate('RepairTracking')}><Ionicons name="eye-outline" size={16} color="#245FF2" /><Text style={styles.actionButtonText}>{activeJob ? 'View active repair' : 'View repairs'}</Text></TouchableOpacity>
-              <TouchableOpacity style={styles.actionButton} onPress={() => navigation.navigate('Updates')}><Ionicons name="list-outline" size={16} color="#245FF2" /><Text style={styles.actionButtonText}>Service history</Text></TouchableOpacity>
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() =>
+                  navigation.getParent()?.navigate('RepairTracking', {
+                    vehicleId: vehicle.id,
+                    vehicleLabel: `${vehicleLabel}${vehicle.plate_number ? ` · ${vehicle.plate_number}` : ''}`,
+                  })
+                }
+              >
+                <Ionicons name="eye-outline" size={16} color="#245FF2" />
+                <Text style={styles.actionButtonText}>{activeJob ? 'View active repair' : 'View repairs'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() =>
+                  navigation.navigate('Updates', {
+                    vehicleId: vehicle.id,
+                    vehicleLabel: `${vehicleLabel}${vehicle.plate_number ? ` · ${vehicle.plate_number}` : ''}`,
+                    initialTab: 'completed',
+                  })
+                }
+              >
+                <Ionicons name="list-outline" size={16} color="#245FF2" />
+                <Text style={styles.actionButtonText}>Service history</Text>
+              </TouchableOpacity>
             </View>
           </View>
         );
