@@ -59,6 +59,12 @@ export const api = {
     });
     return response.data ?? [];
   },
+  async getServiceCategories() {
+    const response = await client.get("/services/categories", {
+      headers: await authHeaders(),
+    });
+    return response.data ?? [];
+  },
   async getBookingSettings() {
     const response = await client.get("/booking-settings", {
       headers: await authHeaders(),
@@ -87,6 +93,7 @@ export const api = {
   async createAppointment(payload: {
     vehicle_id: string;
     service_id: string;
+    service_ids?: string[];
     start_at: string;
     notes?: string;
   }) {
