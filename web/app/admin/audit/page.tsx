@@ -128,7 +128,7 @@ export default function AuditPage() {
               Audit records
             </h1>
             <p className="mt-2 text-sm text-slate-500">
-              Owner-only access Â· Read-only event history with actor, entity and
+              Owner-only access · Read-only event history with actor, entity and
               outcome.
             </p>
           </div>
@@ -138,7 +138,7 @@ export default function AuditPage() {
             onClick={() => exportCsv(filtered)}
             className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-50"
           >
-            â†“ Export CSV
+            ↓ Export CSV
           </button>
         </div>
         <div className="mt-6 rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-700">
@@ -221,7 +221,7 @@ export default function AuditPage() {
           <div className="p-5">
             <h2 className="text-base font-bold">Chronological event log</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Newest first Â· {filtered.length} matching events Â· Asia/Manila
+              Newest first · {filtered.length} matching events · Asia/Manila
               (UTC+08:00)
             </p>
           </div>
@@ -261,7 +261,7 @@ export default function AuditPage() {
                     {displayAction(row.action)}
                   </span>
                   <span>
-                    {row.entity_type} Â· {row.entity_id}
+                    {row.entity_type} · {row.entity_id}
                   </span>
                   <span className={`sf-status ${resultClass(result)}`}>
                     {result}
@@ -272,7 +272,7 @@ export default function AuditPage() {
           )}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
             <span className="text-slate-500">
-              Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}â€“
+              Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}–
               {Math.min(page * pageSize, filtered.length)} of {filtered.length}
             </span>
             <div className="flex gap-2">
@@ -302,23 +302,23 @@ export default function AuditPage() {
           <section className="mt-5 grid gap-5 xl:grid-cols-[1.25fr_1fr]">
             <div className="sf-card p-5">
               <h2 className="text-base font-bold">
-                Selected event Â· {displayAction(selected.action)}
+                Selected event · {displayAction(selected.action)}
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                {selected.id} Â· {new Date(selected.created_at).toLocaleString()}
+                {selected.id} · {new Date(selected.created_at).toLocaleString()}
               </p>
               <div className="mt-5 space-y-4 text-xs">
                 <Line
                   label="Actor"
-                  value={`${selected.actor?.name || "System"}${selected.actor?.role ? ` Â· ${selected.actor.role}` : ""}`}
+                  value={`${selected.actor?.name || "System"}${selected.actor?.role ? ` · ${selected.actor.role}` : ""}`}
                 />
                 <Line
                   label="Entity"
-                  value={`${selected.entity_type} Â· ${selected.entity_id}`}
+                  value={`${selected.entity_type} · ${selected.entity_id}`}
                 />
                 <Line
                   label="Action"
-                  value={`${displayAction(selected.action)} Â· ${selectedResult}`}
+                  value={`${displayAction(selected.action)} · ${selectedResult}`}
                 />
                 <div className="rounded-lg bg-slate-50 p-4">
                   <div className="text-xs font-bold text-slate-500">
