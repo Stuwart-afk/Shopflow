@@ -17,6 +17,7 @@ import {
   AssignRepairJobDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
+  SaveInspectionReportDto,
   UpdateRepairDocumentationDto,
   UpdateRepairStatusDto,
 } from './dto/repair-job.dto.js';
@@ -75,6 +76,34 @@ export class RepairJobController {
     @Body() dto: AssignInspectorDto,
   ) {
     return this.jobs.assignInspector(req.user.userId, id, dto);
+  }
+  @Get(':id/inspection-report')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.VEHICLE_INSPECTOR)
+  getInspectionReport(@Req() req: any, @Param('id') id: string) {
+    return this.jobs.getInspectionReport(req.user.userId, req.user.role, id);
+  }
+  @Post(':id/inspection-report')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  createInspectionReport(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: SaveInspectionReportDto,
+  ) {
+    return this.jobs.createInspectionReport(req.user.userId, id, dto);
+  }
+  @Patch(':id/inspection-report')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  updateInspectionReport(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: SaveInspectionReportDto,
+  ) {
+    return this.jobs.updateInspectionReport(req.user.userId, id, dto);
+  }
+  @Post(':id/inspection-report/submit')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  submitInspectionReport(@Req() req: any, @Param('id') id: string) {
+    return this.jobs.submitInspectionReport(req.user.userId, id);
   }
   @Patch(':id/assign')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
