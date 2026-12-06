@@ -85,16 +85,17 @@ model Service {
 }
 
 model Appointment {
-  id          String   @id @default(uuid())
-  customer_id String   @map("customer_id")
-  vehicle_id  String   @map("vehicle_id")
-  service_id  String   @map("service_id")
-  start_at    DateTime @map("start_at")
-  end_at      DateTime @map("end_at")
-  status      String   @default("requested")
-  notes       String?
-  created_at  DateTime @default(now()) @map("created_at")
-  updated_at  DateTime @updatedAt @map("updated_at")
+  id                  String   @id @default(uuid())
+  customer_id         String   @map("customer_id")
+  vehicle_id          String   @map("vehicle_id")
+  service_id          String   @map("service_id")
+  start_at            DateTime @map("start_at")
+  end_at              DateTime @map("end_at")
+  status              String   @default("requested")
+  notes               String?
+  cancellation_reason String?  @map("cancellation_reason")
+  created_at          DateTime @default(now()) @map("created_at")
+  updated_at          DateTime @updatedAt @map("updated_at")
 
   customer   Customer   @relation(fields: [customer_id], references: [id])
   vehicle    Vehicle    @relation(fields: [vehicle_id], references: [id])
