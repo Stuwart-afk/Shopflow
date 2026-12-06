@@ -108,7 +108,7 @@ export default function InspectorDashboard() {
                 Initial inspections
               </p>
               <p className="mt-2 text-3xl font-extrabold text-blue-600">
-                {loading ? "—" : initialJobs.length}
+                {loading ? "â€”" : initialJobs.length}
               </p>
             </div>
             <div className="sf-card p-5">
@@ -116,7 +116,7 @@ export default function InspectorDashboard() {
                 Final quality checks
               </p>
               <p className="mt-2 text-3xl font-extrabold text-amber-700">
-                {loading ? "—" : qualityJobs.length}
+                {loading ? "â€”" : qualityJobs.length}
               </p>
             </div>
             <div className="sf-card p-5">
@@ -124,7 +124,7 @@ export default function InspectorDashboard() {
                 Completed & passed
               </p>
               <p className="mt-2 text-3xl font-extrabold text-emerald-700">
-                {loading ? "—" : completedJobs.length}
+                {loading ? "â€”" : completedJobs.length}
               </p>
             </div>
           </section>
@@ -149,7 +149,7 @@ export default function InspectorDashboard() {
               >
                 <span>{label}</span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  className={`rounded-full px-2 py-0.5 text-xs ${
                     tab === key ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
                   }`}
                 >
@@ -206,7 +206,7 @@ export default function InspectorDashboard() {
                       </div>
 
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-xs text-slate-400">
                           {job.checked_in_at
                             ? `Checked in ${new Date(job.checked_in_at).toLocaleDateString()}`
                             : "Awaiting check-in"}
@@ -218,7 +218,7 @@ export default function InspectorDashboard() {
                           >
                             {job.inspection_report?.status === "submitted"
                               ? "View initial report"
-                              : "Initial inspection →"}
+                              : "Initial inspection â†’"}
                           </Link>
                           {canDoQuality && (
                             <Link
@@ -226,8 +226,8 @@ export default function InspectorDashboard() {
                               className="sf-primary rounded-lg px-3 py-2 text-xs font-bold"
                             >
                               {job.status === "quality_check"
-                                ? "Continue final QC →"
-                                : "Start final QC →"}
+                                ? "Continue final QC â†’"
+                                : "Start final QC â†’"}
                             </Link>
                           )}
                         </div>
