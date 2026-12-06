@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SvgXml } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../api';
-import { formatPeso, statusMeta } from '../theme';
+import { formatPeso, SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from '../theme';
 
 
 // ── Your wrench logo as SVG XML ────────────────────────────────
@@ -51,7 +51,25 @@ export default function HomeScreen({ navigation }: any) {
       ]);
       setVehicles(vehicleResponse);
       setActiveJob(jobs.find((job: any) => !['delivered', 'cancelled'].includes(job.status)) ?? null);
-      setUpcomingAppointment(appointments.filter((item: any) => !['cancelled', 'completed'].includes(item.status) && new Date(item.start_at) >= new Date()).sort((a: any, b: any) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime())[0] ?? null);
+      const nowMs = Date.now();
+      const nextAppointment =
+        appointments
+          .filter(
+            (item: any) =>
+              !['cancelled', 'completed'].includes(item.status) &&
+              !item.repair_job &&
+              new Date(item.start_at).getTime() >= nowMs,
+          )
+          .sort((a: any, b: any) => {
+            const diff =
+              new Date(a.start_at).getTime() - new Date(b.start_at).getTime();
+            if (diff !== 0) return diff;
+            return (
+              new Date(a.created_at || 0).getTime() -
+              new Date(b.created_at || 0).getTime()
+            );
+          })[0] ?? null;
+      setUpcomingAppointment(nextAppointment);
       setUnreadCount(notifications.filter((item: any) => !item.read_at).length);
       setIsLoading(false);
     } catch (error: any) {
@@ -284,20 +302,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   errorText: {
-    color: '#64748B',
+    ...SF_TYPE.body,
+    color: SF_COLORS.muted,
     marginTop: 12,
     textAlign: 'center',
   },
   retryButton: {
     backgroundColor: '#245FF2',
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderRadius: 8,
     marginTop: 16,
   },
   retryText: {
     color: '#fff',
-    fontWeight: '700',
+    ...SF_TYPE.buttonSmall,
   },
 
   // App bar
@@ -306,7 +325,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#fff',
-    height: 54,
+    height: 58,
     paddingHorizontal: 24,
   },
   appBarLeft: {
@@ -314,9 +333,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   appBarTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#101D32',
+    fontFamily: SF_FONTS.bold,
+    fontSize: 21,
+    lineHeight: 28,
+    color: SF_COLORS.navy,
     marginLeft: 8,
   },
   appBarRight: {
@@ -324,16 +344,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   roleBadge: {
-    backgroundColor: '#F3F6FA',
+    backgroundColor: SF_COLORS.bg,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 6,
   },
   roleBadgeText: {
-    color: '#64748B',
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+    color: SF_COLORS.muted,
+    ...SF_TYPE.kicker,
   },
   logoutBtn: {
     marginLeft: 8,
@@ -351,14 +369,12 @@ const styles = StyleSheet.create({
 
   // Greeting
   greetingTitle: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#17253C',
-    lineHeight: 31,
+    ...SF_TYPE.screenTitle,
+    color: SF_COLORS.text,
   },
   greetingSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
+    ...SF_TYPE.secondary,
+    color: SF_COLORS.muted,
     marginTop: 4,
   },
 
@@ -367,8 +383,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#EAF0FF',
-    borderRadius: 9,
-    padding: 12,
+    borderRadius: 10,
+    padding: 13,
     marginTop: 12,
   },
   notifIcon: {
@@ -377,19 +393,17 @@ const styles = StyleSheet.create({
   notifText: {
     flex: 1,
     color: '#245FF2',
-    fontSize: 12,
-    fontWeight: '700',
+    ...SF_TYPE.label,
   },
   notifBadge: {
     backgroundColor: '#245FF2',
     borderRadius: 100,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 5,
   },
   notifBadgeText: {
     color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
+    ...SF_TYPE.badge,
   },
 
   // Cards
@@ -397,15 +411,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#E1E7EF',
-    padding: 14,
+    borderColor: SF_COLORS.border,
+    padding: 16,
     marginTop: 12,
   },
   cardTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#17253C',
-    marginBottom: 9,
+    ...SF_TYPE.cardTitle,
+    color: SF_COLORS.text,
+    marginBottom: 10,
   },
 
   // Vehicle
@@ -426,26 +439,25 @@ const styles = StyleSheet.create({
     marginLeft: 12,
   },
   vehicleName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#17253C',
+    ...SF_TYPE.cardTitle,
+    color: SF_COLORS.text,
   },
   vehicleDetails: {
-    fontSize: 12,
-    color: '#64748B',
+    ...SF_TYPE.secondary,
+    color: SF_COLORS.muted,
     marginTop: 3,
   },
   linkText: {
     color: '#245FF2',
-    fontSize: 11,
-    marginTop: 9,
+    ...SF_TYPE.label,
+    marginTop: 10,
   },
 
   // Dark card
   darkCard: {
     backgroundColor: '#101D32',
     borderRadius: 14,
-    padding: 16,
+    padding: 18,
     marginTop: 12,
   },
   darkCardTop: {
@@ -454,53 +466,47 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   jobNumber: {
-    color: '#A8B8D1',
-    fontSize: 11,
-    fontFamily: 'monospace',
+    color: '#B8C7DE',
+    ...SF_TYPE.monoBold,
   },
   yellowBadge: {
     backgroundColor: '#FFF4DC',
     borderRadius: 100,
-    paddingHorizontal: 9,
+    paddingHorizontal: 11,
     paddingVertical: 5,
   },
   yellowBadgeText: {
     color: '#9A640D',
-    fontSize: 11,
-    fontWeight: '700',
+    ...SF_TYPE.badge,
   },
   darkCardTitle: {
     color: '#fff',
-    fontSize: 23,
-    fontWeight: '700',
+    ...SF_TYPE.screenTitle,
     marginTop: 10,
-    lineHeight: 32,
   },
   darkCardDesc: {
-    color: '#A8B8D1',
-    fontSize: 12,
-    marginTop: 10,
-    lineHeight: 17,
+    color: '#C2D0E3',
+    ...SF_TYPE.secondary,
+    marginTop: 8,
   },
   darkCardFooter: {
-    color: '#A8B8D1',
-    fontSize: 11,
+    color: '#B8C7DE',
+    ...SF_TYPE.caption,
     marginTop: 10,
   },
 
   // Buttons
   blueButton: {
     backgroundColor: '#245FF2',
-    borderRadius: 8,
-    height: 46,
+    borderRadius: 10,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 12,
+    marginTop: 14,
   },
   blueButtonText: {
     color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
+    ...SF_TYPE.button,
   },
 
   // Appointment
@@ -510,33 +516,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   apptDate: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#17253C',
+    ...SF_TYPE.cardTitle,
+    color: SF_COLORS.text,
   },
   apptService: {
-    fontSize: 12,
-    color: '#17253C',
+    ...SF_TYPE.secondaryMedium,
+    color: SF_COLORS.text,
     marginTop: 9,
   },
   apptRef: {
     marginTop: 9,
   },
   apptRefGray: {
-    color: '#64748B',
-    fontSize: 12,
+    color: SF_COLORS.muted,
+    ...SF_TYPE.secondary,
   },
   apptRefBold: {
-    color: '#17253C',
-    fontSize: 12,
-    fontWeight: '600',
+    color: SF_COLORS.text,
+    ...SF_TYPE.monoBold,
   },
 
   // Footer
   footer: {
     textAlign: 'center',
-    color: '#64748B',
-    fontSize: 10,
-    marginTop: 12,
+    color: SF_COLORS.muted,
+    ...SF_TYPE.caption,
+    marginTop: 14,
   },
 });

@@ -14,16 +14,27 @@ import { api } from "../api";
 import { Header } from "./BookServiceScreen";
 import {
   SF_COLORS,
+  SF_FONTS,
+  SF_TYPE,
   WORKFLOW_STEPS,
   formatPeso,
   statusMeta,
 } from "../theme";
 
-export default function RepairTrackingScreen({ navigation }: any) {
+export default function RepairTrackingScreen({ navigation, route }: any) {
+  const paramVehicleId: string | undefined = route?.params?.vehicleId;
+  const paramVehicleLabel: string | undefined = route?.params?.vehicleLabel;
+  const [vehicleFilter, setVehicleFilter] = useState<string | null>(
+    paramVehicleId ?? null,
+  );
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
+
+  React.useEffect(() => {
+    setVehicleFilter(paramVehicleId ?? null);
+  }, [paramVehicleId]);
 
   const load = async () => {
     try {
@@ -72,9 +83,16 @@ export default function RepairTrackingScreen({ navigation }: any) {
     );
   }
 
+  const visibleJobs = vehicleFilter
+    ? jobs.filter(
+        (job) =>
+          job.vehicle_id === vehicleFilter || job.vehicle?.id === vehicleFilter,
+      )
+    : jobs;
+
   return (
     <View style={styles.screen}>
-      <Header code="CUSTOMER / C10" />
+      <Header code="REPAIR TRACKING" />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
@@ -88,21 +106,49 @@ export default function RepairTrackingScreen({ navigation }: any) {
           />
         }
       >
+        <TouchableOpacity
+          style={styles.backRow}
+          onPress={() => navigation.goBack()}
+        >
+          <Ionicons name="arrow-back" size={18} color={SF_COLORS.blue} />
+          <Text style={styles.backText}>Back</Text>
+        </TouchableOpacity>
         <Text style={styles.title}>Repair tracking</Text>
         <Text style={styles.subtitle}>
           Follow your vehicle step-by-step through the workshop.
         </Text>
 
-        {jobs.length === 0 ? (
+        {vehicleFilter ? (
+          <View style={styles.filterBanner}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.filterTitle}>Filtered by vehicle</Text>
+              <Text style={styles.filterSub}>
+                {paramVehicleLabel || "Selected vehicle"}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.clearFilterBtn}
+              onPress={() => setVehicleFilter(null)}
+            >
+              <Text style={styles.clearFilterText}>Show all</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {visibleJobs.length === 0 ? (
           <View style={styles.empty}>
             <Ionicons name="construct-outline" size={42} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>No active repairs</Text>
+            <Text style={styles.emptyTitle}>
+              {vehicleFilter ? "No repairs for this vehicle" : "No active repairs"}
+            </Text>
             <Text style={styles.muted}>
-              Your repair details will appear here after the shop checks in your vehicle.
+              {vehicleFilter
+                ? "This vehicle does not have any active or recorded repair jobs yet."
+                : "Your repair details will appear here after the shop checks in your vehicle."}
             </Text>
           </View>
         ) : (
-          jobs.map((job) => {
+          visibleJobs.map((job) => {
             const meta = statusMeta(job.status);
             const currentIdx = WORKFLOW_STEPS.findIndex(
               (s) => s.key === job.status,
@@ -276,9 +322,31 @@ const styles = StyleSheet.create({
     padding: 24,
     backgroundColor: SF_COLORS.bg,
   },
-  title: { fontSize: 26, fontWeight: "700", color: SF_COLORS.text },
+  title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 },
+  backText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  filterBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: SF_COLORS.blueSoft,
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 14,
+  },
+  filterTitle: { ...SF_TYPE.caption, color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
+  filterSub: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.text, marginTop: 2 },
+  clearFilterBtn: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+  clearFilterText: { ...SF_TYPE.buttonSmall, fontSize: 13, color: SF_COLORS.blue },
   subtitle: {
-    fontSize: 12,
+    ...SF_TYPE.secondary,
     color: SF_COLORS.muted,
     marginTop: 3,
     marginBottom: 16,
@@ -297,20 +365,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   job: {
-    fontFamily: "monospace",
-    fontSize: 12,
-    fontWeight: "700",
+    ...SF_TYPE.monoBold,
     color: SF_COLORS.blue,
   },
   badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  badgeText: { fontSize: 11, fontWeight: "700" },
+  badgeText: { ...SF_TYPE.badge },
   vehicle: {
-    fontSize: 19,
-    fontWeight: "700",
+    ...SF_TYPE.sectionTitle,
     color: SF_COLORS.text,
     marginTop: 12,
   },
-  muted: { fontSize: 11, color: SF_COLORS.muted, marginTop: 4 },
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
   concernBox: {
     backgroundColor: "#F8FAFC",
     borderRadius: 10,
@@ -318,18 +383,16 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   label: {
-    fontSize: 10,
-    fontWeight: "700",
+    ...SF_TYPE.kicker,
     color: SF_COLORS.muted,
-    letterSpacing: 0.6,
   },
-  complaint: { fontSize: 13, color: SF_COLORS.text, marginTop: 4, lineHeight: 18 },
+  complaint: { ...SF_TYPE.secondary, color: SF_COLORS.text, marginTop: 4 },
   estimateCard: {
     backgroundColor: "#F7FAFF",
     borderColor: "#CBD5E1",
     borderWidth: 1,
     borderRadius: 12,
-    padding: 13,
+    padding: 14,
     marginTop: 14,
   },
   estimatePending: {
@@ -341,21 +404,19 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  estimateTitle: { fontSize: 14, fontWeight: "700", color: SF_COLORS.text },
+  estimateTitle: { ...SF_TYPE.cardTitle, fontSize: 15, color: SF_COLORS.text },
   estimateBtn: {
     backgroundColor: SF_COLORS.blue,
     borderRadius: 8,
-    height: 40,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 12,
   },
-  estimateBtnText: { color: "#fff", fontSize: 12, fontWeight: "700" },
+  estimateBtnText: { color: "#fff", ...SF_TYPE.buttonSmall },
   sectionLabel: {
-    fontSize: 10,
-    fontWeight: "700",
+    ...SF_TYPE.kicker,
     color: SF_COLORS.muted,
-    letterSpacing: 0.6,
     marginTop: 16,
     marginBottom: 10,
   },
@@ -364,7 +425,7 @@ const styles = StyleSheet.create({
     borderLeftColor: "#DCE6FA",
     paddingLeft: 14,
   },
-  stepRow: { flexDirection: "row", marginBottom: 11 },
+  stepRow: { flexDirection: "row", marginBottom: 12 },
   stepDot: {
     width: 10,
     height: 10,
@@ -372,7 +433,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#CBD5E1",
     marginLeft: -20,
     marginRight: 10,
-    marginTop: 3,
+    marginTop: 5,
   },
   stepDotDone: { backgroundColor: SF_COLORS.success },
   stepDotActive: {
@@ -383,23 +444,23 @@ const styles = StyleSheet.create({
     marginLeft: -21,
   },
   stepBody: { flex: 1 },
-  stepTitle: { fontSize: 12, fontWeight: "600", color: SF_COLORS.muted },
-  stepTitleOn: { color: SF_COLORS.text, fontWeight: "700" },
-  stepTime: { fontSize: 10, color: SF_COLORS.muted, marginTop: 2 },
+  stepTitle: { ...SF_TYPE.label, color: SF_COLORS.muted },
+  stepTitleOn: { color: SF_COLORS.text, fontFamily: SF_FONTS.bold },
+  stepTime: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 2 },
   docBox: {
     backgroundColor: "#F8FAFC",
     borderRadius: 10,
     padding: 12,
     marginTop: 12,
   },
-  docText: { fontSize: 12, color: SF_COLORS.text, marginTop: 4, lineHeight: 17 },
+  docText: { ...SF_TYPE.secondary, color: SF_COLORS.text, marginTop: 4 },
   note: {
     backgroundColor: SF_COLORS.blueSoft,
-    padding: 10,
+    padding: 11,
     borderRadius: 8,
     marginTop: 7,
   },
-  noteText: { fontSize: 12, color: SF_COLORS.text, lineHeight: 17 },
+  noteText: { ...SF_TYPE.secondary, color: SF_COLORS.text },
   empty: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
@@ -409,15 +470,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   emptyTitle: {
-    fontSize: 17,
-    fontWeight: "700",
+    ...SF_TYPE.sectionTitle,
     color: SF_COLORS.text,
     marginTop: 13,
   },
   retry: {
     color: SF_COLORS.blue,
-    fontSize: 14,
-    fontWeight: "700",
+    ...SF_TYPE.buttonSmall,
     marginTop: 18,
   },
 });

@@ -159,7 +159,7 @@ export default function AdminMechanics() {
                 live database records.
               </p>
             </div>
-            <div className="hidden grid-cols-[1.3fr_1fr_1fr_150px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid">
+            <div className="hidden grid-cols-[1.3fr_1fr_1fr_150px] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500 md:grid">
               <span>JOB / VEHICLE</span>
               <span>MECHANIC</span>
               <span>WORK SLOT</span>

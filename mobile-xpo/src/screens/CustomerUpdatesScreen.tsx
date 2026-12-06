@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -11,15 +11,17 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
-import { SF_COLORS, formatPeso, statusMeta } from "../theme";
+import { SF_COLORS, SF_FONTS, SF_TYPE, formatPeso, statusMeta } from "../theme";
 
 type UpdatesTab = "updates" | "completed" | "history";
 
 const formatDate = (value?: string) =>
   value ? new Date(value).toLocaleString() : "Not recorded";
 
-export default function CustomerUpdatesScreen() {
+export default function CustomerUpdatesScreen({ route, navigation }: any) {
   const [tab, setTab] = useState<UpdatesTab>("updates");
+  const [vehicleFilter, setVehicleFilter] = useState<string | null>(null);
+  const [vehicleFilterLabel, setVehicleFilterLabel] = useState<string>("");
   const [notifications, setNotifications] = useState<any[]>([]);
   const [bundle, setBundle] = useState<any>({
     vehicles: [],
@@ -29,6 +31,31 @@ export default function CustomerUpdatesScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const paramVehicleId = route?.params?.vehicleId;
+    const paramVehicleLabel = route?.params?.vehicleLabel;
+    const paramTab = route?.params?.initialTab as UpdatesTab | undefined;
+    if (paramVehicleId || paramTab) {
+      if (paramVehicleId) {
+        setVehicleFilter(paramVehicleId);
+        setVehicleFilterLabel(paramVehicleLabel || "");
+      }
+      if (paramTab) {
+        setTab(paramTab);
+      }
+      navigation?.setParams?.({
+        vehicleId: undefined,
+        vehicleLabel: undefined,
+        initialTab: undefined,
+      });
+    }
+  }, [
+    route?.params?.vehicleId,
+    route?.params?.vehicleLabel,
+    route?.params?.initialTab,
+    navigation,
+  ]);
 
   const load = useCallback(async () => {
     try {
@@ -73,11 +100,26 @@ export default function CustomerUpdatesScreen() {
     );
   }
 
-  const vehicles = bundle.vehicles ?? [];
-  const appointments = bundle.appointments ?? [];
-  const repairs = bundle.repairs ?? [];
+  const allVehicles = bundle.vehicles ?? [];
+  const allAppointments = bundle.appointments ?? [];
+  const allRepairs = bundle.repairs ?? [];
+  const matchesVehicle = (record: any) =>
+    !vehicleFilter ||
+    record?.vehicle_id === vehicleFilter ||
+    record?.vehicle?.id === vehicleFilter;
+  const vehicles = vehicleFilter
+    ? allVehicles.filter((v: any) => v.id === vehicleFilter)
+    : allVehicles;
+  const appointments = allAppointments.filter(matchesVehicle);
+  const repairs = allRepairs.filter(matchesVehicle);
   const completed = repairs.filter((r: any) => r.status === "delivered");
   const otherRepairs = repairs.filter((r: any) => r.status !== "delivered");
+  const activeVehicleObj = allVehicles.find((v: any) => v.id === vehicleFilter);
+  const resolvedVehicleLabel =
+    vehicleFilterLabel ||
+    (activeVehicleObj
+      ? `${activeVehicleObj.make} ${activeVehicleObj.model}${activeVehicleObj.plate_number ? ` · ${activeVehicleObj.plate_number}` : ""}`
+      : "Selected vehicle");
   const unreadCount = notifications.filter((n) => !n.read_at).length;
 
   return (
@@ -128,6 +170,24 @@ export default function CustomerUpdatesScreen() {
           </TouchableOpacity>
         ))}
       </View>
+
+      {vehicleFilter && tab !== "updates" ? (
+        <View style={styles.filterBanner}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.filterTitle}>Filtered by vehicle</Text>
+            <Text style={styles.filterSub}>{resolvedVehicleLabel}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.clearFilterBtn}
+            onPress={() => {
+              setVehicleFilter(null);
+              setVehicleFilterLabel("");
+            }}
+          >
+            <Text style={styles.clearFilterText}>Show all</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {tab === "updates" && (
         <>
@@ -438,9 +498,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: SF_COLORS.bg,
   },
-  loading: { marginTop: 10, fontSize: 13, color: SF_COLORS.muted },
-  title: { fontSize: 25, fontWeight: "700", color: SF_COLORS.text },
-  subtitle: { fontSize: 12, color: SF_COLORS.muted, marginTop: 3 },
+  loading: { marginTop: 10, ...SF_TYPE.secondary, color: SF_COLORS.muted },
+  title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
   error: {
     flexDirection: "row",
     alignItems: "center",
@@ -450,7 +510,7 @@ const styles = StyleSheet.create({
     padding: 12,
     marginTop: 12,
   },
-  errorText: { flex: 1, color: SF_COLORS.danger, fontSize: 12 },
+  errorText: { flex: 1, color: SF_COLORS.danger, ...SF_TYPE.secondaryMedium },
   tabs: {
     flexDirection: "row",
     backgroundColor: "#E2E8F0",
@@ -461,13 +521,33 @@ const styles = StyleSheet.create({
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 9,
     alignItems: "center",
     borderRadius: 8,
   },
   tabBtnActive: { backgroundColor: "#FFFFFF" },
-  tabText: { fontSize: 11, fontWeight: "700", color: SF_COLORS.muted },
+  tabText: { ...SF_TYPE.label, fontSize: 13.5, color: SF_COLORS.muted },
   tabTextActive: { color: SF_COLORS.blue },
+  filterBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: SF_COLORS.blueSoft,
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 14,
+  },
+  filterTitle: { ...SF_TYPE.caption, color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
+  filterSub: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.text, marginTop: 2 },
+  clearFilterBtn: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+  clearFilterText: { ...SF_TYPE.buttonSmall, fontSize: 13, color: SF_COLORS.blue },
   notification: {
     flexDirection: "row",
     alignItems: "center",
@@ -489,8 +569,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   cardBody: { flex: 1 },
-  message: { fontSize: 13, color: SF_COLORS.text, fontWeight: "600", lineHeight: 18 },
-  date: { fontSize: 11, color: SF_COLORS.muted, marginTop: 4 },
+  message: { ...SF_TYPE.secondaryMedium, fontFamily: SF_FONTS.semibold, color: SF_COLORS.text },
+  date: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 4 },
   unreadDot: {
     width: 8,
     height: 8,
@@ -498,8 +578,7 @@ const styles = StyleSheet.create({
     backgroundColor: SF_COLORS.blue,
   },
   section: {
-    fontSize: 14,
-    fontWeight: "700",
+    ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
     marginTop: 14,
     marginBottom: 8,
@@ -509,7 +588,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: SF_COLORS.border,
-    padding: 14,
+    padding: 16,
     marginBottom: 10,
   },
   receiptCard: {
@@ -527,30 +606,28 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   jobCode: {
-    fontFamily: "monospace",
-    fontSize: 11,
-    fontWeight: "700",
+    ...SF_TYPE.monoBold,
     color: SF_COLORS.blue,
   },
-  cardHeading: { fontSize: 15, fontWeight: "700", color: SF_COLORS.text },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  badgeText: { fontSize: 11, fontWeight: "700" },
-  muted: { fontSize: 11, color: SF_COLORS.muted, marginTop: 3 },
-  cancelText: { fontSize: 11, color: SF_COLORS.danger, marginTop: 6 },
+  cardHeading: { ...SF_TYPE.cardTitle, color: SF_COLORS.text },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  badgeText: { ...SF_TYPE.badge },
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
+  cancelText: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.danger, marginTop: 6 },
   costBox: {
     backgroundColor: "#F7FAFF",
     borderColor: "#D6E3FF",
     borderWidth: 1,
     borderRadius: 12,
-    padding: 12,
+    padding: 14,
     marginTop: 12,
   },
   costRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginBottom: 4,
+    marginBottom: 5,
   },
-  costVal: { fontSize: 12, fontWeight: "700", color: SF_COLORS.text },
+  costVal: { ...SF_TYPE.monoBold, color: SF_COLORS.text },
   costTotalRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -559,9 +636,9 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     marginTop: 6,
   },
-  costTotalLabel: { fontSize: 12, fontWeight: "700", color: SF_COLORS.text },
-  costTotalVal: { fontSize: 15, fontWeight: "700", color: SF_COLORS.blue },
-  disclaimer: { fontSize: 10, color: SF_COLORS.muted, marginTop: 6 },
+  costTotalLabel: { ...SF_TYPE.label, color: SF_COLORS.text },
+  costTotalVal: { fontFamily: SF_FONTS.monoBold, fontSize: 16, lineHeight: 22, color: SF_COLORS.blue },
+  disclaimer: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 6 },
   detailBlock: {
     marginTop: 12,
     paddingTop: 12,
@@ -569,23 +646,22 @@ const styles = StyleSheet.create({
     borderTopColor: "#F1F5F9",
   },
   detailTitle: {
-    fontSize: 11,
-    fontWeight: "700",
+    ...SF_TYPE.kicker,
     color: SF_COLORS.muted,
     textTransform: "uppercase",
     marginBottom: 4,
   },
-  detailText: { fontSize: 12, color: SF_COLORS.text, lineHeight: 17, marginTop: 2 },
+  detailText: { ...SF_TYPE.secondary, color: SF_COLORS.text, marginTop: 2 },
   bullet: {
-    fontSize: 12,
+    ...SF_TYPE.secondaryMedium,
+    fontFamily: SF_FONTS.semibold,
     color: SF_COLORS.success,
-    fontWeight: "600",
     marginTop: 4,
   },
-  subLabel: { fontSize: 11, color: SF_COLORS.muted, marginTop: 6 },
-  excludedLine: { fontSize: 12, color: SF_COLORS.danger, marginTop: 3 },
-  deferredLine: { fontSize: 12, color: SF_COLORS.neutralText, marginTop: 3 },
-  empty: { fontSize: 12, color: SF_COLORS.muted, marginBottom: 10 },
+  subLabel: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 6 },
+  excludedLine: { ...SF_TYPE.secondary, color: SF_COLORS.danger, marginTop: 3 },
+  deferredLine: { ...SF_TYPE.secondary, color: SF_COLORS.neutralText, marginTop: 3 },
+  empty: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginBottom: 10 },
   emptyCard: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
@@ -595,8 +671,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: "700",
+    ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
     marginTop: 12,
   },

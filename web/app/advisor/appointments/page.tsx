@@ -187,7 +187,7 @@ export default function AdvisorAppointments() {
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="sf-kicker">W01 / advisor intake</div>
+            <div className="sf-kicker">Advisor intake</div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
               Appointments & requests
             </h1>
@@ -245,7 +245,7 @@ export default function AdvisorAppointments() {
             >
               <span>{label}</span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                className={`rounded-full px-2 py-0.5 text-xs ${
                   tab === key
                     ? "bg-white/20 text-white"
                     : key === "requested" && count > 0
@@ -344,13 +344,13 @@ export default function AdvisorAppointments() {
                             day: "numeric",
                           })}
                         </div>
-                        <div className="text-[11px] font-semibold text-slate-700">
+                        <div className="text-xs font-semibold text-slate-700">
                           {new Date(a.start_at).toLocaleTimeString([], {
                             hour: "numeric",
                             minute: "2-digit",
                           })}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                        <div className="mt-0.5 font-mono text-xs text-slate-400">
                           AP-{a.id.slice(0, 8).toUpperCase()}
                         </div>
                       </div>
@@ -365,7 +365,7 @@ export default function AdvisorAppointments() {
                           </span>
                         </div>
                         {a.notes && (
-                          <div className="mt-1 line-clamp-1 text-[11px] text-slate-500">
+                          <div className="mt-1 line-clamp-1 text-xs text-slate-500">
                             “{a.notes}”
                           </div>
                         )}
@@ -375,7 +375,7 @@ export default function AdvisorAppointments() {
                           {a.service?.name || "Service"}
                         </div>
                         {linkedJob && (
-                          <div className="mt-1 font-mono text-[10px] font-bold text-emerald-700">
+                          <div className="mt-1 font-mono text-xs font-bold text-emerald-700">
                             {linkedJob.job_number} · {statusLabel(linkedJob.status)}
                           </div>
                         )}
@@ -484,7 +484,7 @@ export default function AdvisorAppointments() {
                 </div>
 
                 <div className="mt-4 rounded-xl border border-slate-200 p-4 text-xs">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
                     Customer notes / concerns
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap text-sm text-slate-700">
@@ -578,7 +578,7 @@ export default function AdvisorAppointments() {
 
                 {selected.history?.length > 0 && (
                   <div className="mt-5 rounded-xl border border-slate-200 p-4 text-xs">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
                       Booking history
                     </div>
                     <div className="mt-2 space-y-2">
@@ -587,7 +587,7 @@ export default function AdvisorAppointments() {
                           <b className="capitalize text-slate-800">
                             {h.action.replaceAll("_", " ")}
                           </b>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-xs text-slate-500">
                             {new Date(h.created_at).toLocaleString()}
                             {h.details ? ` · ${h.details}` : ""}
                           </div>

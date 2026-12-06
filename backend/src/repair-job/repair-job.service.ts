@@ -1168,6 +1168,11 @@ export class RepairJobService {
       if (jobUpdate.count !== 1)
         throw new ConflictException('The repair job was changed or delivered by another advisor. Refresh and review it.');
 
+      await tx.appointment.update({
+        where: { id: job.appointment_id },
+        data: { status: 'completed', updated_at: now },
+      });
+
       const delivery = await tx.vehicleDelivery.create({
         data: {
           repair_job_id: id,

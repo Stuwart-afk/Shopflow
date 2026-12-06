@@ -1,387 +1,252 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
-import api, { staffApi } from "@/lib/api";
+import api from "@/lib/api";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
-type Finding = {
-  id?: string;
-  component: string;
-  description: string;
-  result: string;
-  severity: "low" | "medium" | "high" | "critical";
-  recommendation: string;
-  source: "requested_service" | "discovered_issue";
-};
+type InspectorTab = "initial" | "quality" | "completed";
 
-const blank = (): Finding => ({
-  component: "",
-  description: "",
-  result: "",
-  severity: "low",
-  recommendation: "",
-  source: "requested_service",
-});
-
-export default function InspectionReportEditor({ jobId }: { jobId: string }) {
-  const [job, setJob] = useState<any>(null);
-  const [report, setReport] = useState<any>(null);
-  const [findings, setFindings] = useState<Finding[]>([blank()]);
+export default function InspectorDashboard() {
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [tab, setTab] = useState<InspectorTab>("initial");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setError("");
+      const response = await api.get("/repair-jobs/inspector-assigned");
+      setJobs(response.data || []);
+    } catch (requestError: any) {
+      setError(
+        requestError.response?.data?.message ||
+          "Unable to load assigned inspections.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    Promise.all([
-      api.get("/repair-jobs/inspector-assigned").catch(() => ({ data: [] })),
-      staffApi.getInspectionReport(jobId).catch((requestError: any) => {
-        if (requestError.response?.status !== 404) {
-          throw requestError;
-        }
-        return null;
-      }),
-    ])
-      .then(([assignedRes, data]) => {
-        const matched = (assignedRes?.data || []).find(
-          (entry: any) => entry.id === jobId,
-        );
-        setJob(matched || null);
-        if (data) {
-          setReport(data);
-          setFindings(data?.findings?.length ? data.findings : [blank()]);
-        }
-      })
-      .catch((requestError: any) => {
-        setError(
-          requestError.response?.data?.message ||
-            "Unable to load inspection report.",
-        );
-      })
-      .finally(() => setLoading(false));
-  }, [jobId]);
+    void load();
+  }, [load]);
 
-  const update = (index: number, field: keyof Finding, value: string) => {
-    setFindings((items) =>
-      items.map((item, itemIndex) =>
-        itemIndex === index ? ({ ...item, [field]: value } as Finding) : item,
+  const initialJobs = useMemo(
+    () =>
+      jobs.filter(
+        (job) =>
+          ["received", "inspection"].includes(job.status) ||
+          job.inspection_report?.status !== "submitted",
       ),
-    );
-  };
+    [jobs],
+  );
 
-  const save = async () => {
-    if (
-      findings.some(
-        (item) =>
-          !item.component.trim() ||
-          !item.description.trim() ||
-          !item.result.trim() ||
-          !item.recommendation.trim(),
-      )
-    ) {
-      setError("Complete every required finding field before saving.");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    setMessage("");
-    try {
-      const saved = report
-        ? await staffApi.updateInspectionReport(jobId, findings)
-        : await staffApi.createInspectionReport(jobId, findings);
-      setReport(saved);
-      setFindings(saved.findings);
-      setMessage("Draft saved.");
-    } catch (requestError: any) {
-      setError(
-        requestError.response?.data?.message ||
-          "Unable to save inspection draft.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
+  const qualityJobs = useMemo(
+    () =>
+      jobs.filter(
+        (job) =>
+          ["completed_for_quality_check", "quality_check"].includes(job.status) ||
+          (job.status === "in_progress" &&
+            job.quality_inspections?.[0]?.outcome === "failed"),
+      ),
+    [jobs],
+  );
 
-  const submit = async () => {
-    if (!report) {
-      setError("Save the draft before submitting.");
-      return;
-    }
-    if (
-      !window.confirm(
-        "Submit this inspection report? Submitted findings cannot be edited.",
-      )
-    ) {
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const submitted = await staffApi.submitInspectionReport(jobId);
-      setReport(submitted);
-      setFindings(submitted.findings);
-      setMessage("Inspection report submitted to the Service Advisor.");
-    } catch (requestError: any) {
-      setError(
-        requestError.response?.data?.message ||
-          "Unable to submit inspection report.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
+  const completedJobs = useMemo(
+    () =>
+      jobs.filter((job) =>
+        ["ready_for_pickup", "delivered"].includes(job.status),
+      ),
+    [jobs],
+  );
 
-  const readOnly = report?.status === "submitted";
+  const visibleJobs =
+    tab === "initial"
+      ? initialJobs
+      : tab === "quality"
+        ? qualityJobs
+        : completedJobs;
 
   return (
     <StaffFrame role="inspector" active="Assigned inspections">
       <main className="sf-page p-5 lg:p-8 xl:p-10">
-        <div className="mx-auto max-w-5xl">
-          <Link
-            href="/inspector/dashboard"
-            className="text-xs font-bold text-blue-600 hover:underline"
-          >
-            ← Back to assigned inspections
-          </Link>
-
-          <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
+        <div className="mx-auto max-w-6xl">
+          <header className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="sf-kicker">W01 / initial inspection</div>
-              <h1 className="mt-2 text-3xl font-bold tracking-tight">
-                Inspection findings
+              <div className="sf-kicker">Inspection desk</div>
+              <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
+                Assigned inspections
               </h1>
               <p className="mt-1 text-sm text-slate-500">
-                Record vehicle observations and recommendations. Findings do not authorize repairs on their own.
+                Perform initial diagnostic inspections and final post-repair quality checks on your assigned jobs.
               </p>
             </div>
-            {readOnly ? (
-              <span className="sf-status sf-status-success">
-                Submitted{" "}
-                {report.submitted_at
-                  ? new Date(report.submitted_at).toLocaleString()
-                  : ""}
-              </span>
-            ) : (
-              <div className="flex gap-2">
-                <button
-                  disabled={saving || loading}
-                  onClick={save}
-                  className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
-                >
-                  {saving ? "Saving..." : "Save draft"}
-                </button>
-                <button
-                  disabled={saving || loading || !report}
-                  onClick={submit}
-                  className="rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
-                >
-                  Submit report
-                </button>
-              </div>
-            )}
-          </div>
-
-          {job && (
-            <section className="sf-card mt-5 grid gap-4 p-5 sm:grid-cols-3">
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-400">
-                  Repair job & vehicle
-                </div>
-                <div className="mt-1 font-mono text-xs font-bold text-blue-600">
-                  {job.job_number}
-                </div>
-                <div className="font-bold text-slate-900">
-                  {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
-                </div>
-                <div className="font-mono text-xs text-slate-500">
-                  {job.vehicle?.plate_number}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-400">
-                  Requested service
-                </div>
-                <div className="mt-1 font-bold text-slate-900">
-                  {job.appointment?.service?.name || "Inspection"}
-                </div>
-                <div className="mt-1">
-                  <span className={statusBadgeClass(job.status)}>
-                    {statusLabel(job.status)}
-                  </span>
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-400">
-                  Customer complaint
-                </div>
-                <p className="mt-1 text-xs leading-5 text-slate-700">
-                  {job.complaint || "No complaint recorded."}
-                </p>
-              </div>
-            </section>
-          )}
+            <button
+              onClick={() => void load()}
+              disabled={loading}
+              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+            >
+              {loading ? "Refreshing..." : "Refresh"}
+            </button>
+          </header>
 
           {error && (
-            <div className="mt-5 rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
-              {error}
-            </div>
-          )}
-          {message && (
-            <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-3.5 text-sm text-emerald-700">
-              {message}
+            <div className="mt-6 flex items-center justify-between rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
+              <span>{error}</span>
+              <button onClick={() => setError("")} className="text-xs font-bold">
+                Dismiss
+              </button>
             </div>
           )}
 
-          {loading ? (
-            <div className="sf-card mt-6 p-8 text-sm text-slate-500">
-              Loading inspection report...
+          <section className="mt-6 grid gap-4 sm:grid-cols-3">
+            <div className="sf-card p-5">
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                Initial inspections
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-blue-600">
+                {loading ? "—" : initialJobs.length}
+              </p>
             </div>
-          ) : (
-            <div className="mt-6 space-y-5">
-              {findings.map((finding, index) => {
-                const isSafety = ["high", "critical"].includes(finding.severity);
-                return (
-                  <article
-                    className="sf-card p-5"
-                    key={finding.id || `new-${index}`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <h2 className="font-bold text-slate-900">
-                        Finding {index + 1}
-                      </h2>
-                      <div className="flex items-center gap-2">
-                        {isSafety && (
-                          <span className="sf-status sf-status-danger">
-                            Safety concern
+            <div className="sf-card p-5">
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                Final quality checks
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-amber-700">
+                {loading ? "—" : qualityJobs.length}
+              </p>
+            </div>
+            <div className="sf-card p-5">
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                Completed & passed
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-emerald-700">
+                {loading ? "—" : completedJobs.length}
+              </p>
+            </div>
+          </section>
+
+          <div className="mt-6 flex flex-wrap gap-2">
+            {(
+              [
+                ["initial", "Initial inspections", initialJobs.length],
+                ["quality", "Final quality checks", qualityJobs.length],
+                ["completed", "Completed / ready", completedJobs.length],
+              ] as const
+            ).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                  tab === key
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300"
+                }`}
+              >
+                <span>{label}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs ${
+                    tab === key ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <section className="mt-6">
+            {loading ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                {[1, 2].map((item) => (
+                  <div
+                    key={item}
+                    className="sf-card h-40 animate-pulse bg-slate-100"
+                  />
+                ))}
+              </div>
+            ) : visibleJobs.length ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                {visibleJobs.map((job) => {
+                  const latestQc = job.quality_inspections?.[0];
+                  const canDoQuality = [
+                    "completed_for_quality_check",
+                    "quality_check",
+                  ].includes(job.status);
+                  return (
+                    <article key={job.id} className="sf-card flex flex-col justify-between p-5">
+                      <div>
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="font-mono text-xs font-extrabold text-blue-600">
+                            {job.job_number}
                           </span>
-                        )}
-                        {!readOnly && findings.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFindings((items) =>
-                                items.filter((_, i) => i !== index),
-                              )
-                            }
-                            className="text-xs font-bold text-red-600 hover:underline"
-                          >
-                            Remove
-                          </button>
-                        )}
+                          <span className={statusBadgeClass(job.status)}>
+                            {statusLabel(job.status)}
+                          </span>
+                        </div>
+                        <h3 className="mt-2.5 text-lg font-bold text-slate-900">
+                          {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
+                        </h3>
+                        <p className="mt-0.5 font-mono text-xs text-slate-500">
+                          {job.vehicle?.plate_number}
+                        </p>
+                        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-700">
+                          {job.complaint || "No complaint provided."}
+                        </p>
+                        {latestQc?.outcome === "failed" &&
+                          job.status === "in_progress" && (
+                            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                              Failed QC Attempt #{latestQc.attempt_number}. Returned to mechanic for corrections.
+                            </div>
+                          )}
                       </div>
-                    </div>
 
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="text-xs font-bold text-slate-600">
-                        Component / system *
-                        <input
-                          disabled={readOnly}
-                          value={finding.component}
-                          onChange={(e) =>
-                            update(index, "component", e.target.value)
-                          }
-                          className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                          placeholder="e.g. Front brake pads"
-                        />
-                      </label>
-                      <div className="text-xs font-bold text-slate-600">
-                        Severity *
-                        <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-                          {(["low", "medium", "high", "critical"] as const).map(
-                            (level) => (
-                              <button
-                                key={level}
-                                type="button"
-                                disabled={readOnly}
-                                onClick={() => update(index, "severity", level)}
-                                className={`rounded-lg border px-2 py-2 text-xs font-bold capitalize ${
-                                  finding.severity === level
-                                    ? ["high", "critical"].includes(level)
-                                      ? "border-red-600 bg-red-600 text-white"
-                                      : "border-blue-600 bg-blue-600 text-white"
-                                    : "border-slate-200 bg-white text-slate-600"
-                                }`}
-                              >
-                                {level}
-                              </button>
-                            ),
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                        <span className="text-xs text-slate-400">
+                          {job.checked_in_at
+                            ? `Checked in ${new Date(job.checked_in_at).toLocaleDateString()}`
+                            : "Awaiting check-in"}
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          <Link
+                            href={`/inspector/inspection/${job.id}`}
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-blue-400"
+                          >
+                            {job.inspection_report?.status === "submitted"
+                              ? "View initial report"
+                              : "Initial inspection →"}
+                          </Link>
+                          {canDoQuality && (
+                            <Link
+                              href={`/inspector/quality/${job.id}`}
+                              className="sf-primary rounded-lg px-3 py-2 text-xs font-bold"
+                            >
+                              {job.status === "quality_check"
+                                ? "Continue final QC →"
+                                : "Start final QC →"}
+                            </Link>
                           )}
                         </div>
                       </div>
-                      <label className="text-xs font-bold text-slate-600">
-                        Observed result *
-                        <input
-                          disabled={readOnly}
-                          value={finding.result}
-                          onChange={(e) =>
-                            update(index, "result", e.target.value)
-                          }
-                          className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                          placeholder="e.g. 2mm pad thickness remaining"
-                        />
-                      </label>
-                      <label className="text-xs font-bold text-slate-600">
-                        Source *
-                        <select
-                          disabled={readOnly}
-                          value={finding.source}
-                          onChange={(e) =>
-                            update(index, "source", e.target.value)
-                          }
-                          className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                        >
-                          <option value="requested_service">
-                            Customer-requested service
-                          </option>
-                          <option value="discovered_issue">
-                            Discovered during inspection
-                          </option>
-                        </select>
-                      </label>
-                      <label className="text-xs font-bold text-slate-600 md:col-span-2">
-                        Description *
-                        <textarea
-                          disabled={readOnly}
-                          rows={2}
-                          value={finding.description}
-                          onChange={(e) =>
-                            update(index, "description", e.target.value)
-                          }
-                          className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                          placeholder="Describe condition observed..."
-                        />
-                      </label>
-                      <label className="text-xs font-bold text-slate-600 md:col-span-2">
-                        Recommendation *
-                        <textarea
-                          disabled={readOnly}
-                          rows={2}
-                          value={finding.recommendation}
-                          onChange={(e) =>
-                            update(index, "recommendation", e.target.value)
-                          }
-                          className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                          placeholder="Recommended advisor/estimate action..."
-                        />
-                      </label>
-                    </div>
-                  </article>
-                );
-              })}
-
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() => setFindings((items) => [...items, blank()])}
-                  className="w-full rounded-2xl border border-dashed border-blue-300 bg-blue-50/50 py-3.5 text-xs font-bold text-blue-700 hover:bg-blue-50"
-                >
-                  + Add another inspection finding
-                </button>
-              )}
-            </div>
-          )}
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="sf-card p-10 text-center">
+                <h3 className="font-bold text-slate-800">
+                  No jobs in this queue
+                </h3>
+                <p className="mt-2 text-sm text-slate-500">
+                  Assigned jobs matching this inspection stage will appear here.
+                </p>
+              </div>
+            )}
+          </section>
         </div>
       </main>
     </StaffFrame>

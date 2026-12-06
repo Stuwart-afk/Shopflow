@@ -292,7 +292,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                     return (
                       <div
                         key={stage.key}
-                        className={`rounded-xl border px-2.5 py-2 text-center text-[11px] font-bold transition ${
+                        className={`rounded-xl border px-2.5 py-2 text-center text-xs font-bold transition ${
                           isActive
                             ? "border-blue-600 bg-blue-600 text-white shadow-xs"
                             : isDone
@@ -300,7 +300,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                               : "border-slate-200 bg-slate-50 text-slate-400"
                         }`}
                       >
-                        <div className="text-[9px] opacity-80">
+                        <div className="text-xs opacity-80">
                           {isDone ? "✓ Done" : isActive ? "Active" : `Step ${idx + 1}`}
                         </div>
                         <div className="mt-0.5 truncate">{stage.short}</div>
@@ -900,7 +900,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                           <div className="font-bold text-slate-900">
                             {statusLabel(entry.new_status)}
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-xs text-slate-500">
                             {new Date(entry.changed_at).toLocaleString()}
                           </div>
                         </div>
@@ -940,7 +940,7 @@ function InfoBox({
 }) {
   return (
     <div className="rounded-xl border border-slate-200 p-4 text-xs">
-      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+      <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
         {label}
       </div>
       <div className="mt-1 text-sm font-bold text-slate-900">{value}</div>

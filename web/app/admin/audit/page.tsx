@@ -159,7 +159,7 @@ export default function AuditPage() {
           </div>
         )}
         <section className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <label className="text-[10px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             DATE FROM
             <input
               type="date"
@@ -168,7 +168,7 @@ export default function AuditPage() {
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
-          <label className="text-[10px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             DATE TO
             <input
               type="date"
@@ -177,7 +177,7 @@ export default function AuditPage() {
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
-          <label className="text-[10px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             ACTOR
             <select
               value={actor}
@@ -192,7 +192,7 @@ export default function AuditPage() {
               ))}
             </select>
           </label>
-          <label className="text-[10px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             ACTION / RESULT
             <select
               value={action}
@@ -208,7 +208,7 @@ export default function AuditPage() {
             </select>
           </label>
         </section>
-        <label className="mt-3 block max-w-[360px] text-[10px] font-bold text-slate-500">
+        <label className="mt-3 block max-w-[360px] text-xs font-bold text-slate-500">
           ENTITY SEARCH
           <input
             value={query}
@@ -225,7 +225,7 @@ export default function AuditPage() {
               (UTC+08:00)
             </p>
           </div>
-          <div className="hidden grid-cols-[160px_1fr_1.3fr_1fr_100px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid">
+          <div className="hidden grid-cols-[160px_1fr_1.3fr_1fr_100px] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500 md:grid">
             <span>TIMESTAMP</span>
             <span>ACTOR</span>
             <span>ACTION</span>
@@ -321,7 +321,7 @@ export default function AuditPage() {
                   value={`${displayAction(selected.action)} · ${selectedResult}`}
                 />
                 <div className="rounded-lg bg-slate-50 p-4">
-                  <div className="text-[10px] font-bold text-slate-500">
+                  <div className="text-xs font-bold text-slate-500">
                     RECORDED DETAILS
                   </div>
                   <p className="mt-2 whitespace-pre-wrap text-slate-700">

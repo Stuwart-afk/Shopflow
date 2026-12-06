@@ -11,6 +11,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { Header } from "./BookServiceScreen";
+import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
 
 const dayNames = [
   "Sunday",
@@ -125,7 +126,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
     );
   return (
     <View style={styles.screen}>
-      <Header code="CUSTOMER / C07" />
+      <Header code="SCHEDULE SLOT" />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Pick a time that works.</Text>
         <Text style={styles.step}>BOOK A SERVICE / 02 OF 03</Text>
@@ -259,90 +260,88 @@ export default function PickTimeScreen({ route, navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F3F8FC" },
+  screen: { flex: 1, backgroundColor: SF_COLORS.bg },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F3F8FC",
+    backgroundColor: SF_COLORS.bg,
   },
   content: { padding: 22, paddingBottom: 38 },
-  title: { fontSize: 26, fontWeight: "700", color: "#17253C" },
-  step: { fontSize: 11, color: "#64748B", marginTop: 2, marginBottom: 14 },
+  title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  step: { ...SF_TYPE.kicker, color: SF_COLORS.muted, marginTop: 4, marginBottom: 14 },
   card: {
     backgroundColor: "#fff",
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#E1E7EF",
-    padding: 14,
+    borderColor: SF_COLORS.border,
+    padding: 16,
     marginBottom: 12,
   },
   cardTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#17253C",
+    ...SF_TYPE.cardTitle,
+    color: SF_COLORS.text,
     marginBottom: 12,
   },
   day: {
-    width: 58,
+    width: 60,
     alignItems: "center",
     paddingVertical: 10,
     borderRadius: 10,
     marginRight: 7,
   },
   daySelected: { backgroundColor: "#245FF2" },
-  dayWeek: { fontSize: 11, color: "#64748B" },
-  dayNum: { fontSize: 18, fontWeight: "700", color: "#17253C", marginTop: 4 },
+  dayWeek: { ...SF_TYPE.caption, color: SF_COLORS.muted },
+  dayNum: { fontFamily: SF_FONTS.bold, fontSize: 19, lineHeight: 24, color: SF_COLORS.text, marginTop: 4 },
   white: { color: "#fff" },
-  tz: { fontSize: 10, color: "#64748B", marginTop: 10 },
-  muted: { fontSize: 11, color: "#64748B", marginTop: 4 },
+  tz: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 10 },
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 },
   slot: {
     width: "23%",
     borderWidth: 1,
-    borderColor: "#E1E7EF",
+    borderColor: SF_COLORS.border,
     borderRadius: 8,
     paddingVertical: 12,
     alignItems: "center",
   },
   slotSelected: { backgroundColor: "#245FF2", borderColor: "#245FF2" },
-  slotText: { fontSize: 12, fontWeight: "600", color: "#17253C" },
-  help: { fontSize: 10, color: "#64748B", lineHeight: 15, marginTop: 12 },
+  slotText: { ...SF_TYPE.label, fontSize: 13.5, color: SF_COLORS.text },
+  help: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 12 },
   summary: {
     backgroundColor: "#EAF0FF",
-    borderRadius: 10,
-    padding: 14,
+    borderRadius: 12,
+    padding: 15,
     marginBottom: 12,
   },
-  summaryTitle: { fontSize: 12, fontWeight: "700", color: "#245FF2" },
+  summaryTitle: { ...SF_TYPE.label, fontFamily: SF_FONTS.bold, color: "#245FF2" },
   primary: {
-    height: 48,
-    borderRadius: 8,
+    height: 50,
+    borderRadius: 10,
     backgroundColor: "#245FF2",
     alignItems: "center",
     justifyContent: "center",
   },
   disabled: { opacity: 0.5 },
-  primaryText: { color: "#fff", fontWeight: "700" },
+  primaryText: { color: "#fff", ...SF_TYPE.button },
   error: {
     backgroundColor: "#FEF2F2",
     borderRadius: 10,
     padding: 12,
     marginBottom: 12,
   },
-  errorText: { color: "#B91C1C", fontSize: 12 },
+  errorText: { color: "#B91C1C", ...SF_TYPE.secondaryMedium },
   empty: {
     backgroundColor: "#fff",
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#E1E7EF",
+    borderColor: SF_COLORS.border,
     padding: 36,
     alignItems: "center",
   },
   emptyTitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    color: "#17253C",
+    ...SF_TYPE.sectionTitle,
+    color: SF_COLORS.text,
     marginTop: 12,
   },
 });

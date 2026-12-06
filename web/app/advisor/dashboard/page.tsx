@@ -120,7 +120,7 @@ export default function AdvisorDashboard() {
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="sf-kicker">W02 / workshop overview</div>
+            <div className="sf-kicker">Workshop overview</div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
               Welcome back, {user.name}
             </h1>
@@ -239,13 +239,13 @@ export default function AdvisorDashboard() {
                         type="button"
                         disabled={savingId === a.id}
                         onClick={() => void confirmRequest(a.id)}
-                        className="sf-primary rounded-lg px-3 py-1.5 text-[11px] font-bold"
+                        className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                       >
                         {savingId === a.id ? "Confirming..." : "Confirm"}
                       </button>
                       <Link
                         href="/advisor/appointments"
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700"
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700"
                       >
                         Review
                       </Link>
@@ -312,14 +312,14 @@ export default function AdvisorDashboard() {
                         !j.estimate && (
                           <Link
                             href={`/advisor/repair-jobs/${j.id}/estimate`}
-                            className="sf-primary rounded-lg px-3 py-1.5 text-[11px] font-bold"
+                            className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                           >
                             Estimate →
                           </Link>
                         )}
                       <Link
                         href={`/advisor/repair-jobs/${j.id}`}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:border-blue-400"
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
                       >
                         Open hub →
                       </Link>

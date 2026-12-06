@@ -1,0 +1,1097 @@
+openapi: 3.0.3
+info:
+  title: ShopFlow Automotive Service Management API
+  version: 1.0.0
+  description: |
+    ShopFlow API for customer booking and automotive repair-shop operations.
+
+    **Quick start:** Register or log in with the Authentication endpoints. For protected
+    operations, click **Authorize** and paste the `accessToken` value from the login response
+    (paste the token only; Swagger adds the Bearer prefix). Expand an endpoint, choose
+    **Try it out**, review or edit the example values, then choose **Execute**.
+
+    Request examples and field constraints are based on the backend's validated DTOs.
+servers:
+  - url: http://localhost:3001
+    description: Local backend. Start the ShopFlow API on port 3001.
+security:
+  - bearerAuth: []
+tags:
+  - name: System
+    description: Health check and basic API status.
+  - name: Authentication
+    description: Register, sign in, reset passwords, and check role-specific access. Login first to get a JWT for protected endpoints.
+  - name: Customers
+    description: Customer profiles. Customer-owned routes require a customer account; staff list routes are restricted by role.
+  - name: Vehicles
+    description: Register and manage the authenticated customer's vehicles.
+  - name: Services and Catalog
+    description: Browse or administer service categories, services, parts, prices, and price history.
+  - name: Appointments
+    description: Customer booking requests and staff appointment confirmation, cancellation, and rescheduling.
+  - name: Repair Jobs
+    description: Create and manage jobs, estimates, assignments, work records, notes, and delivery.
+  - name: Quality Inspection
+    description: Inspector workflows for checklist attempts and quality results.
+  - name: Operations
+    description: Staff workspace, reports, administration, operating hours, and closed days.
+  - name: Notifications
+    description: View and update notifications for the authenticated user.
+paths:
+  /:
+    get:
+      tags: [System]
+      security: []
+      summary: Health greeting
+      responses: { '200': { description: API is running } }
+  /auth/register:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Register a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses: { '201': { description: User registered }, '400': { $ref: '#/components/responses/BadRequest' } }
+  /auth/login:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Log in and receive a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses: { '200': { description: Login response containing access token } }
+  /auth/request-password-reset:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Request a password reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestPasswordResetRequest'
+      responses: { '200': { description: Reset request accepted } }
+  /auth/reset-password:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Reset a password using a reset token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses: { '200': { description: Password reset completed } }
+  /auth/profile:
+    get:
+      tags: [Authentication]
+      summary: Get the authenticated user
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' }, '401': { $ref: '#/components/responses/Unauthorized' } }
+  /auth/admin/dashboard:
+    get:
+      tags: [Authentication]
+      summary: Admin dashboard access check
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /auth/mechanic/dashboard:
+    get:
+      tags: [Authentication]
+      summary: Mechanic dashboard access check
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /auth/customer/dashboard:
+    get:
+      tags: [Authentication]
+      summary: Customer dashboard access check
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /customers:
+    get:
+      tags: [Customers]
+      summary: List customers for Admin or Advisor
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Customers]
+      summary: Create the authenticated customer's profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerProfileRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /customers/me:
+    get:
+      tags: [Customers]
+      summary: Get my customer profile
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    put:
+      tags: [Customers]
+      summary: Update my customer profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerProfileRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /vehicle:
+    get:
+      tags: [Vehicles]
+      summary: List my vehicles
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Vehicles]
+      summary: Register a vehicle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /vehicle/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Vehicles]
+      summary: Get one owned vehicle
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    put:
+      tags: [Vehicles]
+      summary: Update an owned vehicle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    delete:
+      tags: [Vehicles]
+      summary: Delete an owned vehicle
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services:
+    get:
+      tags: [Services and Catalog]
+      summary: List active catalog services
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Services and Catalog]
+      summary: Create a service (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceCatalogRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /services/all:
+    get:
+      tags: [Services and Catalog]
+      summary: List all services including inactive records
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Services and Catalog]
+      summary: Update a service (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceCatalogRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/{id}/deactivate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Services and Catalog]
+      summary: Deactivate a service (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/{id}/price:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Services and Catalog]
+      summary: Change service price with reason (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePriceRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/{id}/price-history:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Services and Catalog]
+      summary: View service immutable price history
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/categories:
+    get:
+      tags: [Services and Catalog]
+      summary: List active service categories
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Services and Catalog]
+      summary: Create a service category (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceCategoryRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /services/categories/all:
+    get:
+      tags: [Services and Catalog]
+      summary: List all service categories
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/categories/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Services and Catalog]
+      summary: Update a service category (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceCategoryRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts:
+    get:
+      tags: [Services and Catalog]
+      summary: List active catalog parts
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Services and Catalog]
+      summary: Create a part (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartCatalogRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts/all:
+    get:
+      tags: [Services and Catalog]
+      summary: List all parts including inactive records
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Services and Catalog]
+      summary: Update a part (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartCatalogRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts/{id}/price:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Services and Catalog]
+      summary: Change part price with reason (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePriceRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts/{id}/price-history:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Services and Catalog]
+      summary: View part immutable price history
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments:
+    get:
+      tags: [Appointments]
+      summary: List appointments for staff
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Appointments]
+      summary: Create a customer booking request
+      description: Supports legacy service_id and Phase 15 multi-service service_ids. Customer selections are requests, not approved repairs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAppointmentRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/me:
+    get:
+      tags: [Appointments]
+      summary: List my appointments
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/me/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Appointments]
+      summary: Get one of my appointments
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/staff:
+    post:
+      tags: [Appointments]
+      summary: Create an appointment for a customer (Staff)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffAppointmentRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/cancel:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Appointments]
+      summary: Cancel my appointment
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/confirm:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Appointments]
+      summary: Confirm an appointment (Staff)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/staff-cancel:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Appointments]
+      summary: Cancel an appointment as staff
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelAppointmentRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/reschedule:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Appointments]
+      summary: Reschedule an appointment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleAppointmentRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs:
+    get:
+      tags: [Repair Jobs]
+      summary: List repair jobs for staff
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Repair Jobs]
+      summary: Create a repair job from a confirmed appointment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRepairJobRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/me:
+    get:
+      tags: [Repair Jobs]
+      summary: List my vehicle repair jobs
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/me/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Repair Jobs]
+      summary: Get one of my repair jobs
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/assigned:
+    get:
+      tags: [Repair Jobs]
+      summary: List jobs assigned to the authenticated mechanic
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/inspector-assigned:
+    get:
+      tags: [Repair Jobs]
+      summary: List jobs assigned to the authenticated inspector
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/mechanics:
+    get:
+      tags: [Repair Jobs]
+      summary: List active mechanics
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/inspectors:
+    get:
+      tags: [Repair Jobs]
+      summary: List active inspectors
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/assign:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Assign a mechanic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignRepairJobRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/assign-inspector:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Assign a quality inspector
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignInspectorRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/check-in:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Check a vehicle into the workshop
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/inspection-report:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Repair Jobs]
+      summary: View inspection report
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Repair Jobs]
+      summary: Create inspection report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectionReportRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+    patch:
+      tags: [Repair Jobs]
+      summary: Update inspection report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectionReportRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/inspection-report/submit:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Submit inspection report
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Quality Inspection]
+      summary: Get quality inspection context
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections/start:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Quality Inspection]
+      summary: Start a quality inspection attempt
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections/{attemptId}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { $ref: '#/components/parameters/AttemptId' }
+    patch:
+      tags: [Quality Inspection]
+      summary: Update a quality inspection attempt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateQualityInspectionRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections/{attemptId}/checks:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { $ref: '#/components/parameters/AttemptId' }
+    post:
+      tags: [Quality Inspection]
+      summary: Add a quality checklist item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddQualityInspectionCheckRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections/{attemptId}/submit:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { $ref: '#/components/parameters/AttemptId' }
+    post:
+      tags: [Quality Inspection]
+      summary: Submit a quality inspection result
+      description: Passing inspection enables ready-for-pickup; failed work returns to in-progress.
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/estimate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Create a catalog-aware estimate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEstimateRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/estimate/decision:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Decide an estimate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideEstimateRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/estimate/item-decision:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Decide an estimate item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideEstimateItemRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/status:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Update repair-job status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRepairStatusRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/documentation:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Record work, parts, labor, or quality notes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepairDocumentationRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/notes:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Add a repair-job note
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobNoteRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/complete-delivery:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Record verified vehicle delivery
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteDeliveryRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /service-history/me:
+    get:
+      tags: [Operations]
+      summary: Get customer vehicle service history
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /booking-settings:
+    get:
+      tags: [Operations]
+      summary: Get customer booking settings
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /reports/summary:
+    get:
+      tags: [Operations]
+      summary: Get Admin or Advisor operational summary
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /staff/workspace:
+    get:
+      tags: [Operations]
+      summary: Get staff workspace data
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /audit-logs:
+    get:
+      tags: [Operations]
+      summary: List audit logs (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/users:
+    get:
+      tags: [Operations]
+      summary: List staff users (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Operations]
+      summary: Create a staff user (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffAccountRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/users/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Operations]
+      summary: Update a staff user (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/operating-hours:
+    get:
+      tags: [Operations]
+      summary: List operating hours (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    put:
+      tags: [Operations]
+      summary: Save operating hours (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperatingHourRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/closed-days:
+    get:
+      tags: [Operations]
+      summary: List closed days (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Operations]
+      summary: Add a closed day (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClosedDayRequest'
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/closed-days/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    delete:
+      tags: [Operations]
+      summary: Remove a closed day (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /notifications/me:
+    get:
+      tags: [Notifications]
+      summary: List my notifications
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /notifications/{id}/read:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Notifications]
+      summary: Mark a notification as read
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+components:
+  schemas:
+    RegisterRequest:
+      type: object
+      description: Create a user account. Passwords must contain at least 8 characters.
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 1, example: Alex Santos }
+        email: { type: string, format: email, example: alex@example.com }
+        password: { type: string, minLength: 8, format: password, example: ShopFlow123! }
+      example: { name: Alex Santos, email: alex@example.com, password: ShopFlow123! }
+    LoginRequest:
+      type: object
+      description: Sign in and receive a JWT access token.
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: alex@example.com }
+        password: { type: string, format: password, example: ShopFlow123! }
+      example: { email: alex@example.com, password: ShopFlow123! }
+    RequestPasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, example: alex@example.com }
+      example: { email: alex@example.com }
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, description: Reset token received from the password-reset flow, example: reset-token-from-email }
+        password: { type: string, minLength: 8, format: password, example: NewShopFlow123! }
+      example: { token: reset-token-from-email, password: NewShopFlow123! }
+    CustomerProfileRequest:
+      type: object
+      description: All fields are optional; include only the profile values to create or update.
+      properties:
+        name: { type: string, minLength: 2, example: Alex Santos }
+        email: { type: string, format: email, example: alex@example.com }
+        phone: { type: string, example: '+639171234567' }
+      example: { name: Alex Santos, email: alex@example.com, phone: '+639171234567' }
+    VehicleRequest:
+      type: object
+      required: [plate_number, make, model, year]
+      properties:
+        plate_number: { type: string, pattern: '^[A-Z]{3}-\d{4}$', description: 'Plate format: ABC-1234', example: ABC-1234 }
+        make: { type: string, example: Toyota }
+        model: { type: string, example: Vios }
+        year: { type: integer, minimum: 1900, maximum: 2030, example: 2022 }
+      example: { plate_number: ABC-1234, make: Toyota, model: Vios, year: 2022 }
+    ServiceCategoryRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 120, example: Engine Service }
+        description: { type: string, maxLength: 1000, example: Engine diagnostics and maintenance }
+        is_active: { type: boolean, example: true }
+      example: { name: Engine Service, description: Engine diagnostics and maintenance, is_active: true }
+    ServiceCatalogRequest:
+      type: object
+      required: [name, category_id, labor_price, estimated_duration_minutes]
+      properties:
+        name: { type: string, maxLength: 120, example: Oil Change }
+        category_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440000 }
+        description: { type: string, maxLength: 1000, example: Engine oil and filter replacement }
+        labor_price: { type: string, pattern: '^\d+(\.\d{1,2})?$', description: 'Decimal amount with up to 2 decimal places.', example: '750.00' }
+        estimated_duration_minutes: { type: integer, minimum: 15, maximum: 1440, example: 60 }
+        image_url: { type: string, maxLength: 500, example: https://example.com/oil-change.png }
+        is_active: { type: boolean, example: true }
+      example: { name: Oil Change, category_id: 550e8400-e29b-41d4-a716-446655440000, description: Engine oil and filter replacement, labor_price: '750.00', estimated_duration_minutes: 60, image_url: https://example.com/oil-change.png, is_active: true }
+    PartCatalogRequest:
+      type: object
+      required: [name, unit_price]
+      properties:
+        name: { type: string, maxLength: 160, example: Oil Filter }
+        description: { type: string, maxLength: 1000, example: Replacement oil filter }
+        part_number: { type: string, maxLength: 80, example: OF-1001 }
+        unit_price: { type: string, pattern: '^\d+(\.\d{1,2})?$', description: 'Decimal amount with up to 2 decimal places.', example: '450.00' }
+        image_url: { type: string, maxLength: 500, example: https://example.com/filter.png }
+        is_active: { type: boolean, example: true }
+      example: { name: Oil Filter, description: Replacement oil filter, part_number: OF-1001, unit_price: '450.00', image_url: https://example.com/filter.png, is_active: true }
+    ChangePriceRequest:
+      type: object
+      required: [price, reason]
+      properties:
+        price: { type: string, pattern: '^\d+(\.\d{1,2})?$', description: 'New decimal price, up to 2 decimal places.', example: '850.00' }
+        reason: { type: string, minLength: 1, maxLength: 500, example: Supplier price adjustment }
+      example: { price: '850.00', reason: Supplier price adjustment }
+    CreateAppointmentRequest:
+      type: object
+      description: Submit a booking request. The appointment is not confirmed until staff confirms it. The backend currently requires service_id; service_ids may be included for multi-service booking.
+      required: [vehicle_id, service_id, start_at]
+      properties:
+        vehicle_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440001 }
+        service_id: { type: string, format: uuid, description: 'Required by current request validation, including multi-service requests.', example: 550e8400-e29b-41d4-a716-446655440002 }
+        service_ids:
+          type: array
+          maxItems: 20
+          description: Optional list of requested service IDs (maximum 20).
+          items: { type: string, format: uuid }
+          example: [550e8400-e29b-41d4-a716-446655440002]
+        start_at: { type: string, format: date-time, example: '2026-12-10T09:00:00+08:00' }
+        notes: { type: string, maxLength: 1000, example: Please check the brakes as well. }
+      example: { vehicle_id: 550e8400-e29b-41d4-a716-446655440001, service_id: 550e8400-e29b-41d4-a716-446655440002, service_ids: [550e8400-e29b-41d4-a716-446655440002], start_at: '2026-12-10T09:00:00+08:00', notes: Please check the brakes as well. }
+    CreateStaffAppointmentRequest:
+      type: object
+      required: [customer_id, vehicle_id, service_id, start_at]
+      properties:
+        customer_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440003 }
+        vehicle_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440001 }
+        service_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440002 }
+        start_at: { type: string, format: date-time, example: '2026-12-10T09:00:00+08:00' }
+        notes: { type: string, maxLength: 1000, example: Customer requested a morning appointment. }
+      example: { customer_id: 550e8400-e29b-41d4-a716-446655440003, vehicle_id: 550e8400-e29b-41d4-a716-446655440001, service_id: 550e8400-e29b-41d4-a716-446655440002, start_at: '2026-12-10T09:00:00+08:00', notes: Customer requested a morning appointment. }
+    CancelAppointmentRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, maxLength: 1000, example: Customer requested cancellation. }
+      example: { reason: Customer requested cancellation. }
+    RescheduleAppointmentRequest:
+      type: object
+      required: [start_at]
+      properties:
+        start_at: { type: string, format: date-time, example: '2026-12-11T10:00:00+08:00' }
+      example: { start_at: '2026-12-11T10:00:00+08:00' }
+    CreateRepairJobRequest:
+      type: object
+      required: [appointment_id, complaint]
+      properties:
+        appointment_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440004 }
+        complaint: { type: string, maxLength: 2000, example: Engine makes a rattling sound when starting. }
+        odometer_reading: { type: integer, minimum: 0, example: 42500 }
+        assigned_mechanic_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440005 }
+      example: { appointment_id: 550e8400-e29b-41d4-a716-446655440004, complaint: Engine makes a rattling sound when starting., odometer_reading: 42500 }
+    AssignRepairJobRequest:
+      type: object
+      required: [mechanic_id]
+      properties:
+        mechanic_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440005 }
+      example: { mechanic_id: 550e8400-e29b-41d4-a716-446655440005 }
+    AssignInspectorRequest:
+      type: object
+      required: [inspector_id]
+      properties:
+        inspector_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440006 }
+      example: { inspector_id: 550e8400-e29b-41d4-a716-446655440006 }
+    InspectionFindingRequest:
+      type: object
+      required: [component, description, result, severity, recommendation, source]
+      properties:
+        id: { type: string, format: uuid, description: Include when updating an existing finding. }
+        component: { type: string, maxLength: 200, example: Front brake pads }
+        description: { type: string, maxLength: 3000, example: Brake pads are worn below the recommended thickness. }
+        result: { type: string, maxLength: 1000, example: Needs replacement }
+        severity: { type: string, enum: [low, medium, high, critical], example: high }
+        recommendation: { type: string, maxLength: 2000, example: Replace both front brake pads. }
+        source: { type: string, enum: [requested_service, discovered_issue], example: discovered_issue }
+    InspectionReportRequest:
+      type: object
+      required: [findings]
+      properties:
+        findings: { type: array, items: { $ref: '#/components/schemas/InspectionFindingRequest' } }
+      example:
+        findings:
+          - component: Front brake pads
+            description: Brake pads are worn below the recommended thickness.
+            result: Needs replacement
+            severity: high
+            recommendation: Replace both front brake pads.
+            source: discovered_issue
+    QualityInspectionCheckResultRequest:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid, description: Checklist-item ID to update. }
+        result: { type: string, enum: [pass, fail], example: pass }
+        notes: { type: string, maxLength: 2000, example: All fasteners checked. }
+        failure_reason: { type: string, nullable: true, maxLength: 2000, example: null }
+    UpdateQualityInspectionRequest:
+      type: object
+      properties:
+        notes: { type: string, maxLength: 5000, example: Road test completed successfully. }
+        checklist_items:
+          type: array
+          items: { $ref: '#/components/schemas/QualityInspectionCheckResultRequest' }
+      example:
+        notes: Road test completed successfully.
+        checklist_items:
+          - id: 550e8400-e29b-41d4-a716-446655440007
+            result: pass
+            notes: All fasteners checked.
+    AddQualityInspectionCheckRequest:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string, maxLength: 200, example: Verify brake pedal feel }
+        is_required: { type: boolean, example: true }
+      example: { label: Verify brake pedal feel, is_required: true }
+    EstimateItemRequest:
+      type: object
+      required: [description, quantity, unit_price, item_type, source_type, source_label]
+      properties:
+        catalog_service_id: { type: string, format: uuid }
+        catalog_part_id: { type: string, format: uuid }
+        description: { type: string, maxLength: 300, example: Front brake pad replacement }
+        quantity: { type: integer, minimum: 1, example: 1 }
+        unit_price: { type: integer, minimum: 0, description: Amount in the backend's integer price units, example: 2500 }
+        item_type: { type: string, enum: [labor, part], example: part }
+        source_type: { type: string, enum: [requested_service, inspection_finding, documented_requirement], example: inspection_finding }
+        source_id: { type: string, format: uuid }
+        source_label: { type: string, maxLength: 500, example: Front brake pads worn }
+    CreateEstimateRequest:
+      type: object
+      required: [description, labor_amount, parts_amount]
+      properties:
+        description: { type: string, maxLength: 2000, example: Brake inspection and replacement estimate }
+        labor_amount: { type: integer, minimum: 0, example: 1200 }
+        parts_amount: { type: integer, minimum: 0, example: 2500 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/EstimateItemRequest' }
+      example:
+        description: Brake inspection and replacement estimate
+        labor_amount: 1200
+        parts_amount: 2500
+        items:
+          - description: Front brake pad replacement
+            quantity: 1
+            unit_price: 2500
+            item_type: part
+            source_type: inspection_finding
+            source_label: Front brake pads worn
+    DecideEstimateRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approved, rejected], example: approved }
+      example: { decision: approved }
+    DecideEstimateItemRequest:
+      type: object
+      required: [revision_item_id, decision]
+      properties:
+        revision_item_id: { type: string, format: uuid, example: 550e8400-e29b-41d4-a716-446655440008 }
+        decision: { type: string, enum: [approved, rejected, deferred], example: approved }
+      example: { revision_item_id: 550e8400-e29b-41d4-a716-446655440008, decision: approved }
+    UpdateRepairStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [received, inspection, awaiting_approval, scheduled, in_progress, completed_for_quality_check, quality_check, ready_for_pickup, delivered, on_hold, cancelled], example: in_progress }
+        inspection_findings: { type: string, maxLength: 5000, example: Brake pads are worn. }
+        work_performed: { type: string, maxLength: 5000, example: Replaced the front brake pads. }
+        quality_check_notes: { type: string, maxLength: 5000, example: Road test passed. }
+      example: { status: in_progress, work_performed: Replaced the front brake pads. }
+    RepairPartRequest:
+      type: object
+      required: [estimate_revision_item_id, part_name, quantity]
+      properties:
+        estimate_revision_item_id: { type: string, format: uuid }
+        part_name: { type: string, maxLength: 200, example: Front brake pad set }
+        part_number: { type: string, maxLength: 100, example: BP-2001 }
+        quantity: { type: integer, minimum: 1, example: 1 }
+        notes: { type: string, maxLength: 1000, example: Installed on front axle }
+    RepairLaborRequest:
+      type: object
+      required: [estimate_revision_item_id, description, minutes_worked]
+      properties:
+        estimate_revision_item_id: { type: string, format: uuid }
+        description: { type: string, maxLength: 300, example: Replace front brake pads }
+        minutes_worked: { type: integer, minimum: 1, example: 45 }
+        notes: { type: string, maxLength: 1000, example: Completed during scheduled service }
+    RepairDocumentationRequest:
+      type: object
+      properties:
+        inspection_findings: { type: string, maxLength: 5000, example: Front pads below service limit. }
+        work_performed: { type: string, maxLength: 5000, example: Replaced front brake pads and completed road test. }
+        quality_check_notes: { type: string, maxLength: 5000, example: No abnormal noise during road test. }
+        parts_used: { type: array, items: { $ref: '#/components/schemas/RepairPartRequest' } }
+        labor_entries: { type: array, items: { $ref: '#/components/schemas/RepairLaborRequest' } }
+      example:
+        work_performed: Replaced front brake pads and completed road test.
+        parts_used:
+          - estimate_revision_item_id: 550e8400-e29b-41d4-a716-446655440008
+            part_name: Front brake pad set
+            quantity: 1
+    JobNoteRequest:
+      type: object
+      required: [note]
+      properties:
+        note: { type: string, maxLength: 3000, example: Customer approved the additional inspection. }
+        visibility: { type: string, enum: [customer, internal], example: internal }
+      example: { note: Customer approved the additional inspection., visibility: internal }
+    CompleteDeliveryRequest:
+      type: object
+      required: [recipient_type, recipient_name, identity_verification_method, advisor_confirmed_identity]
+      properties:
+        recipient_type: { type: string, enum: [registered_customer, authorized_representative], example: registered_customer }
+        recipient_name: { type: string, maxLength: 200, example: Alex Santos }
+        recipient_relationship: { type: string, maxLength: 120, example: Spouse }
+        identity_verification_method: { type: string, enum: [government_id_sighted, customer_account_match, pickup_authorization, other], example: government_id_sighted }
+        advisor_confirmed_identity: { type: boolean, example: true }
+      example: { recipient_type: registered_customer, recipient_name: Alex Santos, identity_verification_method: government_id_sighted, advisor_confirmed_identity: true }
+    CreateStaffAccountRequest:
+      type: object
+      required: [name, email, password, role]
+      properties:
+        name: { type: string, minLength: 1, example: Jamie Rivera }
+        email: { type: string, format: email, example: jamie@example.com }
+        password: { type: string, minLength: 8, format: password, example: ShopFlow123! }
+        role: { type: string, enum: [admin, service_advisor, mechanic, vehicle_inspector], example: mechanic }
+      example: { name: Jamie Rivera, email: jamie@example.com, password: ShopFlow123!, role: mechanic }
+    UpdateUserRequest:
+      type: object
+      description: Include one or both optional fields to update a staff user's role or active state.
+      properties:
+        role: { type: string, enum: [admin, service_advisor, mechanic, vehicle_inspector, customer], example: service_advisor }
+        is_active: { type: boolean, example: true }
+      example: { role: service_advisor, is_active: true }
+    OperatingHourRequest:
+      type: object
+      required: [day_of_week, open_time, close_time, capacity]
+      properties:
+        day_of_week: { type: integer, minimum: 0, maximum: 6, description: 'Day index: 0 through 6 as used by the backend.', example: 1 }
+        open_time: { type: string, description: 'Opening time in the backend-accepted time format.', example: '08:00' }
+        close_time: { type: string, description: 'Closing time in the backend-accepted time format.', example: '17:00' }
+        is_closed: { type: boolean, example: false }
+        capacity: { type: integer, minimum: 0, maximum: 100, example: 8 }
+      example: { day_of_week: 1, open_time: '08:00', close_time: '17:00', is_closed: false, capacity: 8 }
+    ClosedDayRequest:
+      type: object
+      required: [date]
+      properties:
+        date: { type: string, format: date, example: '2026-12-25' }
+        reason: { type: string, maxLength: 200, example: Christmas holiday }
+      example: { date: '2026-12-25', reason: Christmas holiday }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Paste the accessToken returned by POST /auth/login. Enter the token only; the Bearer prefix is added automatically.
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AttemptId:
+      name: attemptId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    JsonResponse:
+      description: Successful JSON response
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    BadRequest:
+      description: Validation or business-rule error
+    Unauthorized:
+      description: Missing or invalid JWT
+    Forbidden:
+      description: Authenticated user lacks the required role

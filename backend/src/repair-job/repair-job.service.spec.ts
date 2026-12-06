@@ -1021,6 +1021,7 @@ function makeDeliveryHarness(options: any = {}) {
   const job = {
     id: 'job-1',
     job_number: 'SF-2026-0001',
+    appointment_id: 'appt-1',
     vehicle_id: 'vehicle-1',
     status: 'ready_for_pickup',
     delivered_at: null,
@@ -1049,6 +1050,7 @@ function makeDeliveryHarness(options: any = {}) {
         : options.latest),
     },
     customer: { findFirst: vi.fn().mockResolvedValue(options.customer === undefined ? { user_id: 'customer-1' } : options.customer) },
+    appointment: { update: vi.fn().mockResolvedValue({ id: 'appt-1', status: 'completed' }) },
     jobStatusHistory: { create: vi.fn().mockResolvedValue({ id: 'history-1' }) },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) },
     notification: { create: vi.fn().mockResolvedValue({ id: 'notification-1' }) },
@@ -1130,6 +1132,10 @@ describe('Phase 11 vehicle delivery recording', () => {
     expect(tx.repairJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'job-1', status: 'ready_for_pickup', delivered_at: null },
       data: expect.objectContaining({ status: 'delivered', delivered_at: expect.any(Date) }),
+    }));
+    expect(tx.appointment.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'appt-1' },
+      data: expect.objectContaining({ status: 'completed', updated_at: expect.any(Date) }),
     }));
     const record = tx.vehicleDelivery.create.mock.calls[0][0].data;
     expect(record).toMatchObject({

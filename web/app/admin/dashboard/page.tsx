@@ -150,7 +150,7 @@ export default function AdminDashboard() {
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden rounded-full bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-700 sm:inline-flex">
+            <span className="hidden rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 sm:inline-flex">
               Live database
             </span>
             <button
@@ -400,7 +400,7 @@ function Metric({
         {value}
       </div>
       <div className="mt-2 text-xs font-bold text-slate-700">{label}</div>
-      <div className="mt-1 text-[11px] text-slate-500">{detail}</div>
+      <div className="mt-1 text-xs text-slate-500">{detail}</div>
     </div>
   );
 }

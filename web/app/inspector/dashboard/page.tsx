@@ -76,7 +76,7 @@ export default function InspectorDashboard() {
         <div className="mx-auto max-w-6xl">
           <header className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="sf-kicker">W01 / inspection desk</div>
+              <div className="sf-kicker">Inspection desk</div>
               <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
                 Assigned inspections
               </h1>
@@ -149,7 +149,7 @@ export default function InspectorDashboard() {
               >
                 <span>{label}</span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  className={`rounded-full px-2 py-0.5 text-xs ${
                     tab === key ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
                   }`}
                 >
@@ -206,7 +206,7 @@ export default function InspectorDashboard() {
                       </div>
 
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-xs text-slate-400">
                           {job.checked_in_at
                             ? `Checked in ${new Date(job.checked_in_at).toLocaleDateString()}`
                             : "Awaiting check-in"}

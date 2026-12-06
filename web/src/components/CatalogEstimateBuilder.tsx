@@ -13,6 +13,7 @@ import {
 } from "@/lib/workflow";
 
 type EstimateDraftItem = {
+  key: string;
   description: string;
   quantity: number;
   unit_price: number;
@@ -27,6 +28,9 @@ type EstimateDraftItem = {
   source_label: string;
 };
 
+let draftKeySeq = 1;
+const nextDraftKey = () => `draft-${draftKeySeq++}`;
+
 function createBlankItem(
   job: any,
   itemType: "labor" | "part",
@@ -34,6 +38,7 @@ function createBlankItem(
 ): EstimateDraftItem {
   if (finding) {
     return {
+      key: nextDraftKey(),
       description: "",
       quantity: 1,
       unit_price: 0,
@@ -46,6 +51,7 @@ function createBlankItem(
     };
   }
   return {
+    key: nextDraftKey(),
     description: "",
     quantity: 1,
     unit_price: 0,
@@ -58,6 +64,18 @@ function createBlankItem(
   };
 }
 
+function sourcePrefix(type: EstimateDraftItem["source_type"]): string {
+  if (type === "requested_service") return "Customer request";
+  if (type === "inspection_finding") return "Inspection finding";
+  return "Documented requirement";
+}
+
+function isSourceIncomplete(item: EstimateDraftItem): boolean {
+  if (!item.source_label.trim()) return true;
+  if (item.source_type === "inspection_finding" && !item.source_id) return true;
+  return false;
+}
+
 export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
   const router = useRouter();
   const [job, setJob] = useState<any>(null);
@@ -66,6 +84,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
   const [catalogParts, setCatalogParts] = useState<any[]>([]);
   const [description, setDescription] = useState("");
   const [items, setItems] = useState<EstimateDraftItem[]>([]);
+  const [editingSourceKeys, setEditingSourceKeys] = useState<Record<string, boolean>>({});
   const [overlapConfirmed, setOverlapConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -96,6 +115,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
       setItems(
         existingItems.length
           ? existingItems.map((item: any) => ({
+              key: item.id || nextDraftKey(),
               description: item.description || "",
               quantity: Number(item.quantity || 1),
               unit_price: Number(item.unit_price || 0),
@@ -130,26 +150,31 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
     void load();
   }, [load]);
 
+  const laborItems = useMemo(
+    () => items.filter((item) => item.item_type === "labor"),
+    [items],
+  );
+  const partItems = useMemo(
+    () => items.filter((item) => item.item_type === "part"),
+    [items],
+  );
+
   const laborTotal = useMemo(
     () =>
-      items
-        .filter((item) => item.item_type === "labor")
-        .reduce(
-          (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
-          0,
-        ),
-    [items],
+      laborItems.reduce(
+        (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+        0,
+      ),
+    [laborItems],
   );
 
   const partsTotal = useMemo(
     () =>
-      items
-        .filter((item) => item.item_type === "part")
-        .reduce(
-          (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
-          0,
-        ),
-    [items],
+      partItems.reduce(
+        (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+        0,
+      ),
+    [partItems],
   );
 
   const oilChangeOverlap = useMemo(
@@ -171,36 +196,41 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
     setItems((current) => [...current, createBlankItem(job, itemType, finding)]);
   };
 
-  const removeItem = (index: number) => {
-    setItems((current) => current.filter((_, itemIndex) => itemIndex !== index));
+  const removeItem = (key: string) => {
+    setItems((current) => current.filter((item) => item.key !== key));
   };
 
-  const updateItem = (index: number, patch: Partial<EstimateDraftItem>) => {
+  const updateItem = (key: string, patch: Partial<EstimateDraftItem>) => {
     setItems((current) =>
-      current.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, ...patch } : item,
-      ),
+      current.map((item) => (item.key === key ? { ...item, ...patch } : item)),
     );
   };
 
+  const toggleSourceEditor = (key: string) => {
+    setEditingSourceKeys((current) => ({ ...current, [key]: !current[key] }));
+  };
+
   const handleSave = async () => {
-    if (!job || !items.length) return;
+    if (!job || !items.length) {
+      setError("Add at least one catalog labor service or part before sending.");
+      return;
+    }
     if (!description.trim()) {
       setError("Enter a concise estimate summary before sending.");
       return;
     }
     if (items.some((item) => !item.catalog_service_id && !item.catalog_part_id)) {
-      setError("Select an active catalog service or part for every estimate line.");
+      setError("Select an active catalog service or part for every line.");
       return;
     }
     if (oilChangeOverlap && !overlapConfirmed) {
       setError(
-        "Engine Oil Change and Oil Filter Replacement may overlap. Review both labor lines and explicitly confirm to continue.",
+        "Engine Oil Change and Oil Filter Replacement may overlap. Confirm both should remain before sending.",
       );
       return;
     }
-    if (items.some((item) => !item.source_label?.trim() || Number(item.quantity) < 1)) {
-      setError("Complete each catalog item, quantity, and source before sending.");
+    if (items.some((item) => isSourceIncomplete(item) || Number(item.quantity) < 1)) {
+      setError("Complete each item quantity and linked source before sending.");
       return;
     }
     setSaving(true);
@@ -237,7 +267,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
           <div>
             <div className="flex items-center gap-3 text-xs font-bold">
               <Link href="/advisor/estimates" className="text-blue-600 hover:underline">
-                ← Estimates
+                Estimates
               </Link>
               {job && (
                 <>
@@ -282,7 +312,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
             {error || "Repair job not found."}
           </div>
         ) : (
-          <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.4fr)]">
+          <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(310px,0.8fr)_minmax(0,1.45fr)]">
             <aside className="space-y-4">
               <section className="sf-card p-5">
                 <div className="sf-kicker">Customer request</div>
@@ -292,22 +322,6 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                 <p className="mt-2 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-700">
                   {job.complaint || job.appointment?.notes || "No customer note recorded."}
                 </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => addItem("labor")}
-                    className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                  >
-                    + Add labor for request
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => addItem("part")}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-300"
-                  >
-                    + Add part for request
-                  </button>
-                </div>
               </section>
 
               <section className="sf-card p-5">
@@ -323,13 +337,18 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-slate-500">
-                  Findings are recommendations only until added to the estimate and approved by the customer.
+                  Add findings to the quote below. Findings stay recommendations until approved by the customer.
                 </p>
 
                 {report?.findings?.length ? (
                   <div className="mt-4 space-y-3">
                     {report.findings.map((finding: any, idx: number) => {
                       const isSafety = ["high", "critical"].includes(finding.severity);
+                      const linkedCount = items.filter(
+                        (item) =>
+                          item.source_type === "inspection_finding" &&
+                          item.source_id === finding.id,
+                      ).length;
                       return (
                         <div
                           key={finding.id || idx}
@@ -345,7 +364,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                             </b>
                             <span className={statusBadgeClass(finding.severity)}>
                               {finding.severity}
-                              {isSafety ? " · Safety" : ""}
+                              {isSafety ? " Safety" : ""}
                             </span>
                           </div>
                           <p className="mt-1.5 text-slate-700">{finding.description}</p>
@@ -356,21 +375,28 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                             <b>Recommendation:</b> {finding.recommendation}
                           </div>
                           {report.status === "submitted" && (
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                onClick={() => addItem("labor", finding)}
-                                className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-blue-700 shadow-xs ring-1 ring-blue-200 hover:bg-blue-50"
-                              >
-                                + Link labor
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => addItem("part", finding)}
-                                className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 shadow-xs ring-1 ring-slate-200 hover:bg-slate-50"
-                              >
-                                + Link part
-                              </button>
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => addItem("labor", finding)}
+                                  className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-blue-700 shadow-2xs ring-1 ring-blue-200 hover:bg-blue-50"
+                                >
+                                  + Quote labor
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => addItem("part", finding)}
+                                  className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-50"
+                                >
+                                  + Quote part
+                                </button>
+                              </div>
+                              {linkedCount > 0 && (
+                                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-extrabold text-emerald-800">
+                                  ✓ Quoted ({linkedCount})
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>
@@ -385,43 +411,25 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
               </section>
             </aside>
 
-            <section className="sf-card flex flex-col p-5 lg:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div>
-                  <div className="sf-kicker">Catalog-backed estimate builder</div>
-                  <h2 className="mt-1 text-lg font-bold text-slate-900">
-                    Proposed repairs & parts
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Prices are locked to the Admin catalog. Manual price overrides and discounts are disabled.
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => addItem("labor")}
-                    className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                  >
-                    + Add labor
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => addItem("part")}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-blue-400"
-                  >
-                    + Add part
-                  </button>
-                </div>
+            <section className="sf-card flex flex-col space-y-6 p-5 lg:p-6">
+              <div className="border-b border-slate-100 pb-4">
+                <div className="sf-kicker">Catalog-backed quote</div>
+                <h2 className="mt-1 text-lg font-bold text-slate-900">
+                  Build customer estimate
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Catalog prices are fixed by Admin. Select labor and parts below, then send to the customer.
+                </p>
               </div>
 
               {error && (
-                <div className="mt-4 rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
+                <div className="rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
                   {error}
                 </div>
               )}
 
               {oilChangeOverlap && (
-                <label className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+                <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
                   <input
                     type="checkbox"
                     checked={overlapConfirmed}
@@ -435,206 +443,118 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                 </label>
               )}
 
-              <label className="mt-4 block text-xs font-bold text-slate-600">
-                Estimate summary for customer
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Catalog labor services ({laborItems.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Labor subtotal:{" "}
+                      <b className="sf-money text-slate-800">{formatPeso(laborTotal)}</b>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => addItem("labor")}
+                    className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                  >
+                    + Add labor
+                  </button>
+                </div>
+
+                {laborItems.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                    No labor services added yet. Click <b>+ Add labor</b> or quote a finding from the left.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {laborItems.map((item) => (
+                      <EstimateLineRow
+                        key={item.key}
+                        item={item}
+                        catalogList={catalogServices}
+                        findings={report?.findings || []}
+                        requestedServiceId={job.appointment?.service?.id || ""}
+                        requestedServiceName={
+                          job.appointment?.service?.name || "Requested service"
+                        }
+                        canRemove={items.length > 1}
+                        isEditingSource={
+                          Boolean(editingSourceKeys[item.key]) ||
+                          isSourceIncomplete(item)
+                        }
+                        onToggleSource={() => toggleSourceEditor(item.key)}
+                        onUpdate={(patch) => updateItem(item.key, patch)}
+                        onRemove={() => removeItem(item.key)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3 border-t border-slate-100 pt-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Catalog parts ({partItems.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Parts subtotal:{" "}
+                      <b className="sf-money text-slate-800">{formatPeso(partsTotal)}</b>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => addItem("part")}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                  >
+                    + Add part
+                  </button>
+                </div>
+
+                {partItems.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                    No parts added yet — click <b>+ Add part</b> if replacement parts are needed.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {partItems.map((item) => (
+                      <EstimateLineRow
+                        key={item.key}
+                        item={item}
+                        catalogList={catalogParts}
+                        findings={report?.findings || []}
+                        requestedServiceId={job.appointment?.service?.id || ""}
+                        requestedServiceName={
+                          job.appointment?.service?.name || "Requested service"
+                        }
+                        canRemove={items.length > 1}
+                        isEditingSource={
+                          Boolean(editingSourceKeys[item.key]) ||
+                          isSourceIncomplete(item)
+                        }
+                        onToggleSource={() => toggleSourceEditor(item.key)}
+                        onUpdate={(patch) => updateItem(item.key, patch)}
+                        onRemove={() => removeItem(item.key)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <label className="block border-t border-slate-100 pt-4 text-xs font-bold text-slate-600">
+                Summary note for customer
                 <textarea
+                  rows={2}
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
-                  className="sf-input mt-1.5 min-h-20 w-full p-3 text-sm font-normal"
-                  placeholder="Summarize the proposed repairs and recommendations..."
+                  className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+                  placeholder="Briefly summarize the proposed repairs..."
                 />
               </label>
 
-              <div className="mt-5 space-y-4">
-                {items.map((item, index) => {
-                  const catalogList =
-                    item.item_type === "labor" ? catalogServices : catalogParts;
-                  const lineTotal =
-                    Number(item.quantity || 0) * Number(item.unit_price || 0);
-                  return (
-                    <div
-                      key={index}
-                      className="rounded-2xl border border-slate-200 bg-slate-50/40 p-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                              item.item_type === "labor"
-                                ? "bg-blue-100 text-blue-700"
-                                : "bg-slate-200 text-slate-700"
-                            }`}
-                          >
-                            {item.item_type === "labor" ? "Catalog Labor" : "Catalog Part"}
-                          </span>
-                          <span className="text-xs font-semibold text-slate-400">
-                            Line #{index + 1}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="sf-money text-sm font-bold text-slate-900">
-                            {formatPeso(lineTotal)}
-                          </span>
-                          {items.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeItem(index)}
-                              className="text-xs font-bold text-red-600 hover:underline"
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_100px_140px]">
-                        <label className="text-xs font-bold text-slate-600">
-                          {item.item_type === "labor"
-                            ? "Catalog labor service"
-                            : "Catalog part"}
-                          <select
-                            value={
-                              item.item_type === "labor"
-                                ? item.catalog_service_id || ""
-                                : item.catalog_part_id || ""
-                            }
-                            onChange={(event) => {
-                              const selected = catalogList.find(
-                                (entry: any) => entry.id === event.target.value,
-                              );
-                              updateItem(index, {
-                                description: selected?.name || "",
-                                unit_price: Number(
-                                  selected?.labor_price || selected?.unit_price || 0,
-                                ),
-                                catalog_service_id:
-                                  item.item_type === "labor"
-                                    ? event.target.value
-                                    : undefined,
-                                catalog_part_id:
-                                  item.item_type === "part"
-                                    ? event.target.value
-                                    : undefined,
-                              });
-                            }}
-                            className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                          >
-                            <option value="">
-                              Choose an active{" "}
-                              {item.item_type === "labor" ? "service" : "part"}
-                            </option>
-                            {catalogList.map((entry: any) => (
-                              <option key={entry.id} value={entry.id}>
-                                {entry.name} ·{" "}
-                                {formatPeso(entry.labor_price || entry.unit_price || 0)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-
-                        <label className="text-xs font-bold text-slate-600">
-                          Qty
-                          <input
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={item.quantity}
-                            onChange={(event) =>
-                              updateItem(index, {
-                                quantity: Math.max(1, Number(event.target.value || 1)),
-                              })
-                            }
-                            className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                          />
-                        </label>
-
-                        <label className="text-xs font-bold text-slate-600">
-                          Catalog price (fixed)
-                          <input
-                            type="text"
-                            readOnly
-                            value={formatPeso(item.unit_price)}
-                            className="sf-input sf-money mt-1.5 w-full bg-slate-100 p-2.5 text-sm font-semibold text-slate-600"
-                          />
-                        </label>
-                      </div>
-
-                      <div className="mt-3 grid gap-3 md:grid-cols-2">
-                        <label className="text-xs font-bold text-slate-600">
-                          Linked source
-                          <select
-                            value={item.source_type}
-                            onChange={(event) => {
-                              const nextType = event.target.value as EstimateDraftItem["source_type"];
-                              updateItem(index, {
-                                source_type: nextType,
-                                source_id:
-                                  nextType === "requested_service"
-                                    ? job.appointment?.service?.id || ""
-                                    : "",
-                                source_label:
-                                  nextType === "requested_service"
-                                    ? job.appointment?.service?.name || "Requested service"
-                                    : "",
-                              });
-                            }}
-                            className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                          >
-                            <option value="requested_service">
-                              Customer-requested service
-                            </option>
-                            <option value="inspection_finding">
-                              Initial inspection finding
-                            </option>
-                            <option value="documented_requirement">
-                              Other documented requirement
-                            </option>
-                          </select>
-                        </label>
-
-                        <label className="text-xs font-bold text-slate-600">
-                          Source detail
-                          {item.source_type === "inspection_finding" ? (
-                            <select
-                              value={item.source_id || ""}
-                              onChange={(event) => {
-                                const finding = report?.findings?.find(
-                                  (candidate: any) => candidate.id === event.target.value,
-                                );
-                                updateItem(index, {
-                                  source_id: event.target.value,
-                                  source_label: finding
-                                    ? `${finding.component}: ${finding.result}`
-                                    : "",
-                                });
-                              }}
-                              className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                            >
-                              <option value="">Select submitted finding</option>
-                              {(report?.findings || []).map((finding: any) => (
-                                <option key={finding.id} value={finding.id}>
-                                  {finding.component} · {finding.severity}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input
-                              value={item.source_label}
-                              onChange={(event) =>
-                                updateItem(index, { source_label: event.target.value })
-                              }
-                              className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                              placeholder="Describe documented requirement"
-                            />
-                          )}
-                        </label>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/70 p-4">
+              <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4">
                 <div className="grid gap-3 text-sm sm:grid-cols-3">
                   <div>
                     <span className="text-xs font-bold uppercase text-slate-500">
@@ -663,12 +583,12 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                 </div>
                 {job.estimate?.revisions?.length > 0 && (
                   <p className="mt-3 border-t border-blue-200/70 pt-2.5 text-xs text-blue-900">
-                    Previous revisions and customer decisions are preserved in history. Sending this creates a new revision requiring fresh customer approval.
+                    Previous revisions and decisions stay in history. Sending creates a new revision requiring fresh customer approval.
                   </p>
                 )}
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <Link
                   href={`/advisor/repair-jobs/${job.id}`}
                   className="rounded-lg border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
@@ -693,5 +613,199 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
         )}
       </main>
     </StaffFrame>
+  );
+}
+
+function EstimateLineRow({
+  item,
+  catalogList,
+  findings,
+  requestedServiceId,
+  requestedServiceName,
+  canRemove,
+  isEditingSource,
+  onToggleSource,
+  onUpdate,
+  onRemove,
+}: {
+  item: EstimateDraftItem;
+  catalogList: any[];
+  findings: any[];
+  requestedServiceId: string;
+  requestedServiceName: string;
+  canRemove: boolean;
+  isEditingSource: boolean;
+  onToggleSource: () => void;
+  onUpdate: (patch: Partial<EstimateDraftItem>) => void;
+  onRemove: () => void;
+}) {
+  const lineTotal = Number(item.quantity || 0) * Number(item.unit_price || 0);
+  const incomplete = isSourceIncomplete(item);
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_84px_auto] md:items-center">
+        <select
+          aria-label={
+            item.item_type === "labor"
+              ? "Select catalog labor service"
+              : "Select catalog part"
+          }
+          value={
+            item.item_type === "labor"
+              ? item.catalog_service_id || ""
+              : item.catalog_part_id || ""
+          }
+          onChange={(event) => {
+            const selected = catalogList.find(
+              (entry: any) => entry.id === event.target.value,
+            );
+            onUpdate({
+              description: selected?.name || "",
+              unit_price: Number(
+                selected?.labor_price || selected?.unit_price || 0,
+              ),
+              catalog_service_id:
+                item.item_type === "labor" ? event.target.value : undefined,
+              catalog_part_id:
+                item.item_type === "part" ? event.target.value : undefined,
+            });
+          }}
+          className="sf-input w-full p-2.5 text-sm"
+        >
+          <option value="">
+            Choose an active {item.item_type === "labor" ? "service" : "part"}...
+          </option>
+          {catalogList.map((entry: any) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.name} · {formatPeso(entry.labor_price || entry.unit_price || 0)}
+            </option>
+          ))}
+        </select>
+
+        <label className="flex items-center gap-1.5 text-xs font-bold text-slate-500">
+          <span>Qty</span>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            value={item.quantity}
+            onChange={(event) =>
+              onUpdate({
+                quantity: Math.max(1, Number(event.target.value || 1)),
+              })
+            }
+            className="sf-input w-full p-2 text-center text-sm font-bold text-slate-900"
+          />
+        </label>
+
+        <div className="flex items-center justify-between gap-3 md:justify-end">
+          <div className="text-right">
+            <div className="sf-money text-sm font-extrabold text-slate-900">
+              {formatPeso(lineTotal)}
+            </div>
+            <div className="sf-money text-xs font-semibold text-slate-500">
+              {formatPeso(item.unit_price)} fixed
+            </div>
+          </div>
+          {canRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="rounded-md px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              incomplete
+                ? "bg-amber-100 text-amber-800"
+                : "bg-blue-50 text-blue-700"
+            }`}
+          >
+            {incomplete
+              ? "Select linked reason"
+              : `${sourcePrefix(item.source_type)}: ${item.source_label}`}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onToggleSource}
+          className="text-xs font-bold text-slate-600 hover:text-blue-600"
+        >
+          {isEditingSource ? "Done" : "Change reason"}
+        </button>
+      </div>
+
+      {isEditingSource && (
+        <div className="mt-2.5 grid gap-2.5 rounded-lg border border-slate-200 bg-white p-3 md:grid-cols-2">
+          <label className="text-xs font-bold text-slate-600">
+            Reason type
+            <select
+              value={item.source_type}
+              onChange={(event) => {
+                const nextType =
+                  event.target.value as EstimateDraftItem["source_type"];
+                onUpdate({
+                  source_type: nextType,
+                  source_id:
+                    nextType === "requested_service" ? requestedServiceId : "",
+                  source_label:
+                    nextType === "requested_service" ? requestedServiceName : "",
+                });
+              }}
+              className="sf-input mt-1 w-full p-2 text-xs font-normal"
+            >
+              <option value="requested_service">Customer-requested service</option>
+              <option value="inspection_finding">Initial inspection finding</option>
+              <option value="documented_requirement">
+                Other documented requirement
+              </option>
+            </select>
+          </label>
+
+          <label className="text-xs font-bold text-slate-600">
+            Specific finding / detail
+            {item.source_type === "inspection_finding" ? (
+              <select
+                value={item.source_id || ""}
+                onChange={(event) => {
+                  const finding = findings.find(
+                    (candidate: any) => candidate.id === event.target.value,
+                  );
+                  onUpdate({
+                    source_id: event.target.value,
+                    source_label: finding
+                      ? `${finding.component}: ${finding.result}`
+                      : "",
+                  });
+                }}
+                className="sf-input mt-1 w-full p-2 text-xs font-normal"
+              >
+                <option value="">Select submitted finding...</option>
+                {findings.map((finding: any) => (
+                  <option key={finding.id} value={finding.id}>
+                    {finding.component} · {finding.severity}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={item.source_label}
+                onChange={(event) => onUpdate({ source_label: event.target.value })}
+                className="sf-input mt-1 w-full p-2 text-xs font-normal"
+                placeholder="Describe documented requirement"
+              />
+            )}
+          </label>
+        </div>
+      )}
+    </div>
   );
 }

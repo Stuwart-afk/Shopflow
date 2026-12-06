@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { api } from "../api";
+import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
 
 type Finding = {
   id?: string;
@@ -264,9 +265,9 @@ function Field({
   );
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#EEF4F8" },
+  screen: { flex: 1, backgroundColor: SF_COLORS.bg },
   content: { padding: 22, paddingBottom: 44 },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  center: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: SF_COLORS.bg },
   header: {
     backgroundColor: "#101D32",
     marginHorizontal: -22,
@@ -274,50 +275,50 @@ const styles = StyleSheet.create({
     padding: 22,
     paddingTop: 26,
   },
-  back: { color: "#8FB2FF", fontSize: 13, fontWeight: "700", marginBottom: 22 },
+  back: { color: "#8FB2FF", ...SF_TYPE.buttonSmall, marginBottom: 22 },
   kicker: {
     color: "#8FB2FF",
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1,
+    ...SF_TYPE.kicker,
   },
-  title: { color: "#FFF", fontSize: 27, fontWeight: "800", marginTop: 5 },
-  subtitle: { color: "#C8D5E8", fontSize: 12, marginTop: 5 },
+  title: { color: "#FFF", ...SF_TYPE.heroTitle, fontFamily: SF_FONTS.extrabold, marginTop: 5 },
+  subtitle: { color: "#C8D5E8", ...SF_TYPE.secondary, marginTop: 5 },
   error: {
     backgroundColor: "#FEF2F2",
     borderRadius: 9,
     color: "#B91C1C",
+    ...SF_TYPE.secondaryMedium,
     marginTop: 16,
     padding: 12,
   },
   card: {
     backgroundColor: "#FFF",
-    borderColor: "#E1E7EF",
+    borderColor: SF_COLORS.border,
     borderRadius: 14,
     borderWidth: 1,
     marginTop: 16,
-    padding: 15,
+    padding: 16,
   },
-  row: { flexDirection: "row", justifyContent: "space-between" },
-  cardTitle: { color: "#17253C", fontSize: 16, fontWeight: "800" },
-  add: { color: "#245FF2", fontSize: 12, fontWeight: "700" },
-  label: { color: "#64748B", fontSize: 11, fontWeight: "700", marginTop: 14 },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  cardTitle: { color: SF_COLORS.text, ...SF_TYPE.cardTitle, fontFamily: SF_FONTS.extrabold },
+  add: { color: "#245FF2", ...SF_TYPE.buttonSmall },
+  label: { color: SF_COLORS.muted, ...SF_TYPE.label, marginTop: 14 },
   input: {
-    borderColor: "#E1E7EF",
+    borderColor: SF_COLORS.border,
     borderRadius: 8,
     borderWidth: 1,
-    color: "#17253C",
+    color: SF_COLORS.text,
+    ...SF_TYPE.input,
     marginTop: 6,
-    padding: 10,
+    padding: 11,
   },
-  multiline: { minHeight: 68, textAlignVertical: "top" },
+  multiline: { minHeight: 74, textAlignVertical: "top" },
   readOnly: { backgroundColor: "#F1F5F9" },
   actions: { flexDirection: "row", gap: 10, marginTop: 18 },
   primary: {
-    backgroundColor: "#17253C",
+    backgroundColor: SF_COLORS.text,
     borderRadius: 8,
     flex: 1,
-    padding: 13,
+    padding: 14,
   },
   secondary: {
     backgroundColor: "#FFF",
@@ -325,20 +326,18 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     flex: 1,
-    padding: 13,
+    padding: 14,
   },
   primaryText: {
     color: "#FFF",
-    fontSize: 12,
-    fontWeight: "700",
+    ...SF_TYPE.buttonSmall,
     textAlign: "center",
   },
   secondaryText: {
-    color: "#17253C",
-    fontSize: 12,
-    fontWeight: "700",
+    color: SF_COLORS.text,
+    ...SF_TYPE.buttonSmall,
     textAlign: "center",
   },
   disabled: { opacity: 0.5 },
-  note: { color: "#64748B", fontSize: 11, marginTop: 18 },
+  note: { color: SF_COLORS.muted, ...SF_TYPE.caption, marginTop: 18 },
 });

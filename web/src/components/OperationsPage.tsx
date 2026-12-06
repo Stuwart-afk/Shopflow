@@ -393,13 +393,13 @@ export default function OperationsPage({
                           <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
                             {lane.title}
                           </h2>
-                          <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 shadow-2xs">
+                          <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-slate-600 shadow-2xs">
                             {laneJobs.length}
                           </span>
                         </div>
                         <div className="space-y-3">
                           {laneJobs.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400">
+                            <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
                               No jobs
                             </div>
                           ) : (
@@ -422,11 +422,11 @@ export default function OperationsPage({
                                 <div className="mt-2 font-bold text-slate-900 text-xs">
                                   {j.vehicle?.make} {j.vehicle?.model}
                                 </div>
-                                <div className="mt-0.5 text-[11px] text-slate-500">
+                                <div className="mt-0.5 text-xs text-slate-500">
                                   {j.vehicle?.plate_number} ·{" "}
                                   {j.appointment?.customer?.user?.name}
                                 </div>
-                                <div className="mt-2.5 border-t border-slate-100 pt-2 text-[11px] text-slate-600">
+                                <div className="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-600">
                                   <div>
                                     Mechanic:{" "}
                                     <b>{j.assigned_mechanic?.name || "Unassigned"}</b>
@@ -441,7 +441,7 @@ export default function OperationsPage({
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                                   <Link
                                     href={`/advisor/repair-jobs/${j.id}`}
-                                    className="text-[11px] font-bold text-blue-600 hover:underline"
+                                    className="text-xs font-bold text-blue-600 hover:underline"
                                   >
                                     Open hub →
                                   </Link>
@@ -453,7 +453,7 @@ export default function OperationsPage({
                                           staffApi.checkInRepairJob(j.id),
                                         )
                                       }
-                                      className="rounded-md bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+                                      className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100"
                                     >
                                       Check in
                                     </button>
@@ -461,7 +461,7 @@ export default function OperationsPage({
                                   {j.status === "inspection" && (
                                     <Link
                                       href={`/advisor/repair-jobs/${j.id}/estimate`}
-                                      className="rounded-md bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+                                      className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100"
                                     >
                                       Estimate →
                                     </Link>
@@ -473,7 +473,7 @@ export default function OperationsPage({
                                       <button
                                         type="button"
                                         onClick={() => openAssignment(j)}
-                                        className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                                        className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
                                       >
                                         Assign / Schedule
                                       </button>
@@ -629,7 +629,7 @@ export default function OperationsPage({
                             onClick={() =>
                               action(() => staffApi.confirmAppointment(a.id))
                             }
-                            className="sf-primary rounded px-2.5 py-1.5 text-[11px] font-bold"
+                            className="sf-primary rounded px-2.5 py-1.5 text-xs font-bold"
                           >
                             Confirm
                           </button>
@@ -639,7 +639,7 @@ export default function OperationsPage({
                             onClick={() =>
                               action(() => staffApi.cancelAppointment(a.id))
                             }
-                            className="rounded border border-slate-200 px-2.5 py-1.5 text-[11px]"
+                            className="rounded border border-slate-200 px-2.5 py-1.5 text-xs"
                           >
                             Cancel
                           </button>
@@ -707,7 +707,7 @@ export default function OperationsPage({
                                 </div>
                                 {j.inspection_report?.status === "submitted" && (
                                   <div
-                                    className={`text-[11px] font-semibold ${
+                                    className={`text-xs font-semibold ${
                                       hasSafetyConcern
                                         ? "text-red-700"
                                         : "text-emerald-700"
@@ -736,7 +736,7 @@ export default function OperationsPage({
                                 {qc?.checklist_items
                                   ?.filter((c: any) => c.result === "fail")
                                   .map((c: any) => (
-                                    <div key={c.id} className="text-[11px] text-red-700">
+                                    <div key={c.id} className="text-xs text-red-700">
                                       {c.label}: {c.failure_reason}
                                     </div>
                                   ))}
@@ -779,7 +779,7 @@ export default function OperationsPage({
                             {kind === "estimates" && (
                               <Link
                                 href={`/advisor/repair-jobs/${j.id}/estimate`}
-                                className="sf-primary rounded-lg px-3 py-1.5 text-[11px] font-bold"
+                                className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                               >
                                 {j.estimate ? "Revise estimate →" : "Prepare estimate →"}
                               </Link>
@@ -802,7 +802,7 @@ export default function OperationsPage({
                                       );
                                     }
                                   }}
-                                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-800"
+                                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800"
                                 >
                                   Return to work
                                 </button>
@@ -816,7 +816,7 @@ export default function OperationsPage({
                                     setDeliveryJob(j);
                                     setDeliveryError("");
                                   }}
-                                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800"
+                                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
                                 >
                                   Record delivery →
                                 </button>
@@ -828,7 +828,7 @@ export default function OperationsPage({
                                   type="button"
                                   disabled={schedulingJobId === j.id}
                                   onClick={() => void markAsScheduled(j.id)}
-                                  className="sf-primary rounded-lg px-3 py-1.5 text-[11px] font-bold"
+                                  className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                                 >
                                   {schedulingJobId === j.id
                                     ? "Scheduling…"
@@ -837,7 +837,7 @@ export default function OperationsPage({
                               )}
                             <Link
                               href={`/advisor/repair-jobs/${j.id}`}
-                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:border-blue-400"
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
                             >
                               Open hub →
                             </Link>
@@ -982,7 +982,7 @@ export default function OperationsPage({
             <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl lg:p-7">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <div className="sf-kicker">W / mechanic assignment</div>
+                  <div className="sf-kicker">Mechanic assignment</div>
                   <h2 id="assignment-title" className="mt-2 text-2xl font-bold">
                     {assignmentJob.assigned_mechanic
                       ? "Reassign mechanic"

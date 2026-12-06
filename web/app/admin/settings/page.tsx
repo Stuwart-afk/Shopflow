@@ -221,7 +221,7 @@ export default function OperatingHoursPage() {
                 capacity is applied per open day.
               </p>
             </div>
-            <div className="grid grid-cols-[1fr_110px_1fr_1fr] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500">
+            <div className="grid grid-cols-[1fr_110px_1fr_1fr] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500">
               <span>DAY</span>
               <span>BOOKABLE</span>
               <span>OPENS</span>
@@ -258,7 +258,7 @@ export default function OperatingHoursPage() {
                           {row.is_closed ? "Closed" : "Open"}
                         </span>
                       </label>
-                      <label className="text-[10px] font-bold text-slate-500">
+                      <label className="text-xs font-bold text-slate-500">
                         OPENS
                         <input
                           type="time"
@@ -271,7 +271,7 @@ export default function OperatingHoursPage() {
                           className="sf-input mt-1 w-full p-2.5 text-sm disabled:bg-slate-50"
                         />
                       </label>
-                      <label className="text-[10px] font-bold text-slate-500">
+                      <label className="text-xs font-bold text-slate-500">
                         CLOSES
                         <input
                           type="time"
@@ -290,7 +290,7 @@ export default function OperatingHoursPage() {
               </div>
             )}
             <div className="grid gap-4 p-5 md:grid-cols-2">
-              <label className="text-[10px] font-bold text-slate-500">
+              <label className="text-xs font-bold text-slate-500">
                 CONCURRENT SERVICE CAPACITY
                 <input
                   type="number"
@@ -314,19 +314,19 @@ export default function OperatingHoursPage() {
           <aside className="space-y-5">
             <section className="sf-card p-5">
               <h2 className="text-base font-bold">Capacity & slot rules</h2>
-              <label className="mt-5 block text-[10px] font-bold text-slate-500">
+              <label className="mt-5 block text-xs font-bold text-slate-500">
                 TIMEZONE
                 <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
                   Asia/Manila · UTC+08:00
                 </div>
               </label>
-              <label className="mt-4 block text-[10px] font-bold text-slate-500">
+              <label className="mt-4 block text-xs font-bold text-slate-500">
                 CONCURRENT SERVICE CAPACITY
                 <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
                   {openRow.capacity} service bays
                 </div>
               </label>
-              <label className="mt-4 block text-[10px] font-bold text-slate-500">
+              <label className="mt-4 block text-xs font-bold text-slate-500">
                 SLOT INTERVAL
                 <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
                   60 minutes
@@ -343,7 +343,7 @@ export default function OperatingHoursPage() {
               <p className="mt-1 text-xs text-slate-500">
                 Published calendar · Monday · 60-minute service
               </p>
-              <div className="mt-4 grid grid-cols-[90px_1fr] bg-slate-50 px-3 py-3 text-[10px] font-bold text-slate-500">
+              <div className="mt-4 grid grid-cols-[90px_1fr] bg-slate-50 px-3 py-3 text-xs font-bold text-slate-500">
                 <span>START</span>
                 <span>CAPACITY REMAINING</span>
               </div>
@@ -368,7 +368,7 @@ export default function OperatingHoursPage() {
           <p className="mt-1 text-xs text-slate-500">
             Published closures and the new draft are shown separately.
           </p>
-          <div className="mt-4 hidden grid-cols-[160px_1fr_100px] bg-slate-50 px-3 py-3 text-[10px] font-bold text-slate-500 md:grid">
+          <div className="mt-4 hidden grid-cols-[160px_1fr_100px] bg-slate-50 px-3 py-3 text-xs font-bold text-slate-500 md:grid">
             <span>DATE</span>
             <span>REASON</span>
             <span>STATE</span>
@@ -412,7 +412,7 @@ export default function OperatingHoursPage() {
             )}
           </div>
           <div className="mt-5 grid gap-3 md:grid-cols-[180px_1fr_auto]">
-            <label className="text-[10px] font-bold text-slate-500">
+            <label className="text-xs font-bold text-slate-500">
               CLOSED DATE
               <input
                 type="date"
@@ -421,7 +421,7 @@ export default function OperatingHoursPage() {
                 className="sf-input mt-1 w-full p-2.5 text-sm"
               />
             </label>
-            <label className="text-[10px] font-bold text-slate-500">
+            <label className="text-xs font-bold text-slate-500">
               REASON
               <input
                 value={draftReason}

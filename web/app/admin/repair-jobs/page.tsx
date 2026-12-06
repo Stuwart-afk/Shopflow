@@ -268,7 +268,7 @@ export default function AdminRepairJobs() {
                   />
                 </div>
               )}
-              <p className="mt-4 text-[11px] text-slate-500">
+              <p className="mt-4 text-xs text-slate-500">
                 Preliminary intake observations only. The mechanic records the
                 inspection findings after assignment.
               </p>
@@ -295,7 +295,7 @@ export default function AdminRepairJobs() {
                   </select>
                 </label>
               </div>
-              <p className="mt-4 text-[11px] text-slate-500">
+              <p className="mt-4 text-xs text-slate-500">
                 Assigning does not skip inspection or estimate approval.
               </p>
             </div>
@@ -370,7 +370,7 @@ export default function AdminRepairJobs() {
               >
                 Clear draft
               </button>
-              <p className="mt-4 text-[11px] leading-5 text-slate-500">
+              <p className="mt-4 text-xs leading-5 text-slate-500">
                 Create records the Received event and creates a customer-visible
                 job. Draft values are not saved.
               </p>
@@ -418,7 +418,7 @@ export default function AdminRepairJobs() {
               </select>
             </div>
           </div>
-          <div className="hidden grid-cols-[140px_1.4fr_1fr_150px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid">
+          <div className="hidden grid-cols-[140px_1.4fr_1fr_150px] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500 md:grid">
             <span>JOB</span>
             <span>VEHICLE / CUSTOMER</span>
             <span>MECHANIC</span>

@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { api } from "../api";
+import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
 
 const statusLabels: Record<string, string> = {
   completed_for_quality_check: "Quality inspection pending",
@@ -136,37 +137,35 @@ export default function InspectorDashboardScreen({ navigation }: any) {
   );
 }
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F8FAFC", padding: 24 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  container: { flex: 1, backgroundColor: SF_COLORS.bg, padding: 24 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: SF_COLORS.bg },
   kicker: {
     color: "#245FF2",
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 1,
+    ...SF_TYPE.kicker,
   },
-  title: { color: "#0F172A", fontSize: 28, fontWeight: "800", marginTop: 8 },
-  subtitle: { color: "#64748B", marginTop: 6 },
+  title: { color: "#0F172A", ...SF_TYPE.heroTitle, fontFamily: SF_FONTS.extrabold, marginTop: 8 },
+  subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 6 },
   list: { paddingTop: 24, paddingBottom: 24 },
   card: {
     backgroundColor: "#FFF",
-    borderColor: "#E2E8F0",
+    borderColor: SF_COLORS.border,
     borderWidth: 1,
     borderRadius: 14,
     padding: 18,
     marginBottom: 12,
   },
-  row: { flexDirection: "row", justifyContent: "space-between" },
-  job: { color: "#0F172A", fontSize: 17, fontWeight: "800" },
-  status: { color: "#245FF2", fontSize: 12, fontWeight: "700" },
-  vehicle: { color: "#334155", fontSize: 15, marginTop: 14 },
-  plate: { color: "#64748B", fontSize: 12, marginTop: 3 },
-  complaint: { color: "#475569", fontSize: 13, marginTop: 12 },
-  open: { color: "#245FF2", fontSize: 13, fontWeight: "700", marginTop: 16 },
-  qualityAction: { color: "#0F766E", fontSize: 13, fontWeight: "800", marginTop: 12 },
-  passSummary: { color: "#047857", fontSize: 12, fontWeight: "700", marginTop: 12 },
-  failureBox: { backgroundColor: "#FEF2F2", borderRadius: 9, marginTop: 12, padding: 11 },
-  failureTitle: { color: "#991B1B", fontSize: 12, fontWeight: "800" },
-  failureText: { color: "#7F1D1D", fontSize: 12, marginTop: 6 },
-  empty: { color: "#64748B", textAlign: "center", marginTop: 40 },
-  error: { color: "#B91C1C", marginTop: 24 },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  job: { color: "#0F172A", ...SF_TYPE.monoBold, fontSize: 16 },
+  status: { color: "#245FF2", ...SF_TYPE.badge },
+  vehicle: { color: "#334155", ...SF_TYPE.cardTitle, marginTop: 14 },
+  plate: { color: SF_COLORS.muted, ...SF_TYPE.mono, marginTop: 3 },
+  complaint: { color: "#475569", ...SF_TYPE.secondary, marginTop: 12 },
+  open: { color: "#245FF2", ...SF_TYPE.buttonSmall, marginTop: 16 },
+  qualityAction: { color: "#0F766E", ...SF_TYPE.buttonSmall, fontFamily: SF_FONTS.extrabold, marginTop: 12 },
+  passSummary: { color: "#047857", ...SF_TYPE.secondaryMedium, fontFamily: SF_FONTS.bold, marginTop: 12 },
+  failureBox: { backgroundColor: "#FEF2F2", borderRadius: 9, marginTop: 12, padding: 12 },
+  failureTitle: { color: "#991B1B", ...SF_TYPE.label, fontFamily: SF_FONTS.extrabold },
+  failureText: { color: "#7F1D1D", ...SF_TYPE.secondary, marginTop: 6 },
+  empty: { ...SF_TYPE.body, color: SF_COLORS.muted, textAlign: "center", marginTop: 40 },
+  error: { ...SF_TYPE.secondaryMedium, color: "#B91C1C", marginTop: 24 },
 });

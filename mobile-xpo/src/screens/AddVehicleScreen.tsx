@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
+import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
 
 
 export default function AddVehicleScreen({ navigation }: any) {
@@ -230,7 +231,7 @@ export default function AddVehicleScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F8FC',
+    backgroundColor: SF_COLORS.bg,
   },
   scroll: {
     flex: 1,
@@ -246,13 +247,12 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#17253C',
+    ...SF_TYPE.sectionTitle,
+    fontSize: 21,
+    color: SF_COLORS.text,
   },
   label: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...SF_TYPE.label,
     color: '#334155',
     marginBottom: 6,
     marginTop: 16,
@@ -264,13 +264,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    fontSize: 16,
-    color: '#17253C',
+    ...SF_TYPE.input,
+    color: SF_COLORS.text,
   },
   caption: {
-    fontSize: 12,
-    color: '#94A3B8',
-    marginTop: 4,
+    ...SF_TYPE.caption,
+    color: SF_COLORS.muted,
+    marginTop: 5,
     marginLeft: 4,
   },
   infoBanner: {
@@ -284,9 +284,8 @@ const styles = StyleSheet.create({
   },
   infoText: {
     flex: 1,
-    fontSize: 13,
+    ...SF_TYPE.secondary,
     color: '#1E40AF',
-    lineHeight: 18,
   },
   saveButton: {
     backgroundColor: '#245FF2',
@@ -299,8 +298,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#93B4F8',
   },
   saveButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
+    ...SF_TYPE.button,
     color: '#FFFFFF',
   },
   cancelButton: {
@@ -309,8 +307,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   cancelButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#64748B',
+    ...SF_TYPE.bodySemiBold,
+    color: SF_COLORS.muted,
   },
 });

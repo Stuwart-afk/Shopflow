@@ -13,7 +13,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { Header } from "./BookServiceScreen";
-import { SF_COLORS, formatPeso, statusMeta } from "../theme";
+import { SF_COLORS, SF_FONTS, SF_TYPE, formatPeso, statusMeta } from "../theme";
 
 export default function EstimateReviewScreen({ route, navigation }: any) {
   const jobId = route.params?.jobId;
@@ -172,7 +172,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   if (!job || !estimate) {
     return (
       <View style={styles.screen}>
-        <Header code="CUSTOMER / C11" />
+        <Header code="ESTIMATE REVIEW" />
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>Estimate unavailable</Text>
           <Text style={styles.muted}>
@@ -193,7 +193,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
 
   return (
     <View style={styles.screen}>
-      <Header code="CUSTOMER / C11" />
+      <Header code="ESTIMATE REVIEW" />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
@@ -399,53 +399,48 @@ const styles = StyleSheet.create({
   },
   content: { padding: 20, paddingBottom: 42 },
   backRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 12 },
-  backText: { color: SF_COLORS.blue, fontSize: 12, fontWeight: "700" },
+  backText: { color: SF_COLORS.blue, ...SF_TYPE.buttonSmall },
   headerRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
     gap: 10,
   },
-  title: { fontSize: 24, fontWeight: "700", color: SF_COLORS.text },
-  subtitle: { fontSize: 12, color: SF_COLORS.muted, marginTop: 3 },
+  title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 3 },
   badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  badgeText: { fontSize: 11, fontWeight: "700" },
+  badgeText: { ...SF_TYPE.badge },
   infoBox: {
     backgroundColor: SF_COLORS.blueSoft,
     borderRadius: 12,
-    padding: 13,
+    padding: 14,
     marginTop: 14,
   },
-  infoTitle: { fontSize: 12, fontWeight: "700", color: SF_COLORS.blue },
+  infoTitle: { ...SF_TYPE.label, fontFamily: SF_FONTS.bold, color: SF_COLORS.blue },
   infoText: {
-    fontSize: 11,
+    ...SF_TYPE.secondary,
     color: SF_COLORS.text,
     marginTop: 4,
-    lineHeight: 16,
   },
   summaryCard: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: SF_COLORS.border,
-    padding: 14,
+    padding: 15,
     marginTop: 12,
   },
   cardLabel: {
-    fontSize: 10,
-    fontWeight: "700",
+    ...SF_TYPE.kicker,
     color: SF_COLORS.muted,
-    letterSpacing: 0.8,
   },
   summaryDesc: {
-    fontSize: 13,
+    ...SF_TYPE.secondary,
     color: SF_COLORS.text,
     marginTop: 6,
-    lineHeight: 18,
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: "700",
+    ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
     marginTop: 18,
     marginBottom: 10,
@@ -455,7 +450,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: SF_COLORS.border,
-    padding: 14,
+    padding: 15,
     marginBottom: 10,
   },
   itemTop: {
@@ -463,43 +458,43 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "flex-start",
   },
-  itemName: { fontSize: 14, fontWeight: "700", color: SF_COLORS.text },
-  itemMeta: { fontSize: 11, color: SF_COLORS.muted, marginTop: 3 },
-  itemPrice: { fontSize: 14, fontWeight: "700", color: SF_COLORS.text },
+  itemName: { ...SF_TYPE.bodySemiBold, fontFamily: SF_FONTS.bold, color: SF_COLORS.text },
+  itemMeta: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 3 },
+  itemPrice: { ...SF_TYPE.monoBold, fontSize: 15, color: SF_COLORS.text },
   sourcePill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
     backgroundColor: "#F8FAFC",
     borderRadius: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 5,
     marginTop: 8,
     alignSelf: "flex-start",
   },
-  sourceText: { fontSize: 11, color: SF_COLORS.blue, fontWeight: "600" },
+  sourceText: { ...SF_TYPE.caption, color: SF_COLORS.blue },
   decisionRow: { flexDirection: "row", gap: 8, marginTop: 12 },
   decisionBtn: {
     flex: 1,
-    height: 38,
+    height: 42,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
   approveBtn: { backgroundColor: SF_COLORS.blue },
-  approveText: { color: "#fff", fontSize: 12, fontWeight: "700" },
+  approveText: { color: "#fff", ...SF_TYPE.buttonSmall },
   neutralBtn: {
     borderWidth: 1,
     borderColor: "#CBD5E1",
     backgroundColor: "#F8FAFC",
   },
-  neutralText: { color: SF_COLORS.neutralText, fontSize: 12, fontWeight: "700" },
+  neutralText: { color: SF_COLORS.neutralText, ...SF_TYPE.buttonSmall },
   rejectBtn: {
     borderWidth: 1,
     borderColor: "#FECACA",
     backgroundColor: SF_COLORS.dangerSoft,
   },
-  rejectText: { color: SF_COLORS.danger, fontSize: 12, fontWeight: "700" },
+  rejectText: { color: SF_COLORS.danger, ...SF_TYPE.buttonSmall },
   decidedRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -509,13 +504,13 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: "#F1F5F9",
   },
-  muted: { fontSize: 11, color: SF_COLORS.muted },
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted },
   totalsCard: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: SF_COLORS.border,
-    padding: 15,
+    padding: 16,
     marginTop: 10,
   },
   totalRow: {
@@ -523,7 +518,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginTop: 8,
   },
-  totalVal: { fontSize: 13, fontWeight: "700" },
+  totalVal: { ...SF_TYPE.monoBold, fontSize: 14 },
   grandRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -532,19 +527,19 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: SF_COLORS.border,
   },
-  grandLabel: { fontSize: 13, fontWeight: "700", color: SF_COLORS.text },
-  grandVal: { fontSize: 16, fontWeight: "700", color: SF_COLORS.text },
+  grandLabel: { ...SF_TYPE.label, fontFamily: SF_FONTS.bold, color: SF_COLORS.text },
+  grandVal: { fontFamily: SF_FONTS.monoBold, fontSize: 17, lineHeight: 24, color: SF_COLORS.text },
   bulkActions: { marginTop: 14, gap: 10 },
   primary: {
-    height: 48,
+    height: 50,
     borderRadius: 10,
     backgroundColor: SF_COLORS.blue,
     alignItems: "center",
     justifyContent: "center",
   },
-  primaryText: { color: "#fff", fontWeight: "700", fontSize: 14 },
+  primaryText: { color: "#fff", ...SF_TYPE.button },
   secondaryDanger: {
-    height: 44,
+    height: 46,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: "#FECACA",
@@ -552,21 +547,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  secondaryDangerText: { color: SF_COLORS.danger, fontWeight: "700", fontSize: 13 },
+  secondaryDangerText: { color: SF_COLORS.danger, ...SF_TYPE.buttonSmall },
   revisionCard: {
     backgroundColor: "#EEF4FF",
     borderRadius: 12,
     padding: 14,
     marginTop: 14,
   },
-  revisionLine: { fontSize: 11, color: SF_COLORS.text, marginTop: 6 },
-  emptyTitle: { fontSize: 18, fontWeight: "700", color: SF_COLORS.text, marginBottom: 6 },
+  revisionLine: { ...SF_TYPE.secondary, color: SF_COLORS.text, marginTop: 6 },
+  emptyTitle: { ...SF_TYPE.sectionTitle, color: SF_COLORS.text, marginBottom: 6 },
   backBtn: {
     marginTop: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
     borderRadius: 8,
     backgroundColor: SF_COLORS.blue,
   },
-  backBtnText: { color: "#fff", fontWeight: "700", fontSize: 13 },
+  backBtnText: { color: "#fff", ...SF_TYPE.buttonSmall },
 });

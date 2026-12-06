@@ -195,7 +195,7 @@ export default function ReportsPage() {
           </div>
         )}
         <section className="mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <label className="text-[10px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             DATE FROM
             <input
               type="date"
@@ -204,7 +204,7 @@ export default function ReportsPage() {
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
-          <label className="text-[10px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             DATE TO
             <input
               type="date"
@@ -213,7 +213,7 @@ export default function ReportsPage() {
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
-          <label className="text-[10px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             JOB STATUS
             <select
               value={status}
@@ -228,7 +228,7 @@ export default function ReportsPage() {
               ))}
             </select>
           </label>
-          <label className="text-[10px] font-bold text-slate-500">
+          <label className="text-xs font-bold text-slate-500">
             MECHANIC
             <select
               value={mechanic}
@@ -244,7 +244,7 @@ export default function ReportsPage() {
             </select>
           </label>
         </section>
-        <label className="mt-3 block max-w-[calc(25%-0.75rem)] text-[10px] font-bold text-slate-500 xl:ml-[75%]">
+        <label className="mt-3 block max-w-[calc(25%-0.75rem)] text-xs font-bold text-slate-500 xl:ml-[75%]">
           SERVICE
           <select
             value={service}
@@ -321,7 +321,7 @@ export default function ReportsPage() {
                     ))
                   )}
                 </div>
-                <p className="mt-5 text-[11px] text-slate-500">
+                <p className="mt-5 text-xs text-slate-500">
                   Open stages: {open.length} · Delivered: {delivered.length}.
                   Cancelled jobs are shown separately when present.
                 </p>
@@ -412,7 +412,7 @@ export default function ReportsPage() {
                   your browser locale
                 </p>
               </div>
-              <div className="hidden grid-cols-[1.4fr_1fr_1fr_1fr_90px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid">
+              <div className="hidden grid-cols-[1.4fr_1fr_1fr_1fr_90px] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500 md:grid">
                 <span>JOB / SERVICE</span>
                 <span>MECHANIC</span>
                 <span>WORK STARTED</span>

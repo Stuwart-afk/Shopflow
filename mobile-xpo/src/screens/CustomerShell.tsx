@@ -1,12 +1,13 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Ionicons } from '@expo/vector-icons';
-import HomeScreen from './HomeScreen';
-import VehiclesScreen from './VehiclesScreen';
-import BookingsScreen from './BookingsScreen';
-import CustomerUpdatesScreen from './CustomerUpdatesScreen';
-import ProfileScreen from './ProfileScreen';
+import React from "react";
+import { View, Text, StyleSheet } from "react-native";
+import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { Ionicons } from "@expo/vector-icons";
+import HomeScreen from "./HomeScreen";
+import VehiclesScreen from "./VehiclesScreen";
+import BookingsScreen from "./BookingsScreen";
+import CustomerUpdatesScreen from "./CustomerUpdatesScreen";
+import ProfileScreen from "./ProfileScreen";
+import { SF_COLORS, SF_FONTS } from "../theme";
 
 // ── Bottom Tab Navigator ───────────────────────────────────────
 const Tab = createBottomTabNavigator();
@@ -15,34 +16,32 @@ export default function CustomerShell() {
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
-        // Custom icon for each tab
         tabBarIcon: ({ focused, color, size }) => {
-          let iconName: any = 'home';
+          let iconName: any = "home";
 
-          if (route.name === 'Home') iconName = focused ? 'home' : 'home-outline';
-          else if (route.name === 'Bookings') iconName = focused ? 'calendar' : 'calendar-outline';
-          else if (route.name === 'Vehicles') iconName = focused ? 'car' : 'car-outline';
-          else if (route.name === 'Updates') iconName = focused ? 'notifications' : 'notifications-outline';
-          else if (route.name === 'Profile') iconName = focused ? 'person' : 'person-outline';
+          if (route.name === "Home") iconName = focused ? "home" : "home-outline";
+          else if (route.name === "Bookings") iconName = focused ? "calendar" : "calendar-outline";
+          else if (route.name === "Vehicles") iconName = focused ? "car" : "car-outline";
+          else if (route.name === "Updates") iconName = focused ? "notifications" : "notifications-outline";
+          else if (route.name === "Profile") iconName = focused ? "person" : "person-outline";
 
           return <Ionicons name={iconName} size={size} color={color} />;
         },
-        // Colors matching your Figma
-        tabBarActiveTintColor: '#245FF2',
-        tabBarInactiveTintColor: '#64748B',
+        tabBarActiveTintColor: SF_COLORS.blue,
+        tabBarInactiveTintColor: SF_COLORS.muted,
         tabBarStyle: {
-          height: 64,
+          height: 68,
           borderTopWidth: 1,
-          borderTopColor: '#E1E7EF',
-          backgroundColor: '#fff',
-          paddingBottom: 6,
+          borderTopColor: SF_COLORS.border,
+          backgroundColor: "#fff",
+          paddingBottom: 8,
           paddingTop: 8,
         },
         tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: '600',
+          fontFamily: SF_FONTS.semibold,
+          fontSize: 12,
+          lineHeight: 16,
         },
-        // Hide the default header (we'll add our own later)
         headerShown: false,
       })}
     >
@@ -58,14 +57,15 @@ export default function CustomerShell() {
 const styles = StyleSheet.create({
   placeholder: {
     flex: 1,
-    backgroundColor: '#F3F6FA',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: SF_COLORS.bg,
+    alignItems: "center",
+    justifyContent: "center",
   },
   placeholderText: {
     marginTop: 12,
+    fontFamily: SF_FONTS.semibold,
     fontSize: 16,
-    fontWeight: '600',
-    color: '#64748B',
+    lineHeight: 24,
+    color: SF_COLORS.muted,
   },
 });

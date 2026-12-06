@@ -17,6 +17,7 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
 import { api } from '../api';
+import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
 
 // ── Your computer's IP + backend port ──────────────────────────
 // iPhone is a real device, so we use the actual Wi-Fi IP.
@@ -291,24 +292,25 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   headerTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#101D32',
+    fontFamily: SF_FONTS.bold,
+    fontSize: 22,
+    lineHeight: 28,
+    color: SF_COLORS.navy,
     marginLeft: 10,
   },
 
   // Welcome
   welcomeTitle: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: '#17253C',
-    lineHeight: 37,
+    fontFamily: SF_FONTS.bold,
+    fontSize: 30,
+    color: SF_COLORS.text,
+    lineHeight: 38,
+    letterSpacing: -0.4,
   },
   welcomeSubtitle: {
-    fontSize: 15,
-    color: '#64748B',
+    ...SF_TYPE.body,
+    color: SF_COLORS.muted,
     marginTop: 8,
-    lineHeight: 22,
   },
 
   // Hero card
@@ -320,16 +322,13 @@ const styles = StyleSheet.create({
     borderColor: '#245FF2',
   },
   heroTitle: {
-    fontSize: 24,
-    fontWeight: '700',
+    ...SF_TYPE.screenTitle,
     color: '#fff',
-    lineHeight: 29,
   },
   heroSubtitle: {
-    fontSize: 14,
+    ...SF_TYPE.secondary,
     color: '#D7E3F2',
-    marginTop: 4,
-    lineHeight: 21,
+    marginTop: 6,
   },
   iconRow: {
     flexDirection: 'row',
@@ -358,34 +357,33 @@ const styles = StyleSheet.create({
 
   // Form
   label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#64748B',
+    ...SF_TYPE.label,
+    color: SF_COLORS.muted,
     marginTop: 16,
     marginBottom: 8,
   },
   input: {
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E1E7EF',
+    borderColor: SF_COLORS.border,
     borderRadius: 10,
     padding: 14,
-    fontSize: 14,
-    color: '#17253C',
+    ...SF_TYPE.input,
+    color: SF_COLORS.text,
   },
   passwordContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E1E7EF',
+    borderColor: SF_COLORS.border,
     borderRadius: 10,
   },
   passwordInput: {
     flex: 1,
     padding: 14,
-    fontSize: 14,
-    color: '#17253C',
+    ...SF_TYPE.input,
+    color: SF_COLORS.text,
   },
   eyeButton: {
     padding: 14,
@@ -394,18 +392,18 @@ const styles = StyleSheet.create({
   // Forgot
   forgotButton: {
     alignSelf: 'flex-end',
-    marginTop: 8,
+    marginTop: 10,
   },
   forgotText: {
-    fontSize: 12,
-    color: '#245FF2',
+    ...SF_TYPE.label,
+    color: SF_COLORS.blue,
   },
   resetCard: { marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: '#F1F5FF', borderWidth: 1, borderColor: '#C9D8FF' },
   resetHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  resetTitle: { color: '#17253C', fontSize: 15, fontWeight: '700' },
-  resetHint: { color: '#64748B', fontSize: 12, lineHeight: 18, marginTop: 8, marginBottom: 10 },
-  resetButton: { backgroundColor: '#245FF2', borderRadius: 10, height: 44, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
-  resetMessage: { color: '#245FF2', fontSize: 12, lineHeight: 17, marginTop: 10 },
+  resetTitle: { color: SF_COLORS.text, ...SF_TYPE.cardTitle },
+  resetHint: { color: SF_COLORS.muted, ...SF_TYPE.secondary, marginTop: 8, marginBottom: 10 },
+  resetButton: { backgroundColor: '#245FF2', borderRadius: 10, height: 48, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  resetMessage: { color: SF_COLORS.blue, ...SF_TYPE.secondary, marginTop: 10 },
 
   // Error
   errorBox: {
@@ -416,14 +414,14 @@ const styles = StyleSheet.create({
   },
   errorText: {
     color: '#DC2626',
-    fontSize: 12,
+    ...SF_TYPE.secondaryMedium,
   },
 
   // Sign in button
   signInButton: {
     backgroundColor: '#245FF2',
     borderRadius: 10,
-    height: 48,
+    height: 50,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 16,
@@ -438,23 +436,22 @@ const styles = StyleSheet.create({
   },
   signInText: {
     color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
+    ...SF_TYPE.button,
   },
 
   // Create account
   createAccountRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    marginTop: 16,
+    marginTop: 18,
   },
   createAccountGray: {
-    fontSize: 12,
-    color: '#64748B',
+    ...SF_TYPE.secondary,
+    color: SF_COLORS.muted,
   },
   createAccountBlue: {
-    fontSize: 12,
-    color: '#245FF2',
-    fontWeight: '700',
+    ...SF_TYPE.secondaryMedium,
+    fontFamily: SF_FONTS.bold,
+    color: SF_COLORS.blue,
   },
 });
