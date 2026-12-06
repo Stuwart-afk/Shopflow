@@ -1,11 +1,11 @@
 export const SF_COLORS = {
-  bg: "#F3F8FC",
+  bg: "#F2F6FA",
   card: "#FFFFFF",
-  border: "#E1E7EF",
+  border: "#DFE7F0",
   navy: "#101D32",
   navySoft: "#162A4A",
-  text: "#17253C",
-  muted: "#64748B",
+  text: "#16233B",
+  muted: "#4B5D73",
   blue: "#245FF2",
   blueSoft: "#EAF0FF",
   success: "#16805D",
@@ -16,6 +16,113 @@ export const SF_COLORS = {
   dangerSoft: "#FEF2F2",
   neutralSoft: "#F1F5F9",
   neutralText: "#475569",
+} as const;
+
+export const SF_FONTS = {
+  regular: "PlusJakartaSans_400Regular",
+  medium: "PlusJakartaSans_500Medium",
+  semibold: "PlusJakartaSans_600SemiBold",
+  bold: "PlusJakartaSans_700Bold",
+  extrabold: "PlusJakartaSans_800ExtraBold",
+  mono: "JetBrainsMono_500Medium",
+  monoBold: "JetBrainsMono_700Bold",
+} as const;
+
+export const SF_TYPE = {
+  heroTitle: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 28,
+    lineHeight: 36,
+    letterSpacing: -0.4,
+  },
+  screenTitle: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 24,
+    lineHeight: 32,
+    letterSpacing: -0.3,
+  },
+  sectionTitle: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 19,
+    lineHeight: 26,
+    letterSpacing: -0.2,
+  },
+  cardTitle: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 17,
+    lineHeight: 24,
+  },
+  body: {
+    fontFamily: SF_FONTS.regular,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  bodyMedium: {
+    fontFamily: SF_FONTS.medium,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  bodySemiBold: {
+    fontFamily: SF_FONTS.semibold,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  secondary: {
+    fontFamily: SF_FONTS.regular,
+    fontSize: 14.5,
+    lineHeight: 21,
+  },
+  secondaryMedium: {
+    fontFamily: SF_FONTS.medium,
+    fontSize: 14.5,
+    lineHeight: 21,
+  },
+  label: {
+    fontFamily: SF_FONTS.semibold,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  caption: {
+    fontFamily: SF_FONTS.medium,
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  badge: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  kicker: {
+    fontFamily: SF_FONTS.monoBold,
+    fontSize: 12.5,
+    lineHeight: 17,
+    letterSpacing: 0.6,
+  },
+  mono: {
+    fontFamily: SF_FONTS.mono,
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  monoBold: {
+    fontFamily: SF_FONTS.monoBold,
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  button: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  buttonSmall: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  input: {
+    fontFamily: SF_FONTS.regular,
+    fontSize: 16,
+    lineHeight: 22,
+  },
 } as const;
 
 export const WORKFLOW_STEPS = [
