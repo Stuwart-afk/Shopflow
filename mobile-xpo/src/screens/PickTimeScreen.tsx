@@ -25,7 +25,7 @@ const formatTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 export default function PickTimeScreen({ route, navigation }: any) {
-  const { vehicle, service, notes } = route.params;
+  const { vehicle, service, services = [service], service_ids = [service.id], notes } = route.params;
   const [settings, setSettings] = useState<any>({
     operating_hours: [],
     closed_days: [],
@@ -78,12 +78,13 @@ export default function PickTimeScreen({ route, navigation }: any) {
       .map(Number);
     const openMinutes = openHour * 60 + openMinute;
     const closeMinutes = closeHour * 60 + closeMinute;
-    const latestStart = closeMinutes - service.estimated_duration_minutes;
+    const totalDuration = services.reduce((total: number, item: any) => total + Number(item.estimated_duration_minutes || 0), 0);
+    const latestStart = closeMinutes - totalDuration;
     return Array.from(
       { length: Math.max(0, Math.floor((latestStart - openMinutes) / 30) + 1) },
       (_, index) => formatTime(openMinutes + index * 30),
     );
-  }, [selectedHours, service.estimated_duration_minutes]);
+  }, [selectedHours, services]);
 
   useEffect(() => {
     if (!times.includes(time)) setTime(times[0] || "");
@@ -98,6 +99,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
       const appointment = await api.createAppointment({
         vehicle_id: vehicle.id,
         service_id: service.id,
+        service_ids,
         start_at: start.toISOString(),
         notes,
       });
