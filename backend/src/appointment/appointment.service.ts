@@ -17,25 +17,55 @@ export class AppointmentService {
   constructor(private readonly prisma: PrismaService) {}
 
   private async audit(actorId: string, action: string, appointmentId: string) {
-    await this.prisma.auditLog.create({ data: { actor_id: actorId, action, entity_type: 'appointment', entity_id: appointmentId } });
+    await this.prisma.auditLog.create({
+      data: {
+        actor_id: actorId,
+        action,
+        entity_type: 'appointment',
+        entity_id: appointmentId,
+      },
+    });
   }
 
   private async notifyCustomer(userId: string, type: string, message: string) {
-    await this.prisma.notification.create({ data: { user_id: userId, type, message } });
+    await this.prisma.notification.create({
+      data: { user_id: userId, type, message },
+    });
   }
 
-  private async validateConfiguredSlot(startAt: Date, endAt: Date, excludeAppointmentId?: string) {
-    if (startAt.getDate() !== endAt.getDate() || startAt.getMonth() !== endAt.getMonth() || startAt.getFullYear() !== endAt.getFullYear()) {
-      throw new BadRequestException('Appointments must start and finish on the same day');
+  private async validateConfiguredSlot(
+    startAt: Date,
+    endAt: Date,
+    excludeAppointmentId?: string,
+  ) {
+    if (
+      startAt.getDate() !== endAt.getDate() ||
+      startAt.getMonth() !== endAt.getMonth() ||
+      startAt.getFullYear() !== endAt.getFullYear()
+    ) {
+      throw new BadRequestException(
+        'Appointments must start and finish on the same day',
+      );
     }
 
-    const dayStart = new Date(startAt.getFullYear(), startAt.getMonth(), startAt.getDate());
+    const dayStart = new Date(
+      startAt.getFullYear(),
+      startAt.getMonth(),
+      startAt.getDate(),
+    );
     const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
     const [hours, closedDay] = await Promise.all([
-      this.prisma.operatingHour.findUnique({ where: { day_of_week: startAt.getDay() } }),
-      this.prisma.closedDay.findFirst({ where: { date: { gte: dayStart, lt: dayEnd } } }),
+      this.prisma.operatingHour.findUnique({
+        where: { day_of_week: startAt.getDay() },
+      }),
+      this.prisma.closedDay.findFirst({
+        where: { date: { gte: dayStart, lt: dayEnd } },
+      }),
     ]);
-    if (closedDay || hours?.is_closed) throw new BadRequestException('The workshop is closed on the selected date');
+    if (closedDay || hours?.is_closed)
+      throw new BadRequestException(
+        'The workshop is closed on the selected date',
+      );
 
     const parseTime = (value: string) => {
       const match = /^(\d{1,2}):(\d{2})$/.exec(value);
@@ -46,20 +76,35 @@ export class AppointmentService {
     const closingMinutes = parseTime(hours?.close_time ?? '17:00');
     const startMinutes = startAt.getHours() * 60 + startAt.getMinutes();
     const endMinutes = endAt.getHours() * 60 + endAt.getMinutes();
-    if (openingMinutes === null || closingMinutes === null || startMinutes < openingMinutes || endMinutes > closingMinutes) {
-      throw new BadRequestException(`Appointments must be between ${hours?.open_time ?? '08:00'} and ${hours?.close_time ?? '17:00'}`);
+    if (
+      openingMinutes === null ||
+      closingMinutes === null ||
+      startMinutes < openingMinutes ||
+      endMinutes > closingMinutes
+    ) {
+      throw new BadRequestException(
+        `Appointments must be between ${hours?.open_time ?? '08:00'} and ${hours?.close_time ?? '17:00'}`,
+      );
     }
 
     if (hours) {
-      const where: any = { status: { in: BOOKABLE_STATUSES }, start_at: { gte: dayStart, lt: dayEnd } };
+      const where: any = {
+        status: { in: BOOKABLE_STATUSES },
+        start_at: { gte: dayStart, lt: dayEnd },
+      };
       if (excludeAppointmentId) where.id = { not: excludeAppointmentId };
       const scheduledCount = await this.prisma.appointment.count({ where });
-      if (scheduledCount >= hours.capacity) throw new ConflictException('The selected date has reached its appointment capacity');
+      if (scheduledCount >= hours.capacity)
+        throw new ConflictException(
+          'The selected date has reached its appointment capacity',
+        );
     }
   }
 
   private async getCustomerId(userId: string) {
-    const customer = await this.prisma.customer.findUnique({ where: { user_id: userId } });
+    const customer = await this.prisma.customer.findUnique({
+      where: { user_id: userId },
+    });
     if (!customer) throw new ForbiddenException('Customer profile not found');
     return customer.id;
   }
@@ -67,8 +112,12 @@ export class AppointmentService {
   async create(userId: string, dto: CreateAppointmentDto) {
     const customerId = await this.getCustomerId(userId);
     const startAt = new Date(dto.start_at);
-    if (Number.isNaN(startAt.getTime())) throw new BadRequestException('Invalid appointment date');
-    if (startAt <= new Date()) throw new BadRequestException('Appointment must be scheduled in the future');
+    if (Number.isNaN(startAt.getTime()))
+      throw new BadRequestException('Invalid appointment date');
+    if (startAt <= new Date())
+      throw new BadRequestException(
+        'Appointment must be scheduled in the future',
+      );
 
     const [vehicle, service] = await Promise.all([
       this.prisma.vehicle.findUnique({ where: { id: dto.vehicle_id } }),
@@ -77,9 +126,12 @@ export class AppointmentService {
     if (!vehicle || vehicle.customer_id !== customerId) {
       throw new ForbiddenException('You do not have access to this vehicle');
     }
-    if (!service || !service.is_active) throw new BadRequestException('Selected service is unavailable');
+    if (!service || !service.is_active)
+      throw new BadRequestException('Selected service is unavailable');
 
-    const endAt = new Date(startAt.getTime() + service.estimated_duration_minutes * 60_000);
+    const endAt = new Date(
+      startAt.getTime() + service.estimated_duration_minutes * 60_000,
+    );
     await this.validateConfiguredSlot(startAt, endAt);
 
     const conflict = await this.prisma.appointment.findFirst({
@@ -90,7 +142,10 @@ export class AppointmentService {
         end_at: { gt: startAt },
       },
     });
-    if (conflict) throw new ConflictException('This vehicle already has an appointment during that time');
+    if (conflict)
+      throw new ConflictException(
+        'This vehicle already has an appointment during that time',
+      );
 
     return this.prisma.appointment.create({
       data: {
@@ -121,14 +176,19 @@ export class AppointmentService {
       include: { vehicle: true, service: true },
     });
     if (!appointment) throw new NotFoundException('Appointment not found');
-    if (appointment.customer_id !== customerId) throw new ForbiddenException('You do not have access to this appointment');
+    if (appointment.customer_id !== customerId)
+      throw new ForbiddenException(
+        'You do not have access to this appointment',
+      );
     return appointment;
   }
 
   async cancel(userId: string, appointmentId: string) {
     const appointment = await this.getMine(userId, appointmentId);
     if (!BOOKABLE_STATUSES.includes(appointment.status)) {
-      throw new BadRequestException('Only requested or confirmed appointments can be cancelled');
+      throw new BadRequestException(
+        'Only requested or confirmed appointments can be cancelled',
+      );
     }
     return this.prisma.appointment.update({
       where: { id: appointment.id },
@@ -139,81 +199,168 @@ export class AppointmentService {
 
   async listForStaff() {
     return this.prisma.appointment.findMany({
-      include: { customer: { include: { user: { select: { name: true, email: true } } } }, vehicle: true, service: true },
+      include: {
+        customer: {
+          include: { user: { select: { name: true, email: true } } },
+        },
+        vehicle: true,
+        service: true,
+      },
       orderBy: { start_at: 'asc' },
     });
   }
 
   async createForStaff(actorId: string, dto: CreateStaffAppointmentDto) {
     const startAt = new Date(dto.start_at);
-    if (Number.isNaN(startAt.getTime()) || startAt <= new Date()) throw new BadRequestException('Appointment must be scheduled in the future');
+    if (Number.isNaN(startAt.getTime()) || startAt <= new Date())
+      throw new BadRequestException(
+        'Appointment must be scheduled in the future',
+      );
     const [customer, vehicle, service] = await Promise.all([
-      this.prisma.customer.findUnique({ where: { id: dto.customer_id }, include: { user: true } }),
+      this.prisma.customer.findUnique({
+        where: { id: dto.customer_id },
+        include: { user: true },
+      }),
       this.prisma.vehicle.findUnique({ where: { id: dto.vehicle_id } }),
       this.prisma.service.findUnique({ where: { id: dto.service_id } }),
     ]);
     if (!customer) throw new NotFoundException('Customer not found');
-    if (!vehicle || vehicle.customer_id !== customer.id) throw new BadRequestException('The selected vehicle does not belong to this customer');
-    if (!service || !service.is_active) throw new BadRequestException('Selected service is unavailable');
-    const endAt = new Date(startAt.getTime() + service.estimated_duration_minutes * 60_000);
+    if (!vehicle || vehicle.customer_id !== customer.id)
+      throw new BadRequestException(
+        'The selected vehicle does not belong to this customer',
+      );
+    if (!service || !service.is_active)
+      throw new BadRequestException('Selected service is unavailable');
+    const endAt = new Date(
+      startAt.getTime() + service.estimated_duration_minutes * 60_000,
+    );
     await this.validateConfiguredSlot(startAt, endAt);
-    const conflict = await this.prisma.appointment.findFirst({ where: { vehicle_id: vehicle.id, status: { in: BOOKABLE_STATUSES }, start_at: { lt: endAt }, end_at: { gt: startAt } } });
-    if (conflict) throw new ConflictException('This vehicle already has an appointment during that time');
+    const conflict = await this.prisma.appointment.findFirst({
+      where: {
+        vehicle_id: vehicle.id,
+        status: { in: BOOKABLE_STATUSES },
+        start_at: { lt: endAt },
+        end_at: { gt: startAt },
+      },
+    });
+    if (conflict)
+      throw new ConflictException(
+        'This vehicle already has an appointment during that time',
+      );
     const appointment = await this.prisma.appointment.create({
-      data: { customer_id: customer.id, vehicle_id: vehicle.id, service_id: service.id, start_at: startAt, end_at: endAt, status: 'confirmed', notes: dto.notes },
-      include: { customer: { include: { user: { select: { name: true, email: true } } } }, vehicle: true, service: true },
+      data: {
+        customer_id: customer.id,
+        vehicle_id: vehicle.id,
+        service_id: service.id,
+        start_at: startAt,
+        end_at: endAt,
+        status: 'confirmed',
+        notes: dto.notes,
+      },
+      include: {
+        customer: {
+          include: { user: { select: { name: true, email: true } } },
+        },
+        vehicle: true,
+        service: true,
+      },
     });
     await this.audit(actorId, 'appointment_created_by_staff', appointment.id);
-    await this.notifyCustomer(customer.user_id, 'appointment_confirmed', `Your ShopFlow appointment was booked for ${startAt.toLocaleString()}.`);
+    await this.notifyCustomer(
+      customer.user_id,
+      'appointment_confirmed',
+      `Your ShopFlow appointment was booked for ${startAt.toLocaleString()}.`,
+    );
     return appointment;
   }
 
   async confirmForStaff(appointmentId: string, actorId: string) {
-    const appointment = await this.prisma.appointment.findUnique({ where: { id: appointmentId }, include: { customer: true } });
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      include: { customer: true },
+    });
     if (!appointment) throw new NotFoundException('Appointment not found');
     if (appointment.status !== 'requested') {
-      throw new BadRequestException('Only requested appointments can be confirmed');
+      throw new BadRequestException(
+        'Only requested appointments can be confirmed',
+      );
     }
     const updated = await this.prisma.appointment.update({
       where: { id: appointmentId },
       data: { status: 'confirmed' },
-      include: { customer: { include: { user: { select: { name: true, email: true } } } }, vehicle: true, service: true },
+      include: {
+        customer: {
+          include: { user: { select: { name: true, email: true } } },
+        },
+        vehicle: true,
+        service: true,
+      },
     });
     await this.audit(actorId, 'appointment_confirmed', appointmentId);
-    await this.notifyCustomer(appointment.customer.user_id, 'appointment_confirmed', 'Your ShopFlow appointment was confirmed.');
+    await this.notifyCustomer(
+      appointment.customer.user_id,
+      'appointment_confirmed',
+      'Your ShopFlow appointment was confirmed.',
+    );
     return updated;
   }
 
   async cancelForStaff(appointmentId: string, actorId: string) {
-    const appointment = await this.prisma.appointment.findUnique({ where: { id: appointmentId }, include: { customer: true } });
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      include: { customer: true },
+    });
     if (!appointment) throw new NotFoundException('Appointment not found');
     if (!BOOKABLE_STATUSES.includes(appointment.status)) {
-      throw new BadRequestException('Only requested or confirmed appointments can be cancelled');
+      throw new BadRequestException(
+        'Only requested or confirmed appointments can be cancelled',
+      );
     }
     const updated = await this.prisma.appointment.update({
       where: { id: appointmentId },
       data: { status: 'cancelled' },
-      include: { customer: { include: { user: { select: { name: true, email: true } } } }, vehicle: true, service: true },
+      include: {
+        customer: {
+          include: { user: { select: { name: true, email: true } } },
+        },
+        vehicle: true,
+        service: true,
+      },
     });
     await this.audit(actorId, 'appointment_cancelled', appointmentId);
-    await this.notifyCustomer(appointment.customer.user_id, 'appointment_cancelled', 'Your ShopFlow appointment was cancelled by the workshop.');
+    await this.notifyCustomer(
+      appointment.customer.user_id,
+      'appointment_cancelled',
+      'Your ShopFlow appointment was cancelled by the workshop.',
+    );
     return updated;
   }
 
-  async rescheduleForStaff(appointmentId: string, dto: RescheduleAppointmentDto, actorId: string) {
+  async rescheduleForStaff(
+    appointmentId: string,
+    dto: RescheduleAppointmentDto,
+    actorId: string,
+  ) {
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
       include: { service: true },
     });
     if (!appointment) throw new NotFoundException('Appointment not found');
     if (!BOOKABLE_STATUSES.includes(appointment.status)) {
-      throw new BadRequestException('Only requested or confirmed appointments can be rescheduled');
+      throw new BadRequestException(
+        'Only requested or confirmed appointments can be rescheduled',
+      );
     }
     const startAt = new Date(dto.start_at);
     if (Number.isNaN(startAt.getTime()) || startAt <= new Date()) {
-      throw new BadRequestException('Appointment must be scheduled in the future');
+      throw new BadRequestException(
+        'Appointment must be scheduled in the future',
+      );
     }
-    const endAt = new Date(startAt.getTime() + appointment.service.estimated_duration_minutes * 60_000);
+    const endAt = new Date(
+      startAt.getTime() +
+        appointment.service.estimated_duration_minutes * 60_000,
+    );
     await this.validateConfiguredSlot(startAt, endAt, appointmentId);
     const conflict = await this.prisma.appointment.findFirst({
       where: {
@@ -224,15 +371,31 @@ export class AppointmentService {
         end_at: { gt: startAt },
       },
     });
-    if (conflict) throw new ConflictException('This vehicle already has an appointment during that time');
+    if (conflict)
+      throw new ConflictException(
+        'This vehicle already has an appointment during that time',
+      );
     const updated = await this.prisma.appointment.update({
       where: { id: appointmentId },
       data: { start_at: startAt, end_at: endAt },
-      include: { customer: { include: { user: { select: { name: true, email: true } } } }, vehicle: true, service: true },
+      include: {
+        customer: {
+          include: { user: { select: { name: true, email: true } } },
+        },
+        vehicle: true,
+        service: true,
+      },
     });
-    const customer = await this.prisma.customer.findUnique({ where: { id: appointment.customer_id } });
+    const customer = await this.prisma.customer.findUnique({
+      where: { id: appointment.customer_id },
+    });
     await this.audit(actorId, 'appointment_rescheduled', appointmentId);
-    if (customer) await this.notifyCustomer(customer.user_id, 'appointment_rescheduled', `Your appointment was moved to ${startAt.toLocaleString()}.`);
+    if (customer)
+      await this.notifyCustomer(
+        customer.user_id,
+        'appointment_rescheduled',
+        `Your appointment was moved to ${startAt.toLocaleString()}.`,
+      );
     return updated;
   }
 }
