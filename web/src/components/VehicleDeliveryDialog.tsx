@@ -55,7 +55,7 @@ export default function VehicleDeliveryDialog({ job, isSaving, error, onClose, o
     <div className="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl lg:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="sf-kicker">W / vehicle release</div>
+          <div className="sf-kicker">Vehicle release</div>
           <h2 id="delivery-title" className="mt-2 text-2xl font-bold">Review and record delivery</h2>
           <p className="mt-1 text-sm text-slate-500">{job.job_number} · {job.vehicle?.make} {job.vehicle?.model} · {job.appointment?.customer?.user?.name || "Customer"}</p>
         </div>
