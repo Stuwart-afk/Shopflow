@@ -21,9 +21,11 @@ model User {
   assigned_inspection_jobs     RepairJob[]          @relation("AssignedInspector")
   authored_notes               JobNote[]            @relation("NoteAuthor")
   notifications                Notification[]
-  audit_logs                   AuditLog[]           @relation("AuditActor")
+  audit_logs                   AuditLog[]            @relation("AuditActor")
   password_reset_tokens        PasswordResetToken[]
   submitted_inspection_reports InspectionReport[]   @relation("InspectionSubmitter")
+  quality_inspections          QualityInspectionAttempt[] @relation("QualityInspectionInspector")
+  submitted_quality_inspections QualityInspectionAttempt[] @relation("QualityInspectionSubmitter")
   estimate_item_decisions     EstimateItemDecision[] @relation("EstimateDecisionActor")
 
   @@map("users")
@@ -141,6 +143,7 @@ model RepairJob {
   parts_used         RepairPartUsed[]
   labor_entries      RepairLaborEntry[]
   inspection_report  InspectionReport?
+  quality_inspections QualityInspectionAttempt[]
 
   @@index([vehicle_id, status])
   @@index([assigned_mechanic_id, status])
@@ -181,6 +184,53 @@ model InspectionFinding {
 
   @@index([inspection_report_id, created_at])
   @@map("inspection_findings")
+}
+
+model QualityInspectionAttempt {
+  id                   String    @id @default(uuid())
+  repair_job_id        String    @map("repair_job_id")
+  estimate_revision_id String    @map("estimate_revision_id")
+  inspector_id         String    @map("inspector_id")
+  submitted_by         String?   @map("submitted_by")
+  attempt_number       Int       @map("attempt_number")
+  status               String    @default("draft")
+  outcome              String?
+  notes                String?
+  started_at           DateTime  @default(now()) @map("started_at")
+  submitted_at         DateTime? @map("submitted_at")
+  created_at           DateTime  @default(now()) @map("created_at")
+  updated_at           DateTime  @updatedAt @map("updated_at")
+
+  repair_job        RepairJob          @relation(fields: [repair_job_id], references: [id])
+  estimate_revision EstimateRevision   @relation(fields: [estimate_revision_id], references: [id])
+  inspector         User               @relation("QualityInspectionInspector", fields: [inspector_id], references: [id])
+  submitter         User?              @relation("QualityInspectionSubmitter", fields: [submitted_by], references: [id])
+  checklist_items   QualityInspectionCheck[]
+
+  @@unique([repair_job_id, attempt_number])
+  @@index([repair_job_id, status, attempt_number])
+  @@index([inspector_id, created_at])
+  @@map("quality_inspection_attempts")
+}
+
+model QualityInspectionCheck {
+  id                        String    @id @default(uuid())
+  attempt_id                String    @map("attempt_id")
+  estimate_revision_item_id String?   @map("estimate_revision_item_id")
+  label                     String
+  is_required               Boolean   @default(true) @map("is_required")
+  result                    String?
+  notes                     String?
+  failure_reason            String?   @map("failure_reason")
+  created_at                DateTime  @default(now()) @map("created_at")
+  updated_at                DateTime  @updatedAt @map("updated_at")
+
+  attempt                QualityInspectionAttempt @relation(fields: [attempt_id], references: [id], onDelete: Cascade)
+  estimate_revision_item EstimateRevisionItem?    @relation(fields: [estimate_revision_item_id], references: [id], onDelete: SetNull)
+
+  @@index([attempt_id, created_at])
+  @@index([estimate_revision_item_id])
+  @@map("quality_inspection_checks")
 }
 
 model RepairPartUsed {
@@ -298,6 +348,7 @@ model EstimateRevision {
 
   estimate RepairEstimate         @relation(fields: [estimate_id], references: [id])
   items    EstimateRevisionItem[]
+  quality_inspections QualityInspectionAttempt[]
 
   @@unique([estimate_id, revision_number])
   @@index([estimate_id, created_at])
@@ -319,6 +370,7 @@ model EstimateRevisionItem {
 
   revision EstimateRevision @relation(fields: [revision_id], references: [id])
   decisions EstimateItemDecision[]
+  quality_checks QualityInspectionCheck[]
 
   @@index([revision_id])
   @@map("estimate_revision_items")
