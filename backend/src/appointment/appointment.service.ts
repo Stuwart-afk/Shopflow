@@ -16,13 +16,19 @@ const BOOKABLE_STATUSES = ['requested', 'confirmed'];
 export class AppointmentService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async audit(actorId: string, action: string, appointmentId: string) {
+  private async audit(
+    actorId: string,
+    action: string,
+    appointmentId: string,
+    details?: string,
+  ) {
     await this.prisma.auditLog.create({
       data: {
         actor_id: actorId,
         action,
         entity_type: 'appointment',
         entity_id: appointmentId,
+        details,
       },
     });
   }
@@ -198,7 +204,7 @@ export class AppointmentService {
   }
 
   async listForStaff() {
-    return this.prisma.appointment.findMany({
+    const appointments = await this.prisma.appointment.findMany({
       include: {
         customer: {
           include: { user: { select: { name: true, email: true } } },
@@ -208,6 +214,25 @@ export class AppointmentService {
       },
       orderBy: { start_at: 'asc' },
     });
+    const history = await this.prisma.auditLog.findMany({
+      where: {
+        entity_type: 'appointment',
+        entity_id: { in: appointments.map((appointment) => appointment.id) },
+      },
+      orderBy: { created_at: 'asc' },
+      select: {
+        id: true,
+        entity_id: true,
+        action: true,
+        details: true,
+        created_at: true,
+        actor: { select: { name: true, role: true } },
+      },
+    });
+    return appointments.map((appointment) => ({
+      ...appointment,
+      history: history.filter((item) => item.entity_id === appointment.id),
+    }));
   }
 
   async createForStaff(actorId: string, dto: CreateStaffAppointmentDto) {
@@ -305,7 +330,10 @@ export class AppointmentService {
     return updated;
   }
 
-  async cancelForStaff(appointmentId: string, actorId: string) {
+  async cancelForStaff(appointmentId: string, actorId: string, reason: string) {
+    if (!reason?.trim()) {
+      throw new BadRequestException('Cancellation reason is required');
+    }
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
       include: { customer: true },
@@ -318,7 +346,7 @@ export class AppointmentService {
     }
     const updated = await this.prisma.appointment.update({
       where: { id: appointmentId },
-      data: { status: 'cancelled' },
+      data: { status: 'cancelled', cancellation_reason: reason.trim() },
       include: {
         customer: {
           include: { user: { select: { name: true, email: true } } },
@@ -327,11 +355,16 @@ export class AppointmentService {
         service: true,
       },
     });
-    await this.audit(actorId, 'appointment_cancelled', appointmentId);
+    await this.audit(
+      actorId,
+      'appointment_cancelled',
+      appointmentId,
+      reason.trim(),
+    );
     await this.notifyCustomer(
       appointment.customer.user_id,
       'appointment_cancelled',
-      'Your ShopFlow appointment was cancelled by the workshop.',
+      `Your ShopFlow appointment was cancelled by the workshop. Reason: ${reason.trim()}`,
     );
     return updated;
   }
