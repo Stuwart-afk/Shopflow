@@ -85,17 +85,17 @@ export default function LoginPage() {
           <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M15.7171 5.92136C15.5033 6.13945 15.3836 6.43265 15.3836 6.73803C15.3836 7.04341 15.5033 7.33661 15.7171 7.5547L17.5838 9.42136C17.8019 9.63513 18.0951 9.75486 18.4004 9.75486C18.7058 9.75486 18.999 9.63513 19.2171 9.42136L22.8408 5.79886C23.2141 5.4232 23.8476 5.5422 23.9876 6.0532C24.3401 7.33522 24.3202 8.69111 23.9302 9.96222C23.5402 11.2333 22.7962 12.3671 21.7854 13.2308C20.7746 14.0945 19.5386 14.6525 18.2222 14.8394C16.9059 15.0264 15.5634 14.8345 14.3521 14.2864L5.12378 23.5147C4.65965 23.9787 4.03022 24.2393 3.37395 24.2392C2.71768 24.239 2.08834 23.9782 1.62436 23.5141C1.16039 23.05 0.899793 22.4206 0.899902 21.7643C0.900012 21.108 1.16082 20.4787 1.62495 20.0147L10.8533 10.7864C10.3051 9.57503 10.1133 8.23263 10.3002 6.91624C10.4871 5.59985 11.0451 4.36392 11.9088 3.35308C12.7726 2.34224 13.9063 1.59829 15.1774 1.20829C16.4485 0.818295 17.8044 0.798375 19.0864 1.15086C19.5974 1.29086 19.7164 1.9232 19.3419 2.29886L15.7171 5.92136Z" strokeWidth="1.8" strokeLinecap="round" stroke="#245FF2" />
           </svg>
-          <span className="text-white text-2xl font-bold font-['Inter'] leading-8">ShopFlow.</span>
+          <span className="text-white text-2xl font-bold leading-8">ShopFlow.</span>
         </div>
 
 
 
         {/* Hero Text */}
         <div className="flex flex-col gap-5">
-          <h1 className="text-white text-4xl xl:text-5xl font-bold font-['Inter'] leading-tight xl:leading-[1.45]">
+          <h1 className="text-white text-4xl xl:text-5xl font-bold leading-tight xl:leading-[1.3]">
             A clearer view of every repair.
           </h1>
-          <p className="text-slate-400 text-base font-normal font-['Inter'] leading-6">
+          <p className="text-slate-300 text-base font-normal leading-relaxed">
             From the first booking to the final handoff. Keep your workshop
             moving with one connected job record.
           </p>
@@ -110,10 +110,10 @@ export default function LoginPage() {
             </svg>
 
             <div className="flex flex-col gap-[5px]">
-              <span className="text-white text-base font-bold font-['Inter'] leading-5">
+              <span className="text-white text-base font-bold leading-snug">
                 Schedule with confidence
               </span>
-              <span className="text-slate-400 text-xs font-normal font-['Inter'] leading-4">
+              <span className="text-slate-300 text-xs font-normal leading-relaxed">
                 Hours, service time and bay capacity.
               </span>
             </div>
@@ -125,10 +125,10 @@ export default function LoginPage() {
             </svg>
 
             <div className="flex flex-col gap-[5px]">
-              <span className="text-white text-base font-bold font-['Inter'] leading-5">
+              <span className="text-white text-base font-bold leading-snug">
                 Track every handoff
               </span>
-              <span className="text-slate-400 text-xs font-normal font-['Inter'] leading-4">
+              <span className="text-slate-300 text-xs font-normal leading-relaxed">
                 Controlled stages. A complete audit trail.
               </span>
             </div>
@@ -140,10 +140,10 @@ export default function LoginPage() {
             </svg>
 
             <div className="flex flex-col gap-[5px]">
-              <span className="text-white text-base font-bold font-['Inter'] leading-5">
+              <span className="text-white text-base font-bold leading-snug">
                 Keep customers informed
               </span>
-              <span className="text-slate-400 text-xs font-normal font-['Inter'] leading-4">
+              <span className="text-slate-300 text-xs font-normal leading-relaxed">
                 Approvals and updates, without the guesswork.
               </span>
             </div>
@@ -162,7 +162,7 @@ export default function LoginPage() {
           <div className="sf-kicker rounded-full bg-indigo-50 px-3 py-1">W01 / STAFF ACCESS</div>
           <a
             href="mailto:support@santosautocare.ph"
-            className="text-slate-500 text-xs font-normal font-['Inter'] leading-4 hover:text-blue-600 transition-colors"
+            className="text-slate-600 text-xs font-medium leading-relaxed hover:text-blue-600 transition-colors"
           >
             Need help?
           </a>
@@ -170,7 +170,7 @@ export default function LoginPage() {
 
         {/* Heading */}
         <div className="flex flex-col gap-2.5">
-          <h2 className="text-slate-800 text-3xl sm:text-4xl font-bold font-['Inter'] leading-tight">
+          <h2 className="text-slate-800 text-3xl sm:text-4xl font-bold leading-tight">
             Welcome to your workday.
           </h2>
         </div>
@@ -179,10 +179,10 @@ export default function LoginPage() {
         <form onSubmit={handleLogin} className="w-full flex flex-col gap-4">
 
           {/* Email */}
-          <div className="flex flex-col gap-[5px]">
+          <div className="flex flex-col gap-1.5">
             <label
               htmlFor="email"
-              className="text-slate-500 text-xs font-bold font-['Inter'] leading-4"
+              className="text-slate-600 text-xs font-semibold leading-snug"
             >
               Work email
             </label>
@@ -195,15 +195,15 @@ export default function LoginPage() {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@role.com"
               required
-              className="w-full min-h-11 p-2.5 bg-white rounded-lg outline outline-1 outline-offset-[-1px] outline-slate-200 text-slate-800 text-sm font-normal font-['Inter'] leading-5 focus:outline-blue-600 focus:outline-2"
+              className="w-full min-h-12 px-3.5 py-2.5 bg-white rounded-lg outline outline-1 outline-offset-[-1px] outline-slate-200 text-slate-800 text-sm font-normal leading-relaxed focus:outline-blue-600 focus:outline-2"
             />
           </div>
 
           {/* Password */}
-          <div className="flex flex-col gap-[5px]">
+          <div className="flex flex-col gap-1.5">
             <label
               htmlFor="password"
-              className="text-slate-500 text-xs font-bold font-['Inter'] leading-4"
+              className="text-slate-600 text-xs font-semibold leading-snug"
             >
               Password
             </label>
@@ -216,18 +216,18 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
               required
-              className="w-full min-h-11 p-2.5 bg-white rounded-lg outline outline-1 outline-offset-[-1px] outline-slate-200 text-slate-800 text-sm font-normal font-['Inter'] leading-5 focus:outline-blue-600 focus:outline-2"
+              className="w-full min-h-12 px-3.5 py-2.5 bg-white rounded-lg outline outline-1 outline-offset-[-1px] outline-slate-200 text-slate-800 text-sm font-normal leading-relaxed focus:outline-blue-600 focus:outline-2"
             />
           </div>
 
           {/* Remember Device / Forgot Password */}
           <div className="flex flex-wrap justify-between items-center gap-3">
-            <label className="flex items-center gap-1.5 cursor-pointer">
+            <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 className="size-4 accent-blue-600"
               />
-              <span className="text-slate-800 text-xs font-normal font-['Inter'] leading-5">
+              <span className="text-slate-700 text-xs font-normal leading-relaxed">
                 Remember this device
               </span>
             </label>
@@ -235,7 +235,7 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => { setResetMode(true); setResetMessage(''); setError(''); }}
-              className="text-blue-600 text-xs font-normal font-['Inter'] leading-4 hover:underline"
+              className="text-blue-600 text-xs font-medium leading-relaxed hover:underline"
             >
               Forgot password?
             </button>
@@ -245,19 +245,19 @@ export default function LoginPage() {
             <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-100 space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-slate-800 text-sm font-bold">Reset your password</p>
-                <button type="button" onClick={() => setResetMode(false)} className="text-slate-500 text-xs">Close</button>
+                <button type="button" onClick={() => setResetMode(false)} className="text-slate-600 text-xs font-medium">Close</button>
               </div>
-              <p className="text-slate-500 text-xs leading-5">Request a secure, expiring reset token for this staff account.</p>
+              <p className="text-slate-600 text-xs leading-relaxed">Request a secure, expiring reset token for this staff account.</p>
               {!resetToken ? (
-                <button type="button" onClick={handleRequestReset} disabled={loading} className="w-full min-h-10 bg-blue-600 rounded-lg text-white text-sm font-bold disabled:opacity-50">{loading ? 'Creating token...' : 'Create reset token'}</button>
+                <button type="button" onClick={handleRequestReset} disabled={loading} className="w-full min-h-11 bg-blue-600 rounded-lg text-white text-sm font-bold disabled:opacity-50">{loading ? 'Creating token...' : 'Create reset token'}</button>
               ) : (
                 <>
-                  <input value={resetToken} onChange={(e) => setResetToken(e.target.value)} placeholder="Reset token" className="w-full min-h-11 p-2.5 bg-white rounded-lg outline outline-1 outline-slate-200 text-slate-800 text-sm" />
-                  <input type="password" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder="New password (8+ characters)" className="w-full min-h-11 p-2.5 bg-white rounded-lg outline outline-1 outline-slate-200 text-slate-800 text-sm" />
-                  <button type="button" onClick={handleResetPassword} disabled={loading} className="w-full min-h-10 bg-blue-600 rounded-lg text-white text-sm font-bold disabled:opacity-50">{loading ? 'Updating...' : 'Reset password'}</button>
+                  <input value={resetToken} onChange={(e) => setResetToken(e.target.value)} placeholder="Reset token" className="w-full min-h-11 p-3 bg-white rounded-lg outline outline-1 outline-slate-200 text-slate-800 text-sm" />
+                  <input type="password" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder="New password (8+ characters)" className="w-full min-h-11 p-3 bg-white rounded-lg outline outline-1 outline-slate-200 text-slate-800 text-sm" />
+                  <button type="button" onClick={handleResetPassword} disabled={loading} className="w-full min-h-11 bg-blue-600 rounded-lg text-white text-sm font-bold disabled:opacity-50">{loading ? 'Updating...' : 'Reset password'}</button>
                 </>
               )}
-              {resetMessage && <p className="text-blue-700 text-xs leading-5">{resetMessage}</p>}
+              {resetMessage && <p className="text-blue-700 text-xs leading-relaxed">{resetMessage}</p>}
             </div>
           )}
 
@@ -267,7 +267,7 @@ export default function LoginPage() {
               role="alert"
               className="p-3 bg-red-50 rounded-lg border border-red-100"
             >
-              <span className="text-red-600 text-xs font-normal font-['Inter'] leading-5">
+              <span className="text-red-700 text-xs font-medium leading-relaxed">
                 {error}
               </span>
             </div>
@@ -277,9 +277,9 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full min-h-11 px-3.5 bg-blue-600 rounded-lg outline outline-1 outline-offset-[-1px] outline-blue-600 flex justify-center items-center hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="w-full min-h-12 px-4 bg-blue-600 rounded-lg outline outline-1 outline-offset-[-1px] outline-blue-600 flex justify-center items-center hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            <span className="text-white text-sm font-bold font-['Inter'] leading-5">
+            <span className="text-white text-sm font-bold leading-5">
               {loading ? 'Signing in...' : 'Sign in securely →'}
             </span>
           </button>
@@ -290,7 +290,7 @@ export default function LoginPage() {
           <div className="size-4 relative shrink-0">
             <div className="w-2.5 h-3.5 left-[2.67px] top-[1.33px] absolute outline outline-2 outline-offset-[-0.90px] outline-slate-500 rounded-sm" />
           </div>
-          <span className="text-slate-500 text-xs font-normal font-['Inter'] leading-4">
+          <span className="text-slate-600 text-xs font-normal leading-relaxed">
             Staff-only access · Activity is recorded
           </span>
         </div>
