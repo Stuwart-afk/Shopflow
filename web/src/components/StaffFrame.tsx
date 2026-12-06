@@ -72,10 +72,10 @@ export default function StaffFrame({
         : "Workshop operations";
   const detail =
     role === "admin"
-      ? "All role oversight · live data"
+      ? "All role oversight "
       : role === "inspector"
-        ? "Initial & final QC · live data"
-        : "Service advisor · live database";
+        ? "Initial & final QC "
+        : "Service advisor";
   const roleBadge =
     role === "admin"
       ? "Admin"
@@ -102,19 +102,19 @@ export default function StaffFrame({
             </span>
             <span>ShopFlow.</span>
           </Link>
-          <div className="mt-7 rounded-xl bg-white/5 px-3.5 py-3 text-xs">
+          <div className="mt-7 rounded-xl bg-white/5 px-3.5 py-3 text-sm">
             <b className="text-white">{label}</b>
-            <div className="mt-1 text-slate-400">{detail}</div>
+            <div className="mt-1 text-xs text-slate-300">{detail}</div>
           </div>
           <nav className="mt-6 space-y-1.5">
             {items.map(([name, href]) => (
               <Link
                 key={name}
                 href={href}
-                className={`block rounded-xl px-4 py-2.5 text-xs ${
+                className={`block rounded-xl px-4 py-2.5 text-sm ${
                   active === name
                     ? "bg-blue-600 font-bold text-white shadow-lg shadow-blue-950/20"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    : "font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
                 }`}
               >
                 {name}
@@ -122,9 +122,9 @@ export default function StaffFrame({
             ))}
           </nav>
           {userName && (
-            <div className="mt-auto border-t border-white/10 px-2 pt-4 text-xs">
+            <div className="mt-auto border-t border-white/10 px-2 pt-4 text-sm">
               <div className="font-bold text-white">{userName}</div>
-              <div className="mt-0.5 text-[11px] text-slate-400">{roleBadge}</div>
+              <div className="mt-0.5 text-xs text-slate-300">{roleBadge}</div>
             </div>
           )}
         </aside>
@@ -132,7 +132,7 @@ export default function StaffFrame({
           <header className="sf-topbar flex items-center justify-between px-5 py-3.5 lg:px-8">
             <div className="flex items-center gap-3">
               <span className="font-bold text-slate-900 lg:hidden">ShopFlow.</span>
-              <span className="hidden rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-600 sm:inline-flex">
+              <span className="hidden rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 sm:inline-flex">
                 {roleBadge}
               </span>
               {userName && (
