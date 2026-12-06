@@ -24,6 +24,7 @@ model User {
   audit_logs                   AuditLog[]           @relation("AuditActor")
   password_reset_tokens        PasswordResetToken[]
   submitted_inspection_reports InspectionReport[]   @relation("InspectionSubmitter")
+  estimate_item_decisions     EstimateItemDecision[] @relation("EstimateDecisionActor")
 
   @@map("users")
 }
@@ -189,12 +190,14 @@ model RepairPartUsed {
   part_number   String?  @map("part_number")
   quantity      Int      @default(1)
   notes         String?
+  estimate_revision_item_id String? @map("estimate_revision_item_id")
   created_by    String   @map("created_by")
   created_at    DateTime @default(now()) @map("created_at")
 
   repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
 
   @@index([repair_job_id, created_at])
+  @@index([estimate_revision_item_id])
   @@map("repair_parts_used")
 }
 
@@ -204,12 +207,14 @@ model RepairLaborEntry {
   description    String
   minutes_worked Int      @map("minutes_worked")
   notes          String?
+  estimate_revision_item_id String? @map("estimate_revision_item_id")
   created_by     String   @map("created_by")
   created_at     DateTime @default(now()) @map("created_at")
 
   repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
 
   @@index([repair_job_id, created_at])
+  @@index([estimate_revision_item_id])
   @@map("repair_labor_entries")
 }
 
@@ -309,8 +314,11 @@ model EstimateRevisionItem {
   source_type   String @default("documented_requirement") @map("source_type")
   source_id     String? @map("source_id")
   source_label  String @default("Legacy estimate item") @map("source_label")
+  decision      String @default("pending")
+  decision_at   DateTime? @map("decision_at")
 
   revision EstimateRevision @relation(fields: [revision_id], references: [id])
+  decisions EstimateItemDecision[]
 
   @@index([revision_id])
   @@map("estimate_revision_items")
@@ -328,6 +336,20 @@ model Notification {
 
   @@index([user_id, created_at])
   @@map("notifications")
+}
+
+model EstimateItemDecision {
+  id               String   @id @default(uuid())
+  revision_item_id String   @map("revision_item_id")
+  decision         String
+  decided_by       String   @map("decided_by")
+  decided_at       DateTime @default(now()) @map("decided_at")
+
+  revision_item EstimateRevisionItem @relation(fields: [revision_item_id], references: [id])
+  actor         User @relation("EstimateDecisionActor", fields: [decided_by], references: [id])
+
+  @@index([revision_item_id, decided_at])
+  @@map("estimate_item_decisions")
 }
 
 model AuditLog {
