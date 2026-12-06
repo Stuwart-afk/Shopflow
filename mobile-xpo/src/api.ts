@@ -163,6 +163,61 @@ export const api = {
     );
     return response.data;
   },
+  async getQualityInspectionContext(id: string) {
+    const response = await client.get(`/repair-jobs/${id}/quality-inspections`, {
+      headers: await authHeaders(),
+    });
+    return response.data;
+  },
+  async startQualityInspection(id: string) {
+    const response = await client.post(
+      `/repair-jobs/${id}/quality-inspections/start`,
+      {},
+      { headers: await authHeaders() },
+    );
+    return response.data;
+  },
+  async updateQualityInspection(
+    id: string,
+    attemptId: string,
+    payload: {
+      notes?: string;
+      checklist_items?: {
+        id: string;
+        result?: "pass" | "fail";
+        notes?: string;
+        failure_reason?: string | null;
+      }[];
+    },
+  ) {
+    const response = await client.patch(
+      `/repair-jobs/${id}/quality-inspections/${attemptId}`,
+      payload,
+      { headers: await authHeaders() },
+    );
+    return response.data;
+  },
+  async addQualityInspectionCheck(
+    id: string,
+    attemptId: string,
+    label: string,
+    is_required = true,
+  ) {
+    const response = await client.post(
+      `/repair-jobs/${id}/quality-inspections/${attemptId}/checks`,
+      { label, is_required },
+      { headers: await authHeaders() },
+    );
+    return response.data;
+  },
+  async submitQualityInspection(id: string, attemptId: string) {
+    const response = await client.post(
+      `/repair-jobs/${id}/quality-inspections/${attemptId}/submit`,
+      {},
+      { headers: await authHeaders() },
+    );
+    return response.data;
+  },
   async updateRepairStatus(
     id: string,
     status: string,
