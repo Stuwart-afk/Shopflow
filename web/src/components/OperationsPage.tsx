@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import StaffFrame from "@/components/StaffFrame";
+import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
 
 const labels: Record<string, string> = {
   requested: "Requested",
@@ -89,6 +90,9 @@ export default function OperationsPage({
   const [assignmentError, setAssignmentError] = useState("");
   const [assignmentSaving, setAssignmentSaving] = useState(false);
   const [schedulingJobId, setSchedulingJobId] = useState<string | null>(null);
+  const [deliveryJob, setDeliveryJob] = useState<any>(null);
+  const [deliverySaving, setDeliverySaving] = useState(false);
+  const [deliveryError, setDeliveryError] = useState("");
   const [todayKey, setTodayKey] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
@@ -124,6 +128,26 @@ export default function OperationsPage({
     setSchedulingJobId(jobId);
     await action(() => staffApi.updateRepairJobStatus(jobId, "scheduled"));
     setSchedulingJobId(null);
+  };
+  const saveDelivery = async (payload: {
+    recipient_type: "registered_customer" | "authorized_representative";
+    recipient_name: string;
+    recipient_relationship?: string;
+    identity_verification_method: "government_id_sighted" | "customer_account_match" | "pickup_authorization" | "other";
+    advisor_confirmed_identity: boolean;
+  }) => {
+    if (!deliveryJob) return;
+    setDeliverySaving(true);
+    setDeliveryError("");
+    try {
+      await staffApi.completeDelivery(deliveryJob.id, payload);
+      setDeliveryJob(null);
+      await load();
+    } catch (e: any) {
+      setDeliveryError(e?.response?.data?.message || "Unable to record delivery.");
+    } finally {
+      setDeliverySaving(false);
+    }
   };
   const openAssignment = (job: any) => {
     setAssignmentJob(job);
@@ -487,6 +511,23 @@ export default function OperationsPage({
                           Return to work →
                         </button>
                       )}
+                      {kind === "quality" && j.status === "ready_for_pickup" && j.quality_inspections?.[0]?.outcome === "passed" && (
+                        <button
+                          type="button"
+                          onClick={() => { setDeliveryJob(j); setDeliveryError(""); }}
+                          className="mt-2 block rounded bg-emerald-700 px-3 py-2 font-bold text-white hover:bg-emerald-800"
+                        >
+                          Review final work & record delivery
+                        </button>
+                      )}
+                      {kind === "quality" && j.status === "delivered" && j.delivery && (
+                        <div className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50 p-2 text-[11px] text-emerald-900">
+                          <b>Delivered {new Date(j.delivery.delivered_at).toLocaleString()}</b>
+                          <div>Recipient: {j.delivery.recipient_name} · {j.delivery.recipient_type === "registered_customer" ? "Registered customer" : "Authorized representative"}</div>
+                          {j.delivery.advisor?.name && <div>Responsible advisor: {j.delivery.advisor.name}</div>}
+                          <div>Identity attested · {j.delivery.identity_verification_method.replaceAll("_", " ")}</div>
+                        </div>
+                      )}
                       {kind === "quality" && j.quality_inspections?.[0] && (
                         <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-[11px]">
                           <b>Attempt {j.quality_inspections[0].attempt_number}</b>
@@ -688,6 +729,15 @@ export default function OperationsPage({
               </div>
             </div>
           </div>
+        )}
+        {deliveryJob && (
+          <VehicleDeliveryDialog
+            job={deliveryJob}
+            isSaving={deliverySaving}
+            error={deliveryError}
+            onClose={() => { if (!deliverySaving) setDeliveryJob(null); }}
+            onSubmit={saveDelivery}
+          />
         )}
       </main>
     </StaffFrame>
