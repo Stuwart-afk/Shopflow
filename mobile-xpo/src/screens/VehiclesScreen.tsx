@@ -25,14 +25,20 @@ export default function VehiclesScreen({ navigation }: any) {
   const fetchData = useCallback(async () => {
     try {
       setError('');
-      const [vehicleList, jobs, completedHistory] = await Promise.all([
+      const [vehicleList, jobs, historyBundle] = await Promise.all([
         api.getVehicles(),
         api.getRepairJobs(),
         api.getServiceHistory(),
       ]);
-      setVehicles(vehicleList);
-      setActiveJobs(jobs.filter(isOpenJob));
-      setHistory(completedHistory);
+      setVehicles(Array.isArray(vehicleList) ? vehicleList : []);
+      setActiveJobs(Array.isArray(jobs) ? jobs.filter(isOpenJob) : []);
+      setHistory(
+        Array.isArray(historyBundle)
+          ? historyBundle
+          : Array.isArray(historyBundle?.repairs)
+            ? historyBundle.repairs
+            : [],
+      );
     } catch {
       setError('Could not load your vehicle information. Pull down to try again.');
     } finally {
