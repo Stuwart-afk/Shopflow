@@ -131,56 +131,182 @@ export class OperationsService {
       where: { user_id: userId },
     });
     if (!customer) throw new ForbiddenException('Customer profile not found');
-    return this.prisma.repairJob.findMany({
-      where: {
-        vehicle: { customer_id: customer.id },
-        status: { in: ['delivered', 'cancelled'] },
-      },
-      select: {
-        id: true,
-        job_number: true,
-        status: true,
-        work_performed: true,
-        delivered_at: true,
-        updated_at: true,
-        vehicle: { select: { make: true, model: true, year: true, plate_number: true } },
-        appointment: { select: { service: { select: { name: true } } } },
-        estimate: {
-          select: {
-            revisions: {
-              take: 1,
-              orderBy: { revision_number: 'desc' },
-              select: {
-                revision_number: true,
-                items: {
-                  where: { decision: 'approved' },
-                  select: { id: true, description: true, quantity: true, unit_price: true, item_type: true },
+    const [vehicles, appointments, jobs] = await Promise.all([
+      this.prisma.vehicle.findMany({
+        where: { customer_id: customer.id },
+        select: { id: true, make: true, model: true, year: true, plate_number: true },
+        orderBy: { created_at: 'asc' },
+      }),
+      this.prisma.appointment.findMany({
+        where: { customer_id: customer.id },
+        select: {
+          id: true,
+          vehicle_id: true,
+          start_at: true,
+          end_at: true,
+          status: true,
+          notes: true,
+          cancellation_reason: true,
+          vehicle: { select: { id: true, make: true, model: true, year: true, plate_number: true } },
+          service: { select: { id: true, name: true, description: true } },
+        },
+        orderBy: { start_at: 'desc' },
+      }),
+      this.prisma.repairJob.findMany({
+        where: { vehicle: { customer_id: customer.id } },
+        select: {
+          id: true,
+          job_number: true,
+          vehicle_id: true,
+          status: true,
+          work_performed: true,
+          completed_at: true,
+          updated_at: true,
+          vehicle: { select: { id: true, make: true, model: true, year: true, plate_number: true } },
+          appointment: {
+            select: {
+              id: true,
+              start_at: true,
+              end_at: true,
+              status: true,
+              service: { select: { id: true, name: true, description: true } },
+            },
+          },
+          assigned_mechanic: { select: { id: true, name: true, role: true } },
+          inspection_report: {
+            select: {
+              id: true,
+              status: true,
+              submitted_at: true,
+              findings: {
+                select: {
+                  id: true,
+                  component: true,
+                  description: true,
+                  result: true,
+                  severity: true,
+                  recommendation: true,
+                  source: true,
                 },
+                orderBy: { created_at: 'asc' },
               },
             },
           },
+          estimate: {
+            select: {
+              revisions: {
+                select: {
+                  id: true,
+                  revision_number: true,
+                  status: true,
+                  customer_decision_at: true,
+                  items: {
+                    select: {
+                      id: true,
+                      description: true,
+                      quantity: true,
+                      unit_price: true,
+                      item_type: true,
+                      source_type: true,
+                      source_label: true,
+                      decision: true,
+                      decisions: {
+                        select: { decision: true, decided_at: true },
+                        orderBy: { decided_at: 'asc' },
+                      },
+                    },
+                  },
+                },
+                orderBy: { revision_number: 'asc' },
+              },
+            },
+          },
+          parts_used: {
+            select: { id: true, part_name: true, part_number: true, quantity: true, estimate_revision_item_id: true, created_at: true },
+            orderBy: { created_at: 'asc' },
+          },
+          labor_entries: {
+            select: { id: true, description: true, minutes_worked: true, estimate_revision_item_id: true, created_at: true },
+            orderBy: { created_at: 'asc' },
+          },
+          quality_inspections: {
+            select: {
+              id: true,
+              attempt_number: true,
+              status: true,
+              outcome: true,
+              submitted_at: true,
+              estimate_revision_id: true,
+              checklist_items: { select: { id: true, label: true, result: true }, orderBy: { created_at: 'asc' } },
+            },
+            orderBy: { attempt_number: 'asc' },
+          },
+          delivery: {
+            select: { delivered_at: true, recipient_type: true, recipient_name: true, recipient_relationship: true },
+          },
+          notes: {
+            where: { visibility: 'customer' },
+            select: { id: true, note: true, created_at: true },
+            orderBy: { created_at: 'asc' },
+          },
         },
-        parts_used: {
-          select: { id: true, part_name: true, part_number: true, quantity: true, created_at: true },
-          orderBy: { created_at: 'asc' },
-        },
-        labor_entries: {
-          select: { id: true, description: true, minutes_worked: true, created_at: true },
-          orderBy: { created_at: 'asc' },
-        },
-        delivery: { select: { delivered_at: true } },
-        notes: {
-          where: { visibility: 'customer' },
-          select: { id: true, note: true, created_at: true, visibility: true },
-          orderBy: { created_at: 'asc' },
-        },
-        status_history: {
-          select: { new_status: true, changed_at: true },
-          orderBy: { changed_at: 'asc' },
-        },
-      },
-      orderBy: { updated_at: 'desc' },
-    });
+        orderBy: { updated_at: 'desc' },
+      }),
+    ]);
+
+    return {
+      vehicles,
+      appointments,
+      repairs: jobs.map((job) => {
+        const passedAttempts = job.quality_inspections.filter(
+          (attempt) => attempt.status === 'submitted' && attempt.outcome === 'passed',
+        );
+        const authorizedRevisionId =
+          passedAttempts.at(-1)?.estimate_revision_id ??
+          job.estimate?.revisions.find((revision) => revision.status === 'approved')?.id ??
+          null;
+        const authorizedRevision =
+          job.estimate?.revisions.find((revision) => revision.id === authorizedRevisionId) ?? null;
+        const items = authorizedRevision?.items ?? [];
+        const recommendations = items.map((item) => ({
+          id: item.id,
+          description: item.description,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          item_type: item.item_type,
+          source_type: item.source_type,
+          source_label: item.source_label,
+          decision: item.decisions.at(-1)?.decision ?? item.decision,
+        }));
+        return {
+          id: job.id,
+          job_number: job.job_number,
+          vehicle_id: job.vehicle_id,
+          vehicle: job.vehicle,
+          status: job.status,
+          completed_at: job.completed_at,
+          updated_at: job.updated_at,
+          appointment: job.appointment,
+          mechanic: job.assigned_mechanic,
+          initial_inspection: job.inspection_report?.status === 'submitted' ? job.inspection_report : null,
+          estimate: authorizedRevision
+            ? { revision_number: authorizedRevision.revision_number, revision_id: authorizedRevision.id }
+            : null,
+          recommendations: {
+            approved: recommendations.filter((item) => item.decision === 'approved'),
+            rejected: recommendations.filter((item) => item.decision === 'rejected'),
+            deferred: recommendations.filter((item) => item.decision === 'deferred'),
+          },
+          completed_work: job.status === 'delivered' ? job.work_performed : null,
+          parts_used: job.status === 'delivered' ? job.parts_used : [],
+          labor_performed: job.status === 'delivered' ? job.labor_entries : [],
+          quality_inspections: job.quality_inspections,
+          final_quality_result: passedAttempts.at(-1)?.outcome ?? job.quality_inspections.at(-1)?.outcome ?? null,
+          service_notes: job.notes,
+          delivery: job.status === 'delivered' ? job.delivery : null,
+        };
+      }),
+    };
   }
 
   auditLogs() {
