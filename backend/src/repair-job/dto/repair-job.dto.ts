@@ -43,6 +43,10 @@ export class AssignRepairJobDto {
   @IsUUID() mechanic_id: string;
 }
 
+export class AssignInspectorDto {
+  @IsUUID() inspector_id: string;
+}
+
 export class RepairPartDto {
   @IsString() @MaxLength(200) part_name: string;
   @IsOptional() @IsString() @MaxLength(100) part_number?: string;
