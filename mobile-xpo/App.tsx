@@ -10,6 +10,7 @@ import BookServiceScreen from "./src/screens/BookServiceScreen";
 import PickTimeScreen from "./src/screens/PickTimeScreen";
 import BookingConfirmationScreen from "./src/screens/BookingConfirmationScreen";
 import RepairTrackingScreen from "./src/screens/RepairTrackingScreen";
+import EstimateReviewScreen from "./src/screens/EstimateReviewScreen";
 import MechanicDashboardScreen from "./src/screens/MechanicDashboardScreen";
 import InspectorDashboardScreen from "./src/screens/InspectorDashboardScreen";
 import InspectionReportScreen from "./src/screens/InspectionReportScreen";
@@ -33,6 +34,7 @@ export default function App() {
           component={BookingConfirmationScreen}
         />
         <Stack.Screen name="RepairTracking" component={RepairTrackingScreen} />
+        <Stack.Screen name="EstimateReview" component={EstimateReviewScreen} />
         <Stack.Screen
           name="MechanicDashboard"
           component={MechanicDashboardScreen}

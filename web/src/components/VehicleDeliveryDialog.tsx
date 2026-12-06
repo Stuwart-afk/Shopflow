@@ -21,8 +21,9 @@ type Props = {
 const money = (value: number) => `₱${value.toLocaleString()}`;
 
 export default function VehicleDeliveryDialog({ job, isSaving, error, onClose, onSubmit }: Props) {
+  const registeredName = job.appointment?.customer?.user?.name || "";
   const [recipientType, setRecipientType] = useState<DeliveryPayload["recipient_type"]>("registered_customer");
-  const [recipientName, setRecipientName] = useState("");
+  const [recipientName, setRecipientName] = useState(registeredName);
   const [relationship, setRelationship] = useState("");
   const [verificationMethod, setVerificationMethod] = useState<DeliveryPayload["identity_verification_method"]>("government_id_sighted");
   const [identityConfirmed, setIdentityConfirmed] = useState(false);

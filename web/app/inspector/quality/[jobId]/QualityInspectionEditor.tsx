@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import StaffFrame from "@/components/StaffFrame";
 import { staffApi } from "@/lib/api";
+import {
+  currentEstimateItems,
+  statusBadgeClass,
+  statusLabel,
+} from "@/lib/workflow";
 
 type Check = {
   id: string;
@@ -35,13 +41,18 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
       setNotes(latest?.notes ?? "");
       setError("");
     } catch (requestError: any) {
-      setError(requestError.response?.data?.message || "Unable to load final inspection.");
+      setError(
+        requestError.response?.data?.message ||
+          "Unable to load final inspection.",
+      );
     } finally {
       setLoading(false);
     }
   }, [jobId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const start = async () => {
     setSaving(true);
@@ -50,18 +61,26 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
       await staffApi.startQualityInspection(jobId);
       await load();
     } catch (requestError: any) {
-      setError(requestError.response?.data?.message || "Unable to start final inspection.");
+      setError(
+        requestError.response?.data?.message ||
+          "Unable to start final inspection.",
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const canEdit = job?.status === "quality_check" && attempt?.status === "draft";
-  const canStart = job?.status === "completed_for_quality_check" ||
+  const canStart =
+    job?.status === "completed_for_quality_check" ||
     (job?.status === "quality_check" && !attempt);
 
   const updateCheck = (index: number, patch: Partial<Check>) =>
-    setChecks((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
+    setChecks((items) =>
+      items.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, ...patch } : item,
+      ),
+    );
 
   const saveDraft = async () => {
     if (!attempt || !canEdit) return false;
@@ -74,7 +93,8 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
           id: check.id,
           ...(check.result ? { result: check.result } : {}),
           notes: check.notes ?? "",
-          failure_reason: check.result === "pass" ? null : check.failure_reason ?? null,
+          failure_reason:
+            check.result === "pass" ? null : check.failure_reason ?? null,
         })),
       });
       setAttempt(saved);
@@ -82,7 +102,9 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
       setMessage("Draft saved.");
       return true;
     } catch (requestError: any) {
-      setError(requestError.response?.data?.message || "Unable to save the draft.");
+      setError(
+        requestError.response?.data?.message || "Unable to save the draft.",
+      );
       return false;
     } finally {
       setSaving(false);
@@ -93,12 +115,18 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
     if (!attempt || !extraLabel.trim()) return;
     setSaving(true);
     try {
-      const saved = await staffApi.addQualityInspectionCheck(jobId, attempt.id, extraLabel.trim());
+      const saved = await staffApi.addQualityInspectionCheck(
+        jobId,
+        attempt.id,
+        extraLabel.trim(),
+      );
       setAttempt(saved);
       setChecks(saved.checklist_items ?? []);
       setExtraLabel("");
     } catch (requestError: any) {
-      setError(requestError.response?.data?.message || "Unable to add the check.");
+      setError(
+        requestError.response?.data?.message || "Unable to add the check.",
+      );
     } finally {
       setSaving(false);
     }
@@ -110,61 +138,291 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
       setError("Mark every required check pass or fail before submitting.");
       return;
     }
-    if (checks.some((check) => check.result === "fail" && (check.failure_reason ?? "").trim().length < 15)) {
-      setError("Each failed check needs a meaningful reason of at least 15 characters.");
+    if (
+      checks.some(
+        (check) =>
+          check.result === "fail" &&
+          (check.failure_reason ?? "").trim().length < 15,
+      )
+    ) {
+      setError(
+        "Each failed check needs a meaningful reason of at least 15 characters.",
+      );
       return;
     }
-    if (!window.confirm("Submit this final inspection? The attempt will be locked.")) return;
+    if (!window.confirm("Submit this final inspection? The attempt will be locked.")) {
+      return;
+    }
     const saved = await saveDraft();
     if (!saved) return;
     setSaving(true);
     try {
       const submitted = await staffApi.submitQualityInspection(jobId, attempt.id);
-      setMessage(submitted.outcome === "passed" ? "Inspection passed; job is ready for pickup." : "Inspection failed; job returned for corrections.");
+      setMessage(
+        submitted.outcome === "passed"
+          ? "Inspection passed; job is ready for pickup."
+          : "Inspection failed; job returned for corrections.",
+      );
       await load();
     } catch (requestError: any) {
-      setError(requestError.response?.data?.message || "Unable to submit final inspection.");
+      setError(
+        requestError.response?.data?.message ||
+          "Unable to submit final inspection.",
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) return <main className="sf-page p-8">Loading final inspection...</main>;
+  const approvedScope = currentEstimateItems(job).filter(
+    (item: any) => item.decision === "approved",
+  );
 
   return (
-    <main className="sf-page min-h-screen p-5 lg:p-10">
-      <div className="mx-auto max-w-5xl">
-        <Link href="/inspector/dashboard" className="text-xs font-bold text-blue-600">← Back to assigned inspections</Link>
-        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="sf-kicker">W01 / final quality inspection</div>
-            <h1 className="mt-2 text-3xl font-bold">Final inspection</h1>
-            <p className="mt-1 text-sm text-slate-500">{job?.job_number} · {job?.vehicle?.make} {job?.vehicle?.model} · {job?.vehicle?.plate_number}</p>
+    <StaffFrame role="inspector" active="Assigned inspections">
+      <main className="sf-page p-5 lg:p-8 xl:p-10">
+        <div className="mx-auto max-w-5xl">
+          <Link
+            href="/inspector/dashboard"
+            className="text-xs font-bold text-blue-600 hover:underline"
+          >
+            ← Back to assigned inspections
+          </Link>
+
+          <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="sf-kicker">W01 / final quality inspection</div>
+              <h1 className="mt-2 text-3xl font-bold tracking-tight">
+                Final inspection
+              </h1>
+              <p className="mt-1 text-sm text-slate-500">
+                {job?.job_number} · {job?.vehicle?.make} {job?.vehicle?.model} ·{" "}
+                {job?.vehicle?.plate_number}
+              </p>
+            </div>
+            {job?.status && (
+              <span className={statusBadgeClass(job.status)}>
+                {statusLabel(job.status)}
+              </span>
+            )}
           </div>
-          <span className="rounded-full bg-teal-50 px-3 py-2 text-xs font-bold capitalize text-teal-700">{String(job?.status ?? "").replaceAll("_", " ")}</span>
+
+          {error && (
+            <div className="mt-5 rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
+              {error}
+            </div>
+          )}
+          {message && (
+            <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-3.5 text-sm text-emerald-700">
+              {message}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="sf-card mt-6 p-8 text-sm text-slate-500">
+              Loading final inspection...
+            </div>
+          ) : (
+            <>
+              <section className="sf-card mt-6 grid gap-4 p-5 md:grid-cols-2">
+                <div>
+                  <div className="sf-kicker">Approved work scope</div>
+                  {approvedScope.length ? (
+                    <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
+                      {approvedScope.map((item: any) => (
+                        <li key={item.id}>
+                          ✓ <b>{item.description}</b> ({item.item_type} · qty{" "}
+                          {item.quantity})
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 text-xs text-slate-500">
+                      No approved estimate items listed.
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <div className="sf-kicker">Mechanic work recorded</div>
+                  <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700">
+                    {job?.work_performed || "No work summary recorded."}
+                  </p>
+                  {job?.parts_used?.length > 0 && (
+                    <div className="mt-2 text-xs text-slate-600">
+                      <b>Parts used:</b>{" "}
+                      {job.parts_used
+                        .map((p: any) => `${p.quantity}× ${p.part_name}`)
+                        .join(", ")}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {canStart && (
+                <button
+                  disabled={saving}
+                  onClick={start}
+                  className="sf-primary mt-6 rounded-lg px-5 py-2.5 text-xs font-bold"
+                >
+                  {saving ? "Starting..." : "Start final inspection →"}
+                </button>
+              )}
+
+              {job?.status === "in_progress" && attempt?.outcome === "failed" && (
+                <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  The mechanic is correcting failed items from Attempt{" "}
+                  {attempt.attempt_number}. Reinspection becomes available once the job is resubmitted.
+                </div>
+              )}
+
+              {attempt && (
+                <section className="sf-card mt-6 p-5 lg:p-6">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                    <h2 className="font-bold text-slate-900">
+                      Checklist · Attempt {attempt.attempt_number}
+                    </h2>
+                    <span
+                      className={statusBadgeClass(
+                        attempt.status === "draft"
+                          ? "draft"
+                          : attempt.outcome ?? "submitted",
+                      )}
+                    >
+                      {attempt.status === "draft"
+                        ? "Draft"
+                        : statusLabel(attempt.outcome ?? "submitted")}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 space-y-4">
+                    {checks.map((check, index) => (
+                      <article
+                        key={check.id}
+                        className="rounded-xl border border-slate-200 p-4"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <h3 className="font-bold text-slate-800">
+                            {check.label}
+                          </h3>
+                          <span className="text-xs font-semibold text-slate-500">
+                            {check.is_required ? "Required" : "Optional"}
+                          </span>
+                        </div>
+                        <div className="mt-3 flex gap-2">
+                          <button
+                            type="button"
+                            disabled={!canEdit || saving}
+                            onClick={() =>
+                              updateCheck(index, {
+                                result: "pass",
+                                failure_reason: null,
+                              })
+                            }
+                            className={`rounded-lg px-4 py-2 text-xs font-bold ${
+                              check.result === "pass"
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-100 text-slate-700 hover:bg-emerald-50"
+                            }`}
+                          >
+                            Pass
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canEdit || saving}
+                            onClick={() => updateCheck(index, { result: "fail" })}
+                            className={`rounded-lg px-4 py-2 text-xs font-bold ${
+                              check.result === "fail"
+                                ? "bg-red-600 text-white"
+                                : "bg-slate-100 text-slate-700 hover:bg-red-50"
+                            }`}
+                          >
+                            Fail
+                          </button>
+                        </div>
+                        {check.result === "fail" && (
+                          <div className="mt-3">
+                            <textarea
+                              disabled={!canEdit}
+                              value={check.failure_reason ?? ""}
+                              onChange={(event) =>
+                                updateCheck(index, {
+                                  failure_reason: event.target.value,
+                                })
+                              }
+                              className="sf-input min-h-20 w-full p-3 text-sm"
+                              placeholder="Explain what failed and what must be corrected (min 15 chars)"
+                            />
+                            <div className="mt-1 text-[11px] text-slate-500">
+                              {(check.failure_reason ?? "").trim().length} / 15 minimum characters
+                            </div>
+                          </div>
+                        )}
+                        <textarea
+                          disabled={!canEdit}
+                          value={check.notes ?? ""}
+                          onChange={(event) =>
+                            updateCheck(index, { notes: event.target.value })
+                          }
+                          className="sf-input mt-3 min-h-16 w-full p-3 text-sm"
+                          placeholder="Optional check notes"
+                        />
+                      </article>
+                    ))}
+                  </div>
+
+                  {canEdit && (
+                    <div className="mt-5 flex gap-2">
+                      <input
+                        value={extraLabel}
+                        onChange={(event) => setExtraLabel(event.target.value)}
+                        className="sf-input flex-1 p-3 text-sm"
+                        placeholder="Add an additional required check item..."
+                      />
+                      <button
+                        type="button"
+                        disabled={saving || !extraLabel.trim()}
+                        onClick={addCheck}
+                        className="rounded-lg bg-slate-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                      >
+                        Add check
+                      </button>
+                    </div>
+                  )}
+
+                  <textarea
+                    disabled={!canEdit}
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    className="sf-input mt-5 min-h-24 w-full p-3 text-sm"
+                    placeholder="Overall final quality inspection notes"
+                  />
+
+                  {canEdit && (
+                    <div className="mt-5 flex flex-wrap justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={saveDraft}
+                        className="rounded-lg border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700"
+                      >
+                        Save draft
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={submit}
+                        className="sf-primary rounded-lg px-5 py-2.5 text-xs font-bold"
+                      >
+                        Submit pass / fail
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+            </>
+          )}
         </div>
-        {error && <div className="mt-5 rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-        {message && <div className="mt-5 rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-700">{message}</div>}
-        {canStart && <button disabled={saving} onClick={start} className="sf-primary mt-6 rounded-lg px-4 py-2 text-xs font-bold">{saving ? "Starting..." : "Start final inspection"}</button>}
-        {job?.status === "in_progress" && attempt?.outcome === "failed" && <div className="sf-card mt-6 p-5 text-sm text-amber-800">The mechanic is correcting failed items. Reinspection becomes available after the job is resubmitted.</div>}
-        {attempt && <section className="sf-card mt-6 p-5">
-          <div className="flex items-center justify-between"><h2 className="font-bold">Checklist · attempt {attempt.attempt_number}</h2><span className="text-xs font-bold uppercase text-slate-500">{attempt.status === "draft" ? "Draft" : attempt.outcome ?? "Submitted"}</span></div>
-          <div className="mt-4 space-y-4">
-            {checks.map((check, index) => <article key={check.id} className="rounded-lg border border-slate-200 p-4">
-              <div className="flex items-center justify-between gap-3"><h3 className="font-bold text-slate-800">{check.label}</h3><span className="text-xs text-slate-500">{check.is_required ? "Required" : "Optional"}</span></div>
-              <div className="mt-3 flex gap-2">
-                <button disabled={!canEdit || saving} onClick={() => updateCheck(index, { result: "pass", failure_reason: null })} className={`rounded-lg px-3 py-2 text-xs font-bold ${check.result === "pass" ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-700"}`}>Pass</button>
-                <button disabled={!canEdit || saving} onClick={() => updateCheck(index, { result: "fail" })} className={`rounded-lg px-3 py-2 text-xs font-bold ${check.result === "fail" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-700"}`}>Fail</button>
-              </div>
-              {check.result === "fail" && <textarea disabled={!canEdit} value={check.failure_reason ?? ""} onChange={(event) => updateCheck(index, { failure_reason: event.target.value })} className="sf-input mt-3 min-h-20 w-full p-3 text-sm" placeholder="Explain what failed and what must be corrected" />}
-              <textarea disabled={!canEdit} value={check.notes ?? ""} onChange={(event) => updateCheck(index, { notes: event.target.value })} className="sf-input mt-3 min-h-16 w-full p-3 text-sm" placeholder="Optional check notes" />
-            </article>)}
-          </div>
-          {canEdit && <div className="mt-5 flex gap-2"><input value={extraLabel} onChange={(event) => setExtraLabel(event.target.value)} className="sf-input flex-1 p-3 text-sm" placeholder="Additional required check" /><button disabled={saving || !extraLabel.trim()} onClick={addCheck} className="rounded-lg bg-slate-800 px-4 py-2 text-xs font-bold text-white">Add check</button></div>}
-          <textarea disabled={!canEdit} value={notes} onChange={(event) => setNotes(event.target.value)} className="sf-input mt-5 min-h-24 w-full p-3 text-sm" placeholder="Overall inspection notes" />
-          {canEdit && <div className="mt-5 flex gap-2"><button disabled={saving} onClick={saveDraft} className="sf-primary rounded-lg px-4 py-2 text-xs font-bold">Save draft</button><button disabled={saving} onClick={submit} className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white">Submit pass / fail</button></div>}
-        </section>}
-      </div>
-    </main>
+      </main>
+    </StaffFrame>
   );
 }
