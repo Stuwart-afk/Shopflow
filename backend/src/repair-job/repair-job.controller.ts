@@ -13,9 +13,11 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { Role } from '../auth/enums/role.enum.js';
 import {
+  AssignInspectorDto,
   AssignRepairJobDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
+  SaveInspectionReportDto,
   UpdateRepairDocumentationDto,
   UpdateRepairStatusDto,
 } from './dto/repair-job.dto.js';
@@ -41,6 +43,11 @@ export class RepairJobController {
   listMechanics() {
     return this.jobs.listMechanics();
   }
+  @Get('inspectors')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  listInspectors() {
+    return this.jobs.listInspectors();
+  }
   @Get('me')
   @Roles(Role.CUSTOMER)
   listMine(@Req() req: any) {
@@ -55,6 +62,48 @@ export class RepairJobController {
   @Roles(Role.MECHANIC)
   listAssigned(@Req() req: any) {
     return this.jobs.listAssigned(req.user.userId);
+  }
+  @Get('inspector-assigned')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  listInspectorAssigned(@Req() req: any) {
+    return this.jobs.listInspectorAssigned(req.user.userId);
+  }
+  @Patch(':id/assign-inspector')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  assignInspector(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: AssignInspectorDto,
+  ) {
+    return this.jobs.assignInspector(req.user.userId, id, dto);
+  }
+  @Get(':id/inspection-report')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.VEHICLE_INSPECTOR)
+  getInspectionReport(@Req() req: any, @Param('id') id: string) {
+    return this.jobs.getInspectionReport(req.user.userId, req.user.role, id);
+  }
+  @Post(':id/inspection-report')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  createInspectionReport(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: SaveInspectionReportDto,
+  ) {
+    return this.jobs.createInspectionReport(req.user.userId, id, dto);
+  }
+  @Patch(':id/inspection-report')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  updateInspectionReport(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: SaveInspectionReportDto,
+  ) {
+    return this.jobs.updateInspectionReport(req.user.userId, id, dto);
+  }
+  @Post(':id/inspection-report/submit')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  submitInspectionReport(@Req() req: any, @Param('id') id: string) {
+    return this.jobs.submitInspectionReport(req.user.userId, id);
   }
   @Patch(':id/assign')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)

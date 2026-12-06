@@ -175,6 +175,9 @@ export default function AdvisorDashboard() {
             quantity: 1,
             unit_price: labor,
             item_type: "labor" as const,
+            source_type: "requested_service" as const,
+            source_id: modal.job.appointment?.service?.id,
+            source_label: modal.job.appointment?.service?.name || "Customer-requested service",
           },
           ...(unitPrice > 0
             ? [
@@ -183,6 +186,9 @@ export default function AdvisorDashboard() {
                   quantity,
                   unit_price: unitPrice,
                   item_type: "part" as const,
+                  source_type: "requested_service" as const,
+                  source_id: modal.job.appointment?.service?.id,
+                  source_label: modal.job.appointment?.service?.name || "Customer-requested service",
                 },
               ]
             : []),
@@ -251,56 +257,47 @@ export default function AdvisorDashboard() {
           </div>
           <nav className="mt-8 space-y-2">
             {[
-              "Overview",
-              "Appointments",
-              "Repair jobs",
-              "Mechanics",
-              "Reports",
-            ].map((item) => (
+              ["Overview", "/advisor/dashboard"],
+              ["Appointments", "/advisor/appointments"],
+              ["Repair jobs", "/advisor/repair-jobs"],
+              ["Mechanics", "/advisor/mechanics"],
+              ["Inspectors", "/advisor/inspectors"],
+              ["Customers", "/advisor/customers"],
+              ["Estimates", "/advisor/estimates"],
+              ["Quality & release", "/advisor/quality"],
+              ["Reports", "/advisor/reports"],
+            ].map(([item, href]) => (
               <a
                 key={item}
-                href={
-                  item === "Reports"
-                    ? "/advisor/reports"
-                    : item === "Appointments"
-                      ? "/advisor/appointments"
-                      : item === "Repair jobs"
-                        ? "/advisor/repair-jobs"
-                        : item === "Mechanics"
-                          ? "/advisor/mechanics"
-                          : "/advisor/dashboard"
-                }
+                href={href}
                 className={`block rounded-xl px-4 py-3 text-xs ${item === "Overview" ? "bg-blue-600 font-bold text-white shadow-lg shadow-blue-950/20" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}
               >
                 {item}
               </a>
             ))}
           </nav>
-          <div className="mt-auto text-xs">
-            <div className="font-bold">{user.name}</div>
-            <button
-              onClick={logout}
-              className="mt-1 text-slate-400 hover:text-white"
-            >
-              Service advisor · Sign out
-            </button>
-          </div>
         </aside>
 
         <main className="sf-main">
           <header className="sf-topbar flex items-center justify-between px-5 py-4 lg:px-8">
-            <div className="text-xs text-slate-500">
-              Advisor dispatch workspace
+            <div />
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setLoading(true);
+                  load();
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:border-blue-600"
+              >
+                Refresh
+              </button>
+              <button
+                onClick={logout}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:border-blue-600"
+              >
+                Sign out
+              </button>
             </div>
-            <button
-              onClick={() => {
-                setLoading(true);
-                load();
-              }}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:border-blue-600"
-            >
-              Refresh
-            </button>
           </header>
           <nav className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-5 py-3 lg:hidden">
             <a
@@ -333,6 +330,10 @@ export default function AdvisorDashboard() {
             >
               Reports
             </a>
+            <a href="/advisor/inspectors" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Inspectors</a>
+            <a href="/advisor/customers" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Customers</a>
+            <a href="/advisor/estimates" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Estimates</a>
+            <a href="/advisor/quality" className="whitespace-nowrap rounded border px-3 py-2 text-xs">Quality &amp; release</a>
           </nav>
           <div id="overview" className="space-y-5 p-5 lg:p-8">
             <div>

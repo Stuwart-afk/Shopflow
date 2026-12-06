@@ -21,6 +21,7 @@ const advisorItems = [
   ["Appointments", "/advisor/appointments"],
   ["Repair jobs", "/advisor/repair-jobs"],
   ["Mechanics", "/advisor/mechanics"],
+  ["Inspectors", "/advisor/inspectors"],
   ["Customers", "/advisor/customers"],
   ["Estimates", "/advisor/estimates"],
   ["Quality & release", "/advisor/quality"],
@@ -63,31 +64,20 @@ export default function StaffFrame({
               </Link>
             ))}
           </nav>
-          <div className="mt-auto text-xs">
-            <div className="font-bold">Signed-in staff</div>
+        </aside>
+        <main className="sf-main">
+          <header className="sf-topbar flex items-center justify-between px-5 py-4 lg:px-8">
+            <div />
             <button
               onClick={() => {
                 localStorage.removeItem("access_token");
                 localStorage.removeItem("user");
                 router.push("/login");
               }}
-              className="mt-1 text-slate-400 hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:border-blue-600"
             >
               Sign out
             </button>
-          </div>
-        </aside>
-        <main className="sf-main">
-          <header className="sf-topbar flex items-center justify-between px-5 py-4 lg:px-8">
-            <div className="text-xs text-slate-500">ShopFlow · {label}</div>
-            <Link
-              href={
-                role === "admin" ? "/admin/dashboard" : "/advisor/dashboard"
-              }
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold hover:border-blue-600"
-            >
-              Back to overview
-            </Link>
           </header>
           <nav className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-5 py-3 lg:hidden">
             {items.map(([name, href]) => (

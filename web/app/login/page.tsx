@@ -30,9 +30,9 @@ export default function LoginPage() {
 
       const { access_token, user } = response.data;
 
-      if (user.role !== 'admin' && user.role !== 'service_advisor') {
+      if (user.role !== 'admin' && user.role !== 'service_advisor' && user.role !== 'vehicle_inspector') {
         setError(
-          'This web dashboard is for Admin and Service Advisor only.'
+          'This web dashboard is for Admin, Service Advisor, and Vehicle Inspector staff only.'
         );
         return;
       }
@@ -42,6 +42,8 @@ export default function LoginPage() {
 
       if (user.role === 'admin') {
         router.push('/admin/dashboard');
+      } else if (user.role === 'vehicle_inspector') {
+        router.push('/inspector/dashboard');
       } else {
         router.push('/advisor/dashboard');
       }

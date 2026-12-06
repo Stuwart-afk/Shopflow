@@ -27,7 +27,7 @@ export default function AdvisorAppointments() {
   const [complaint, setComplaint] = useState("");
   const [odometer, setOdometer] = useState("");
   const [saving, setSaving] = useState(false);
-  const [dateFilter, setDateFilter] = useState(() => dateKey(new Date()));
+  const [dateFilter, setDateFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<string[]>([
     "requested",
     "confirmed",
@@ -53,6 +53,7 @@ export default function AdvisorAppointments() {
   }, []);
 
   useEffect(() => {
+    setDateFilter(dateKey(new Date()));
     load();
   }, [load]);
 

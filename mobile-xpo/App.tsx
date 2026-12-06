@@ -1,16 +1,18 @@
-import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import LoginScreen from './src/screens/LoginScreen';
-import CustomerShell from './src/screens/CustomerShell';
-import AddVehicleScreen from './src/screens/AddVehicleScreen';
-import EditVehicleScreen from './src/screens/EditVehicleScreen';
-import RegisterScreen from './src/screens/RegisterScreen';
-import BookServiceScreen from './src/screens/BookServiceScreen';
-import PickTimeScreen from './src/screens/PickTimeScreen';
-import BookingConfirmationScreen from './src/screens/BookingConfirmationScreen';
-import RepairTrackingScreen from './src/screens/RepairTrackingScreen';
-import MechanicDashboardScreen from './src/screens/MechanicDashboardScreen';
+import React from "react";
+import { NavigationContainer } from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import LoginScreen from "./src/screens/LoginScreen";
+import CustomerShell from "./src/screens/CustomerShell";
+import AddVehicleScreen from "./src/screens/AddVehicleScreen";
+import EditVehicleScreen from "./src/screens/EditVehicleScreen";
+import RegisterScreen from "./src/screens/RegisterScreen";
+import BookServiceScreen from "./src/screens/BookServiceScreen";
+import PickTimeScreen from "./src/screens/PickTimeScreen";
+import BookingConfirmationScreen from "./src/screens/BookingConfirmationScreen";
+import RepairTrackingScreen from "./src/screens/RepairTrackingScreen";
+import MechanicDashboardScreen from "./src/screens/MechanicDashboardScreen";
+import InspectorDashboardScreen from "./src/screens/InspectorDashboardScreen";
+import InspectionReportScreen from "./src/screens/InspectionReportScreen";
 
 const Stack = createNativeStackNavigator();
 
@@ -25,9 +27,23 @@ export default function App() {
         <Stack.Screen name="Register" component={RegisterScreen} />
         <Stack.Screen name="BookService" component={BookServiceScreen} />
         <Stack.Screen name="PickTime" component={PickTimeScreen} />
-        <Stack.Screen name="BookingConfirmation" component={BookingConfirmationScreen} />
+        <Stack.Screen
+          name="BookingConfirmation"
+          component={BookingConfirmationScreen}
+        />
         <Stack.Screen name="RepairTracking" component={RepairTrackingScreen} />
-        <Stack.Screen name="MechanicDashboard" component={MechanicDashboardScreen} />
+        <Stack.Screen
+          name="MechanicDashboard"
+          component={MechanicDashboardScreen}
+        />
+        <Stack.Screen
+          name="InspectorDashboard"
+          component={InspectorDashboardScreen}
+        />
+        <Stack.Screen
+          name="InspectionReport"
+          component={InspectionReportScreen}
+        />
       </Stack.Navigator>
     </NavigationContainer>
   );

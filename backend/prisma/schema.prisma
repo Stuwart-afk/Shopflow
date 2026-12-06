@@ -16,12 +16,14 @@ model User {
   created_at    DateTime @default(now()) @map("created_at")
   updated_at    DateTime @updatedAt @map("updated_at")
 
-  customer              Customer?
-  assigned_jobs         RepairJob[]          @relation("AssignedMechanic")
-  authored_notes        JobNote[]            @relation("NoteAuthor")
-  notifications         Notification[]
-  audit_logs            AuditLog[]           @relation("AuditActor")
-  password_reset_tokens PasswordResetToken[]
+  customer                     Customer?
+  assigned_jobs                RepairJob[]          @relation("AssignedMechanic")
+  assigned_inspection_jobs     RepairJob[]          @relation("AssignedInspector")
+  authored_notes               JobNote[]            @relation("NoteAuthor")
+  notifications                Notification[]
+  audit_logs                   AuditLog[]           @relation("AuditActor")
+  password_reset_tokens        PasswordResetToken[]
+  submitted_inspection_reports InspectionReport[]   @relation("InspectionSubmitter")
 
   @@map("users")
 }
@@ -108,37 +110,76 @@ model Appointment {
 }
 
 model RepairJob {
-  id                   String    @id @default(uuid())
-  job_number           String    @unique @map("job_number")
-  appointment_id       String    @unique @map("appointment_id")
-  vehicle_id           String    @map("vehicle_id")
-  assigned_mechanic_id String?   @map("assigned_mechanic_id")
-  status               String    @default("received")
-  complaint            String
-  odometer_reading     Int?      @map("odometer_reading")
-  inspection_findings  String?   @map("inspection_findings")
-  work_performed       String?   @map("work_performed")
-  quality_check_notes  String?   @map("quality_check_notes")
-  checked_in_at        DateTime? @map("checked_in_at")
-  checked_in_by        String?   @map("checked_in_by")
-  work_started_at      DateTime? @map("work_started_at")
-  completed_at         DateTime? @map("completed_at")
-  delivered_at         DateTime? @map("delivered_at")
-  created_at           DateTime  @default(now()) @map("created_at")
-  updated_at           DateTime  @updatedAt @map("updated_at")
+  id                    String    @id @default(uuid())
+  job_number            String    @unique @map("job_number")
+  appointment_id        String    @unique @map("appointment_id")
+  vehicle_id            String    @map("vehicle_id")
+  assigned_mechanic_id  String?   @map("assigned_mechanic_id")
+  assigned_inspector_id String?   @map("assigned_inspector_id")
+  status                String    @default("received")
+  complaint             String
+  odometer_reading      Int?      @map("odometer_reading")
+  inspection_findings   String?   @map("inspection_findings")
+  work_performed        String?   @map("work_performed")
+  quality_check_notes   String?   @map("quality_check_notes")
+  checked_in_at         DateTime? @map("checked_in_at")
+  checked_in_by         String?   @map("checked_in_by")
+  work_started_at       DateTime? @map("work_started_at")
+  completed_at          DateTime? @map("completed_at")
+  delivered_at          DateTime? @map("delivered_at")
+  created_at            DateTime  @default(now()) @map("created_at")
+  updated_at            DateTime  @updatedAt @map("updated_at")
 
-  appointment       Appointment        @relation(fields: [appointment_id], references: [id])
-  vehicle           Vehicle            @relation(fields: [vehicle_id], references: [id])
-  assigned_mechanic User?              @relation("AssignedMechanic", fields: [assigned_mechanic_id], references: [id])
-  notes             JobNote[]
-  status_history    JobStatusHistory[]
-  estimate          RepairEstimate?
-  parts_used        RepairPartUsed[]
-  labor_entries     RepairLaborEntry[]
+  appointment        Appointment        @relation(fields: [appointment_id], references: [id])
+  vehicle            Vehicle            @relation(fields: [vehicle_id], references: [id])
+  assigned_mechanic  User?              @relation("AssignedMechanic", fields: [assigned_mechanic_id], references: [id])
+  assigned_inspector User?              @relation("AssignedInspector", fields: [assigned_inspector_id], references: [id])
+  notes              JobNote[]
+  status_history     JobStatusHistory[]
+  estimate           RepairEstimate?
+  parts_used         RepairPartUsed[]
+  labor_entries      RepairLaborEntry[]
+  inspection_report  InspectionReport?
 
   @@index([vehicle_id, status])
   @@index([assigned_mechanic_id, status])
+  @@index([assigned_inspector_id, status])
   @@map("repair_jobs")
+}
+
+model InspectionReport {
+  id            String    @id @default(uuid())
+  repair_job_id String    @unique @map("repair_job_id")
+  status        String    @default("draft")
+  submitted_at  DateTime? @map("submitted_at")
+  submitted_by  String?   @map("submitted_by")
+  created_at    DateTime  @default(now()) @map("created_at")
+  updated_at    DateTime  @updatedAt @map("updated_at")
+
+  repair_job RepairJob           @relation(fields: [repair_job_id], references: [id])
+  submitter  User?               @relation("InspectionSubmitter", fields: [submitted_by], references: [id])
+  findings   InspectionFinding[]
+
+  @@index([status, updated_at])
+  @@map("inspection_reports")
+}
+
+model InspectionFinding {
+  id                   String   @id @default(uuid())
+  inspection_report_id String   @map("inspection_report_id")
+  component            String
+  description          String
+  result               String
+  severity             String
+  recommendation       String
+  source               String
+  created_at           DateTime @default(now()) @map("created_at")
+  updated_at           DateTime @updatedAt @map("updated_at")
+
+  inspection_report InspectionReport @relation(fields: [inspection_report_id], references: [id], onDelete: Cascade)
+
+  @@index([inspection_report_id, created_at])
+  @@map("inspection_findings")
 }
 
 model RepairPartUsed {
@@ -221,12 +262,15 @@ model RepairEstimate {
 }
 
 model EstimateItem {
-  id          String @id @default(uuid())
-  estimate_id String @map("estimate_id")
-  description String
-  quantity    Int    @default(1)
-  unit_price  Int    @map("unit_price")
-  item_type   String @map("item_type")
+  id            String @id @default(uuid())
+  estimate_id   String @map("estimate_id")
+  description   String
+  quantity      Int    @default(1)
+  unit_price    Int    @map("unit_price")
+  item_type     String @map("item_type")
+  source_type   String @default("documented_requirement") @map("source_type")
+  source_id     String? @map("source_id")
+  source_label  String @default("Legacy estimate item") @map("source_label")
 
   estimate RepairEstimate @relation(fields: [estimate_id], references: [id])
 
@@ -235,16 +279,17 @@ model EstimateItem {
 }
 
 model EstimateRevision {
-  id              String   @id @default(uuid())
-  estimate_id     String   @map("estimate_id")
-  revision_number Int      @map("revision_number")
-  description     String
-  labor_amount    Int      @map("labor_amount")
-  parts_amount    Int      @map("parts_amount")
-  total_amount    Int      @map("total_amount")
-  status          String   @default("sent")
-  created_by      String   @map("created_by")
-  created_at      DateTime @default(now()) @map("created_at")
+  id                   String   @id @default(uuid())
+  estimate_id          String   @map("estimate_id")
+  revision_number      Int      @map("revision_number")
+  description          String
+  labor_amount         Int      @map("labor_amount")
+  parts_amount         Int      @map("parts_amount")
+  total_amount         Int      @map("total_amount")
+  status               String   @default("sent")
+  customer_decision_at DateTime? @map("customer_decision_at")
+  created_by           String   @map("created_by")
+  created_at           DateTime @default(now()) @map("created_at")
 
   estimate RepairEstimate         @relation(fields: [estimate_id], references: [id])
   items    EstimateRevisionItem[]
@@ -255,12 +300,15 @@ model EstimateRevision {
 }
 
 model EstimateRevisionItem {
-  id          String @id @default(uuid())
-  revision_id String @map("revision_id")
-  description String
-  quantity    Int    @default(1)
-  unit_price  Int    @map("unit_price")
-  item_type   String @map("item_type")
+  id            String @id @default(uuid())
+  revision_id   String @map("revision_id")
+  description   String
+  quantity      Int    @default(1)
+  unit_price    Int    @map("unit_price")
+  item_type     String @map("item_type")
+  source_type   String @default("documented_requirement") @map("source_type")
+  source_id     String? @map("source_id")
+  source_label  String @default("Legacy estimate item") @map("source_label")
 
   revision EstimateRevision @relation(fields: [revision_id], references: [id])
 

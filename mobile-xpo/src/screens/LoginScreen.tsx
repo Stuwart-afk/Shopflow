@@ -60,8 +60,10 @@ export default function LoginScreen({ navigation }: any) {
         navigation.replace('CustomerShell');
       } else if (user.role === 'mechanic') {
         navigation.replace('MechanicDashboard');
+      } else if (user.role === 'vehicle_inspector') {
+        navigation.replace('InspectorDashboard');
       } else {
-        setErrorMessage('This app is for customers and mechanics only.');
+        setErrorMessage('This app is for customers, mechanics, and vehicle inspectors only.');
       }
     } catch (error: any) {
       const msg =

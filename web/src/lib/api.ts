@@ -30,6 +30,9 @@ export const staffApi = {
   async mechanics() {
     return (await api.get("/repair-jobs/mechanics")).data;
   },
+  async inspectors() {
+    return (await api.get("/repair-jobs/inspectors")).data;
+  },
   async customers() {
     return (await api.get("/customers")).data.data;
   },
@@ -49,7 +52,7 @@ export const staffApi = {
     name: string;
     email: string;
     password: string;
-    role: "admin" | "service_advisor" | "mechanic";
+    role: "admin" | "service_advisor" | "mechanic" | "vehicle_inspector";
   }) {
     return (await api.post("/admin/users", payload)).data;
   },
@@ -59,7 +62,12 @@ export const staffApi = {
   async updateUser(
     id: string,
     payload: {
-      role?: "admin" | "service_advisor" | "mechanic" | "customer";
+      role?:
+        | "admin"
+        | "service_advisor"
+        | "mechanic"
+        | "vehicle_inspector"
+        | "customer";
       is_active?: boolean;
     },
   ) {
@@ -114,6 +122,27 @@ export const staffApi = {
   async assignRepairJob(id: string, mechanic_id: string) {
     return (await api.patch(`/repair-jobs/${id}/assign`, { mechanic_id })).data;
   },
+  async assignInspector(id: string, inspector_id: string) {
+    return (
+      await api.patch(`/repair-jobs/${id}/assign-inspector`, { inspector_id })
+    ).data;
+  },
+  async getInspectionReport(id: string) {
+    return (await api.get(`/repair-jobs/${id}/inspection-report`)).data;
+  },
+  async createInspectionReport(id: string, findings: any[]) {
+    return (
+      await api.post(`/repair-jobs/${id}/inspection-report`, { findings })
+    ).data;
+  },
+  async updateInspectionReport(id: string, findings: any[]) {
+    return (
+      await api.patch(`/repair-jobs/${id}/inspection-report`, { findings })
+    ).data;
+  },
+  async submitInspectionReport(id: string) {
+    return (await api.post(`/repair-jobs/${id}/inspection-report/submit`)).data;
+  },
   async checkInRepairJob(id: string) {
     return (await api.post(`/repair-jobs/${id}/check-in`)).data;
   },
@@ -131,6 +160,12 @@ export const staffApi = {
         quantity: number;
         unit_price: number;
         item_type: "labor" | "part";
+        source_type:
+          | "requested_service"
+          | "inspection_finding"
+          | "documented_requirement";
+        source_id?: string;
+        source_label: string;
       }[];
     },
   ) {
