@@ -8,5 +8,5 @@ providers:
     disableDeletion: true
     editable: true
     options:
-      path: $SHOPFLOW_GRAFANA_DASHBOARDS_PATH
+      path: /var/lib/grafana/dashboards
       foldersFromFilesStructure: false
