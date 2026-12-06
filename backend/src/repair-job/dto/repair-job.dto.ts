@@ -18,6 +18,7 @@ export const REPAIR_STATUSES = [
   'awaiting_approval',
   'scheduled',
   'in_progress',
+  'completed_for_quality_check',
   'quality_check',
   'ready_for_pickup',
   'delivered',
@@ -68,14 +69,16 @@ export class SaveInspectionReportDto {
 }
 
 export class RepairPartDto {
-  @IsString() @MaxLength(200) part_name: string;
+  @IsUUID() estimate_revision_item_id: string;
+  @IsString() @IsNotEmpty() @MaxLength(200) part_name: string;
   @IsOptional() @IsString() @MaxLength(100) part_number?: string;
   @IsInt() @Min(1) quantity: number;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
 }
 
 export class RepairLaborDto {
-  @IsString() @MaxLength(300) description: string;
+  @IsUUID() estimate_revision_item_id: string;
+  @IsString() @IsNotEmpty() @MaxLength(300) description: string;
   @IsInt() @Min(1) minutes_worked: number;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
 }
@@ -97,6 +100,6 @@ export class UpdateRepairDocumentationDto {
 }
 
 export class CreateJobNoteDto {
-  @IsString() @MaxLength(3000) note: string;
+  @IsString() @IsNotEmpty() @MaxLength(3000) note: string;
   @IsOptional() @IsIn(['customer', 'internal']) visibility?: string;
 }

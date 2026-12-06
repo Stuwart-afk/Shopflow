@@ -75,7 +75,7 @@ export class OperationsService {
               submitted_at: true,
               submitter: { select: { name: true } },
               findings: {
-                select: { id: true, component: true, severity: true, result: true },
+                select: { id: true, component: true, description: true, severity: true, result: true, recommendation: true, source: true },
                 orderBy: { created_at: 'asc' },
               },
             },
@@ -84,7 +84,7 @@ export class OperationsService {
             include: {
               items: true,
               revisions: {
-                include: { items: true },
+                include: { items: { include: { decisions: { orderBy: { decided_at: 'asc' } } } } },
                 orderBy: { revision_number: 'asc' },
               },
             },

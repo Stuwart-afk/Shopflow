@@ -117,6 +117,10 @@ export const api = {
     );
     return response.data;
   },
+  async decideEstimateItem(id: string, revision_item_id: string, decision: "approved" | "rejected" | "deferred") {
+    const response = await client.post(`/repair-jobs/${id}/estimate/item-decision`, { revision_item_id, decision }, { headers: await authHeaders() });
+    return response.data;
+  },
   async getAssignedRepairJobs() {
     const response = await client.get("/repair-jobs/assigned", {
       headers: await authHeaders(),
@@ -182,12 +186,14 @@ export const api = {
       work_performed?: string;
       quality_check_notes?: string;
       parts_used?: {
+        estimate_revision_item_id: string;
         part_name: string;
         part_number?: string;
         quantity: number;
         notes?: string;
       }[];
       labor_entries?: {
+        estimate_revision_item_id: string;
         description: string;
         minutes_worked: number;
         notes?: string;
