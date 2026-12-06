@@ -15,8 +15,10 @@ import { Role } from '../auth/enums/role.enum.js';
 import {
   AssignInspectorDto,
   AssignRepairJobDto,
+  AddQualityInspectionCheckDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
+  UpdateQualityInspectionDto,
   SaveInspectionReportDto,
   UpdateRepairDocumentationDto,
   UpdateRepairStatusDto,
@@ -104,6 +106,45 @@ export class RepairJobController {
   @Roles(Role.VEHICLE_INSPECTOR)
   submitInspectionReport(@Req() req: any, @Param('id') id: string) {
     return this.jobs.submitInspectionReport(req.user.userId, id);
+  }
+  @Get(':id/quality-inspections')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  getQualityInspectionContext(@Req() req: any, @Param('id') id: string) {
+    return this.jobs.getQualityInspectionContext(req.user.userId, id);
+  }
+  @Post(':id/quality-inspections/start')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  startQualityInspection(@Req() req: any, @Param('id') id: string) {
+    return this.jobs.startQualityInspection(req.user.userId, id);
+  }
+  @Patch(':id/quality-inspections/:attemptId')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  updateQualityInspection(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Param('attemptId') attemptId: string,
+    @Body() dto: UpdateQualityInspectionDto,
+  ) {
+    return this.jobs.updateQualityInspection(req.user.userId, id, attemptId, dto);
+  }
+  @Post(':id/quality-inspections/:attemptId/checks')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  addQualityInspectionCheck(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Param('attemptId') attemptId: string,
+    @Body() dto: AddQualityInspectionCheckDto,
+  ) {
+    return this.jobs.addQualityInspectionCheck(req.user.userId, id, attemptId, dto);
+  }
+  @Post(':id/quality-inspections/:attemptId/submit')
+  @Roles(Role.VEHICLE_INSPECTOR)
+  submitQualityInspection(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Param('attemptId') attemptId: string,
+  ) {
+    return this.jobs.submitQualityInspection(req.user.userId, id, attemptId);
   }
   @Patch(':id/assign')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
