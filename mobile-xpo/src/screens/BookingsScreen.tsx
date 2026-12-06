@@ -15,10 +15,63 @@ import { api } from "../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 
 type TabKey = "upcoming" | "past";
+type PastFilter = "all" | "completed" | "cancelled";
+type SortOrder = "desc" | "asc";
+
+function mergeSort<T>(items: T[], compare: (a: T, b: T) => number): T[] {
+  if (items.length <= 1) return items;
+  const mid = Math.floor(items.length / 2);
+  const left = mergeSort(items.slice(0, mid), compare);
+  const right = mergeSort(items.slice(mid), compare);
+  const merged: T[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length && j < right.length) {
+    if (compare(left[i], right[j]) <= 0) {
+      merged.push(left[i++]);
+    } else {
+      merged.push(right[j++]);
+    }
+  }
+  while (i < left.length) merged.push(left[i++]);
+  while (j < right.length) merged.push(right[j++]);
+  return merged;
+}
+
+function dateKey(value?: string): string {
+  if (!value) return "";
+  const d = new Date(value);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function compareUpcomingFifo(a: any, b: any): number {
+  const dayCmp = dateKey(a.start_at).localeCompare(dateKey(b.start_at));
+  if (dayCmp !== 0) return dayCmp;
+  const timeCmp =
+    new Date(a.start_at).getTime() - new Date(b.start_at).getTime();
+  if (timeCmp !== 0) return timeCmp;
+  return (
+    new Date(a.created_at || 0).getTime() -
+    new Date(b.created_at || 0).getTime()
+  );
+}
+
+function compareByDate(order: SortOrder) {
+  return (a: any, b: any): number => {
+    const diff =
+      new Date(a.start_at).getTime() - new Date(b.start_at).getTime();
+    return order === "asc" ? diff : -diff;
+  };
+}
 
 export default function BookingsScreen({ navigation }: any) {
   const [items, setItems] = useState<any[]>([]);
   const [tab, setTab] = useState<TabKey>("upcoming");
+  const [pastFilter, setPastFilter] = useState<PastFilter>("all");
+  const [pastSort, setPastSort] = useState<SortOrder>("desc");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -58,14 +111,36 @@ export default function BookingsScreen({ navigation }: any) {
 
   const upcoming = useMemo(
     () =>
-      items.filter((a) => ["requested", "confirmed"].includes(a.status)),
+      mergeSort(
+        items.filter(
+          (a) =>
+            ["requested", "confirmed"].includes(a.status) &&
+            a.repair_job?.status !== "delivered",
+        ),
+        compareUpcomingFifo,
+      ),
     [items],
   );
-  const past = useMemo(
+  const pastAll = useMemo(
     () =>
-      items.filter((a) => !["requested", "confirmed"].includes(a.status)),
+      items.filter(
+        (a) =>
+          !["requested", "confirmed"].includes(a.status) ||
+          a.repair_job?.status === "delivered",
+      ),
     [items],
   );
+  const past = useMemo(() => {
+    const filtered =
+      pastFilter === "all"
+        ? pastAll
+        : pastAll.filter((a) =>
+            pastFilter === "completed"
+              ? a.status === "completed" || a.repair_job?.status === "delivered"
+              : a.status === "cancelled",
+          );
+    return mergeSort(filtered, compareByDate(pastSort));
+  }, [pastAll, pastFilter, pastSort]);
 
   const visible = tab === "upcoming" ? upcoming : past;
 
@@ -125,10 +200,57 @@ export default function BookingsScreen({ navigation }: any) {
           <Text
             style={[styles.tabText, tab === "past" && styles.tabTextActive]}
           >
-            Past / Cancelled ({past.length})
+            Past / Cancelled ({pastAll.length})
           </Text>
         </TouchableOpacity>
       </View>
+
+      {tab === "past" ? (
+        <View style={styles.filterBar}>
+          <View style={styles.filterPills}>
+            {(
+              [
+                ["all", "All"],
+                ["completed", "Completed"],
+                ["cancelled", "Cancelled"],
+              ] as const
+            ).map(([key, label]) => (
+              <TouchableOpacity
+                key={key}
+                style={[
+                  styles.filterPill,
+                  pastFilter === key && styles.filterPillActive,
+                ]}
+                onPress={() => setPastFilter(key)}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    pastFilter === key && styles.filterPillTextActive,
+                  ]}
+                >
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <TouchableOpacity
+            style={styles.sortBtn}
+            onPress={() =>
+              setPastSort((prev) => (prev === "desc" ? "asc" : "desc"))
+            }
+          >
+            <Ionicons
+              name={pastSort === "desc" ? "arrow-down" : "arrow-up"}
+              size={14}
+              color={SF_COLORS.blue}
+            />
+            <Text style={styles.sortText}>
+              {pastSort === "desc" ? "Newest" : "Oldest"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {visible.length === 0 ? (
         <View style={styles.empty}>
@@ -184,10 +306,15 @@ export default function BookingsScreen({ navigation }: any) {
                 <Text style={styles.ref}>
                   AP-{a.id.slice(0, 8).toUpperCase()}
                 </Text>
-                {["requested", "confirmed"].includes(a.status) ? (
+                {["requested", "confirmed"].includes(a.status) &&
+                !a.repair_job ? (
                   <TouchableOpacity onPress={() => cancel(a.id)}>
                     <Text style={styles.cancel}>Cancel booking</Text>
                   </TouchableOpacity>
+                ) : a.repair_job && a.status !== "completed" ? (
+                  <Text style={styles.checkedInTag}>
+                    Checked in · {a.repair_job.job_number}
+                  </Text>
                 ) : null}
               </View>
             </View>
@@ -238,6 +365,46 @@ const styles = StyleSheet.create({
   tabBtnActive: { backgroundColor: "#FFFFFF" },
   tabText: { ...SF_TYPE.label, color: SF_COLORS.muted },
   tabTextActive: { color: SF_COLORS.blue },
+  filterBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginBottom: 14,
+  },
+  filterPills: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    flex: 1,
+  },
+  filterPill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  filterPillActive: {
+    backgroundColor: SF_COLORS.blue,
+    borderColor: SF_COLORS.blue,
+  },
+  filterPillText: { ...SF_TYPE.caption, color: SF_COLORS.muted },
+  filterPillTextActive: { color: "#FFFFFF", fontFamily: SF_FONTS.bold },
+  sortBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    backgroundColor: SF_COLORS.blueSoft,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  sortText: { ...SF_TYPE.caption, fontFamily: SF_FONTS.bold, color: SF_COLORS.blue },
+  checkedInTag: { ...SF_TYPE.caption, color: SF_COLORS.blue, fontFamily: SF_FONTS.semibold },
   card: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
