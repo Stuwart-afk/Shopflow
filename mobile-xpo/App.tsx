@@ -11,6 +11,7 @@ import PickTimeScreen from './src/screens/PickTimeScreen';
 import BookingConfirmationScreen from './src/screens/BookingConfirmationScreen';
 import RepairTrackingScreen from './src/screens/RepairTrackingScreen';
 import MechanicDashboardScreen from './src/screens/MechanicDashboardScreen';
+import InspectorDashboardScreen from './src/screens/InspectorDashboardScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -28,6 +29,7 @@ export default function App() {
         <Stack.Screen name="BookingConfirmation" component={BookingConfirmationScreen} />
         <Stack.Screen name="RepairTracking" component={RepairTrackingScreen} />
         <Stack.Screen name="MechanicDashboard" component={MechanicDashboardScreen} />
+        <Stack.Screen name="InspectorDashboard" component={InspectorDashboardScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );
