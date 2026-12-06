@@ -34,7 +34,7 @@ export default function RegisterScreen({ navigation }: any) {
 
   return <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.brand}><Ionicons name="construct-outline" size={25} color="#245FF2" /><Text style={styles.brandText}>ShopFlow.</Text><Text style={styles.code}>CUSTOMER / C02</Text></View>
+      <View style={styles.brand}><Ionicons name="construct-outline" size={25} color="#245FF2" /><Text style={styles.brandText}>ShopFlow.</Text><Text style={styles.code}>CUSTOMER PORTAL</Text></View>
       <Text style={styles.title}>Let's get you started.</Text><Text style={styles.subtitle}>Create your customer account in a few details.</Text>
       <Field label="Full name" value={name} onChangeText={setName} placeholder="Maria Santos" />
       <Field label="Mobile number" value={phone} onChangeText={setPhone} placeholder="0917 482 6103" keyboardType="phone-pad" caption="Philippine mobile · 11 digits" />
