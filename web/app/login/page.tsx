@@ -159,7 +159,7 @@ export default function LoginPage() {
 
         {/* Top Bar */}
         <div className="w-full flex justify-between items-start gap-4">
-          <div className="sf-kicker rounded-full bg-indigo-50 px-3 py-1">W01 / STAFF ACCESS</div>
+          <div className="sf-kicker rounded-full bg-indigo-50 px-3 py-1">STAFF ACCESS</div>
           <a
             href="mailto:support@santosautocare.ph"
             className="text-slate-600 text-xs font-medium leading-relaxed hover:text-blue-600 transition-colors"
