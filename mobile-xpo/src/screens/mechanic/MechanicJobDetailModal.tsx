@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../../theme";
+import { useDialog } from "../../components/DialogProvider";
 import {
   approvedEstimateItems,
   decisionLabel,
@@ -38,6 +38,7 @@ export default function MechanicJobDetailModal({
   onRefresh,
   onDoneToToday,
 }: Props) {
+  const dialog = useDialog();
   const [showFindings, setShowFindings] = useState(false);
   const [showExcluded, setShowExcluded] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -62,10 +63,11 @@ export default function MechanicJobDetailModal({
       await api.updateRepairStatus(job.id, "in_progress");
       await onRefresh();
     } catch (e: any) {
-      Alert.alert(
-        "Unable to start work",
-        e?.response?.data?.message || "Please try again.",
-      );
+      dialog.alert({
+        title: "Unable to start work",
+        message: e?.response?.data?.message || "Please try again.",
+        tone: "danger",
+      });
     } finally {
       setStarting(false);
     }
@@ -362,17 +364,14 @@ export default function MechanicJobDetailModal({
                 ]}
                 onPress={() => {
                   if (!hasSummary) {
-                    Alert.alert(
-                      "Completion summary needed",
-                      "Save your completion summary in 'Work, parts & labor' before submitting for quality inspection.",
-                      [
-                        { text: "Cancel", style: "cancel" },
-                        {
-                          text: "Open work form",
-                          onPress: () => setWorkOpen(true),
-                        },
-                      ],
-                    );
+                    dialog.confirm({
+                      title: "Completion summary needed",
+                      message:
+                        "Save your completion summary in 'Work, parts & labor' before submitting for quality inspection.",
+                      confirmLabel: "Open work form",
+                      tone: "info",
+                      onConfirm: () => setWorkOpen(true),
+                    });
                     return;
                   }
                   setQcOpen(true);
