@@ -1,15 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import StaffFrame from "@/components/StaffFrame";
+import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
-const labels: Record<string, string> = {
-  requested: "Requested",
-  confirmed: "Confirmed",
-  cancelled: "Cancelled",
-};
-type ModalKind = "review" | "reschedule" | "cancel" | "job" | null;
+type ModalKind = "reschedule" | "cancel" | "job" | null;
+type QueueTab = "active" | "requested" | "confirmed" | "cancelled";
+
 const dateKey = (value: Date | string) => {
   const date = typeof value === "string" ? new Date(value) : value;
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -20,18 +19,19 @@ export default function AdvisorAppointments() {
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState<any>(null);
+  const [notice, setNotice] = useState("");
+  const [selectedId, setSelectedId] = useState("");
   const [modal, setModal] = useState<ModalKind>(null);
   const [date, setDate] = useState("");
   const [reason, setReason] = useState("");
   const [complaint, setComplaint] = useState("");
   const [odometer, setOdometer] = useState("");
+  const [checkInOnCreate, setCheckInOnCreate] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const [tab, setTab] = useState<QueueTab>("active");
   const [dateFilter, setDateFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string[]>([
-    "requested",
-    "confirmed",
-  ]);
+  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
@@ -53,39 +53,89 @@ export default function AdvisorAppointments() {
   }, []);
 
   useEffect(() => {
-    setDateFilter(dateKey(new Date()));
-    load();
+    void load();
   }, [load]);
 
-  const openReview = (appointment: any) => {
-    setSelected(appointment);
-    setModal("review");
-  };
+  const counts = useMemo(
+    () => ({
+      active: appointments.filter((a) => ["requested", "confirmed"].includes(a.status)).length,
+      requested: appointments.filter((a) => a.status === "requested").length,
+      confirmed: appointments.filter((a) => a.status === "confirmed").length,
+      cancelled: appointments.filter((a) => a.status === "cancelled").length,
+    }),
+    [appointments],
+  );
+
+  const filteredAppointments = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const list = appointments.filter((a) => {
+      const matchesTab =
+        tab === "active"
+          ? ["requested", "confirmed"].includes(a.status)
+          : a.status === tab;
+      const matchesDate = !dateFilter || dateKey(a.start_at) === dateFilter;
+      const haystack = `${a.id} ${a.customer?.user?.name || ""} ${a.customer?.user?.email || ""} ${a.vehicle?.make || ""} ${a.vehicle?.model || ""} ${a.vehicle?.plate_number || ""} ${a.service?.name || ""} ${a.notes || ""}`.toLowerCase();
+      return matchesTab && matchesDate && (!query || haystack.includes(query));
+    });
+    return [...list].sort((a, b) => {
+      if (a.status === "requested" && b.status !== "requested") return -1;
+      if (a.status !== "requested" && b.status === "requested") return 1;
+      return new Date(a.start_at).getTime() - new Date(b.start_at).getTime();
+    });
+  }, [appointments, tab, dateFilter, search]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredAppointments.length / pageSize));
+  const paginatedAppointments = filteredAppointments.slice(
+    (page - 1) * pageSize,
+    page * pageSize,
+  );
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount));
+  }, [pageCount]);
+
+  const selected = useMemo(
+    () =>
+      appointments.find((a) => a.id === selectedId) ||
+      filteredAppointments[0] ||
+      null,
+    [appointments, filteredAppointments, selectedId],
+  );
+
+  const selectedJob = useMemo(
+    () => (selected ? jobs.find((job) => job.appointment_id === selected.id) : null),
+    [selected, jobs],
+  );
+
   const openReschedule = () => {
     if (!selected) return;
     const current = new Date(selected.start_at);
     const offset = current.getTimezoneOffset();
-    setDate(
-      new Date(current.getTime() - offset * 60000).toISOString().slice(0, 16),
-    );
+    setDate(new Date(current.getTime() - offset * 60000).toISOString().slice(0, 16));
     setModal("reschedule");
   };
+
   const openCancel = () => {
     setReason("");
     setModal("cancel");
   };
+
   const openJob = () => {
-    setComplaint(selected?.notes || "");
+    if (!selected) return;
+    setComplaint(selected.notes || selected.service?.name || "");
     setOdometer("");
+    setCheckInOnCreate(true);
     setModal("job");
   };
 
-  const run = async (fn: () => Promise<any>) => {
+  const run = async (fn: () => Promise<any>, successMsg?: string) => {
     setSaving(true);
+    setError("");
+    setNotice("");
     try {
       await fn();
       setModal(null);
-      setSelected(null);
+      if (successMsg) setNotice(successMsg);
       await load();
     } catch (e: any) {
       setError(e?.response?.data?.message || e?.message || "Action failed.");
@@ -99,96 +149,131 @@ export default function AdvisorAppointments() {
     if (!selected) return;
     if (modal === "reschedule") {
       if (!date) return setError("Choose a new date and time.");
-      await run(() =>
-        staffApi.rescheduleAppointment(
-          selected.id,
-          new Date(date).toISOString(),
-        ),
+      await run(
+        () => staffApi.rescheduleAppointment(selected.id, new Date(date).toISOString()),
+        "Appointment rescheduled.",
       );
     }
     if (modal === "cancel") {
       if (!reason.trim()) return setError("Enter a reason for cancellation.");
-      await run(() => staffApi.cancelAppointment(selected.id, reason.trim()));
+      await run(
+        () => staffApi.cancelAppointment(selected.id, reason.trim()),
+        "Appointment cancelled and customer notified.",
+      );
     }
     if (modal === "job") {
-      if (!complaint.trim())
-        return setError(
-          "Enter the customer concern before creating the repair job.",
-        );
+      if (!complaint.trim()) {
+        return setError("Enter the customer concern before creating the repair job.");
+      }
       const reading = odometer.trim() ? Number(odometer) : undefined;
-      if (reading !== undefined && (!Number.isInteger(reading) || reading < 0))
-        return setError(
-          "Odometer reading must be a non-negative whole number.",
-        );
-      await run(() =>
-        staffApi.createRepairJob({
+      if (reading !== undefined && (!Number.isInteger(reading) || reading < 0)) {
+        return setError("Odometer reading must be a non-negative whole number.");
+      }
+      await run(async () => {
+        const created = await staffApi.createRepairJob({
           appointment_id: selected.id,
           complaint: complaint.trim(),
           odometer_reading: reading,
-        }),
-      );
+        });
+        if (checkInOnCreate && created?.id) {
+          await staffApi.checkInRepairJob(created.id);
+        }
+      }, checkInOnCreate ? "Repair job created and vehicle checked in." : "Repair job created.");
     }
-  };
-  const selectedJob = selected
-    ? jobs.find((job) => job.appointment_id === selected.id)
-    : null;
-  const filteredAppointments = useMemo(
-    () =>
-      appointments.filter(
-        (appointment) =>
-          (!dateFilter || dateKey(appointment.start_at) === dateFilter) &&
-          statusFilter.includes(appointment.status),
-      ),
-    [appointments, dateFilter, statusFilter],
-  );
-  const pageCount = Math.max(1, Math.ceil(filteredAppointments.length / pageSize));
-  const paginatedAppointments = filteredAppointments.slice(
-    (page - 1) * pageSize,
-    page * pageSize,
-  );
-  useEffect(() => {
-    setPage((current) => Math.min(current, pageCount));
-  }, [pageCount]);
-  const toggleStatus = (status: string) => {
-    setStatusFilter((current) =>
-      current.includes(status)
-        ? current.filter((item) => item !== status)
-        : [...current, status],
-    );
-    setPage(1);
   };
 
   return (
     <StaffFrame role="advisor" active="Appointments">
-      <main className="sf-page p-5 lg:p-10">
+      <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="sf-kicker">W01 / advisor workflow</div>
-            <h1 className="mt-2 text-3xl font-bold">Appointment requests</h1>
+            <div className="sf-kicker">W01 / advisor intake</div>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              Appointments & requests
+            </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Review each customer request before confirming, rescheduling, or
-              cancelling it.
+              Review incoming mobile booking requests, confirm slots, and check vehicles into the workshop.
             </p>
           </div>
           <button
             onClick={load}
             disabled={loading}
-            className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
+            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
           >
             {loading ? "Refreshing..." : "Refresh"}
           </button>
         </div>
+
         {error && (
-          <div className="mt-6 flex justify-between rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">
+          <div className="mt-5 flex items-center justify-between rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
             <span>{error}</span>
-            <button onClick={() => setError("")} className="font-bold">
+            <button onClick={() => setError("")} className="text-xs font-bold">
               Dismiss
             </button>
           </div>
         )}
-        <section className="sf-card mt-6 flex flex-wrap items-end gap-4 p-4">
+        {notice && (
+          <div className="mt-5 flex items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50 p-3.5 text-sm text-emerald-700">
+            <span>{notice}</span>
+            <button onClick={() => setNotice("")} className="text-xs font-bold">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          {(
+            [
+              ["active", "Active queue", counts.active],
+              ["requested", "Needs confirmation", counts.requested],
+              ["confirmed", "Confirmed", counts.confirmed],
+              ["cancelled", "Cancelled", counts.cancelled],
+            ] as const
+          ).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setTab(key);
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                tab === key
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300"
+              }`}
+            >
+              <span>{label}</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  tab === key
+                    ? "bg-white/20 text-white"
+                    : key === "requested" && count > 0
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <section className="sf-card mt-4 flex flex-wrap items-end gap-3 p-4">
+          <label className="min-w-[220px] flex-1 text-xs font-bold text-slate-600">
+            Search requests
+            <input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Customer name, plate, service, or notes..."
+              className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+            />
+          </label>
           <label className="text-xs font-bold text-slate-600">
-            Appointment date
+            Filter by date
             <input
               type="date"
               value={dateFilter}
@@ -196,212 +281,244 @@ export default function AdvisorAppointments() {
                 setDateFilter(event.target.value);
                 setPage(1);
               }}
-              className="sf-input mt-2 block p-2 text-sm"
+              className="sf-input mt-1.5 block p-2.5 text-sm font-normal"
             />
           </label>
-          <div className="text-xs font-bold text-slate-600">
-            <div>Status</div>
-            <div className="mt-2 flex flex-wrap gap-3 font-normal">
-              {(["requested", "confirmed", "cancelled"] as const).map((status) => (
-                <label key={status} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={statusFilter.includes(status)}
-                    onChange={() => toggleStatus(status)}
-                  />
-                  {labels[status]}
-                </label>
-              ))}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setDateFilter(dateKey(new Date()));
-              setStatusFilter(["requested", "confirmed"]);
-              setPage(1);
-            }}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"
-          >
-            Reset filters
-          </button>
+          {(dateFilter || search || tab !== "active") && (
+            <button
+              type="button"
+              onClick={() => {
+                setTab("active");
+                setDateFilter("");
+                setSearch("");
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+            >
+              Reset filters
+            </button>
+          )}
           <div className="ml-auto text-xs text-slate-500">
-            Showing {filteredAppointments.length ? (page - 1) * pageSize + 1 : 0}–
-            {Math.min(page * pageSize, filteredAppointments.length)} of {filteredAppointments.length}
+            {filteredAppointments.length} {filteredAppointments.length === 1 ? "booking" : "bookings"}
           </div>
         </section>
-        <section className="sf-card mt-8 overflow-x-auto">
-          <div className="min-w-[820px]">
-            <div className="sf-table-head grid grid-cols-[165px_1.5fr_1fr_130px_150px] gap-3 p-4">
-              <span>DATE / TIME</span>
+
+        <section className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)]">
+          <div className="sf-card overflow-hidden">
+            <div className="sf-table-head hidden grid-cols-[135px_1.4fr_1fr_115px] gap-3 px-5 py-3.5 md:grid">
+              <span>SCHEDULE</span>
               <span>CUSTOMER / VEHICLE</span>
-              <span>SERVICE</span>
+              <span>REQUESTED SERVICE</span>
               <span>STATUS</span>
-              <span>ACTION</span>
             </div>
             {loading ? (
               <div className="p-8 text-sm text-slate-500">
                 Loading appointment requests...
               </div>
+            ) : paginatedAppointments.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                No appointments match the current view.
+              </div>
             ) : (
-              paginatedAppointments.map((a) => (
-                <div
-                  key={a.id}
-                  className="grid grid-cols-[165px_1.5fr_1fr_130px_150px] items-center gap-3 border-t border-slate-100 p-4 text-xs"
-                >
-                  <span className="font-semibold text-blue-600">
-                    {new Date(a.start_at).toLocaleString()}
-                  </span>
-                  <span>
-                    <b>{a.customer?.user?.name || "Customer"}</b>
-                    <small className="block text-slate-500">
-                      {a.vehicle?.year} {a.vehicle?.make} {a.vehicle?.model} ·{" "}
-                      {a.vehicle?.plate_number}
-                    </small>
-                    {a.notes && (
-                      <small className="mt-1 block max-w-[280px] text-slate-600">
-                        Concern: {a.notes}
-                      </small>
-                    )}
-                  </span>
-                  <span>{a.service?.name || "Service"}</span>
-                  <span className="sf-status">
-                    {labels[a.status] || a.status}
+              <div>
+                {paginatedAppointments.map((a) => {
+                  const isSelected = selected?.id === a.id;
+                  const linkedJob = jobs.find((job) => job.appointment_id === a.id);
+                  return (
+                    <button
+                      type="button"
+                      key={a.id}
+                      onClick={() => setSelectedId(a.id)}
+                      className={`grid w-full grid-cols-1 items-center gap-2 border-t border-slate-100 px-5 py-4 text-left text-xs transition md:grid-cols-[135px_1.4fr_1fr_115px] md:gap-3 ${
+                        isSelected
+                          ? "bg-blue-50/80"
+                          : a.status === "requested"
+                            ? "border-l-4 border-l-amber-400 bg-white hover:bg-slate-50"
+                            : "bg-white hover:bg-slate-50"
+                      }`}
+                    >
+                      <div>
+                        <div className="font-bold text-blue-600">
+                          {new Date(a.start_at).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-700">
+                          {new Date(a.start_at).toLocaleTimeString([], {
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                          AP-{a.id.slice(0, 8).toUpperCase()}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-bold text-slate-900">
+                          {a.customer?.user?.name || "Customer"}
+                        </div>
+                        <div className="mt-0.5 text-slate-500">
+                          {a.vehicle?.year} {a.vehicle?.make} {a.vehicle?.model} ·{" "}
+                          <span className="font-mono font-semibold text-slate-700">
+                            {a.vehicle?.plate_number || "No plate"}
+                          </span>
+                        </div>
+                        {a.notes && (
+                          <div className="mt-1 line-clamp-1 text-[11px] text-slate-500">
+                            “{a.notes}”
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <div className="font-semibold text-slate-800">
+                          {a.service?.name || "Service"}
+                        </div>
+                        {linkedJob && (
+                          <div className="mt-1 font-mono text-[10px] font-bold text-emerald-700">
+                            {linkedJob.job_number} · {statusLabel(linkedJob.status)}
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <span className={statusBadgeClass(a.status)}>
+                          {statusLabel(a.status)}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {!loading && filteredAppointments.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
+                <span className="text-slate-500">
+                  Showing {(page - 1) * pageSize + 1}–
+                  {Math.min(page * pageSize, filteredAppointments.length)} of{" "}
+                  {filteredAppointments.length}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                    disabled={page === 1}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="px-2 font-semibold text-slate-700">
+                    Page {page} / {pageCount}
                   </span>
                   <button
-                    onClick={() => openReview(a)}
-                    className="sf-primary rounded-lg px-3 py-2 text-[11px] font-bold"
+                    type="button"
+                    onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+                    disabled={page === pageCount}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
                   >
-                    View request
+                    Next
                   </button>
                 </div>
-              ))
-            )}
-            {!loading && filteredAppointments.length === 0 && (
-              <div className="p-8 text-sm text-slate-500">
-                No appointments match the selected date and status filters.
               </div>
             )}
           </div>
-          {!loading && filteredAppointments.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-4 py-3 text-xs">
-              <span className="text-slate-500">Page {page} of {pageCount}</span>
-              <div className="flex items-center gap-1">
-                <button type="button" onClick={() => setPage(1)} disabled={page === 1} className="rounded border border-slate-200 bg-white px-2 py-1.5 font-bold disabled:opacity-40">First</button>
-                <button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1} className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40">Previous</button>
-                {Array.from({ length: pageCount }, (_, index) => index + 1).slice(Math.max(0, page - 3), page + 2).map((pageNumber) => <button type="button" key={pageNumber} onClick={() => setPage(pageNumber)} className={`rounded px-3 py-1.5 font-bold ${pageNumber === page ? "bg-blue-600 text-white" : "border border-slate-200 bg-white"}`}>{pageNumber}</button>)}
-                <button type="button" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={page === pageCount} className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40">Next</button>
-                <button type="button" onClick={() => setPage(pageCount)} disabled={page === pageCount} className="rounded border border-slate-200 bg-white px-2 py-1.5 font-bold disabled:opacity-40">Last</button>
-              </div>
-            </div>
-          )}
-        </section>
-      </main>
 
-      {modal && selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="sf-kicker">Appointment request</div>
-                <h2 className="mt-1 text-2xl font-bold">Review booking</h2>
+          <aside className="sf-card h-fit p-5 lg:sticky lg:top-6">
+            {!selected ? (
+              <div className="py-10 text-center text-sm text-slate-500">
+                Select an appointment request from the queue to review customer details and take action.
               </div>
-              <button
-                onClick={() => setModal(null)}
-                className="text-2xl text-slate-400"
-              >
-                ×
-              </button>
-            </div>
-            {modal === "review" && (
-              <div className="mt-6 space-y-4">
-                <div className="grid gap-4 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-2">
+            ) : (
+              <div>
+                <div className="flex items-start justify-between gap-3">
                   <div>
-                    <b className="block text-[10px] uppercase text-slate-400">
-                      Customer
-                    </b>
-                    {selected.customer?.user?.name}
-                    <small className="block text-slate-500">
-                      {selected.customer?.user?.email}
-                    </small>
+                    <div className="sf-kicker">Booking review</div>
+                    <h2 className="mt-1 text-xl font-bold text-slate-900">
+                      {selected.customer?.user?.name || "Customer"}
+                    </h2>
+                    <div className="mt-1 font-mono text-xs text-slate-500">
+                      AP-{selected.id.slice(0, 8).toUpperCase()}
+                    </div>
                   </div>
-                  <div>
-                    <b className="block text-[10px] uppercase text-slate-400">
-                      Status
-                    </b>
-                    <span className="sf-status">
-                      {labels[selected.status] || selected.status}
-                    </span>
-                  </div>
-                  <div>
-                    <b className="block text-[10px] uppercase text-slate-400">
-                      Vehicle
-                    </b>
-                    {selected.vehicle?.year} {selected.vehicle?.make}{" "}
-                    {selected.vehicle?.model}
-                    <small className="block text-slate-500">
-                      Plate: {selected.vehicle?.plate_number}
-                    </small>
-                  </div>
-                  <div>
-                    <b className="block text-[10px] uppercase text-slate-400">
-                      Service
-                    </b>
-                    {selected.service?.name}
-                    <small className="block text-slate-500">
-                      {selected.service?.estimated_duration_minutes} minutes
-                    </small>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <b className="block text-[10px] uppercase text-slate-400">
-                      Schedule
-                    </b>
-                    {new Date(selected.start_at).toLocaleString()} –{" "}
-                    {new Date(selected.end_at).toLocaleString()}
-                  </div>
+                  <span className={statusBadgeClass(selected.status)}>
+                    {statusLabel(selected.status)}
+                  </span>
                 </div>
-                <div className="rounded-xl border border-slate-200 p-4 text-sm">
-                  <b className="block text-[10px] uppercase text-slate-400">
-                    Customer concern / booking note
-                  </b>
-                  <p className="mt-2 whitespace-pre-wrap">
+
+                {selected.status === "requested" && (
+                  <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    This booking is a <b>request</b> only. Confirm the slot to allow repair-job creation.
+                  </div>
+                )}
+
+                <div className="mt-4 space-y-2.5 rounded-xl bg-slate-50 p-4 text-xs">
+                  <DetailRow label="Customer email" value={selected.customer?.user?.email || "—"} />
+                  <DetailRow
+                    label="Vehicle"
+                    value={`${selected.vehicle?.year || ""} ${selected.vehicle?.make || ""} ${selected.vehicle?.model || ""}`.trim()}
+                  />
+                  <DetailRow
+                    label="Plate number"
+                    value={selected.vehicle?.plate_number || "Not recorded"}
+                  />
+                  <DetailRow
+                    label="Requested service"
+                    value={selected.service?.name || "Service"}
+                  />
+                  <DetailRow
+                    label="Duration"
+                    value={`${selected.service?.estimated_duration_minutes || "—"} min`}
+                  />
+                  <DetailRow
+                    label="Requested slot"
+                    value={`${new Date(selected.start_at).toLocaleString([], {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })} – ${new Date(selected.end_at).toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}`}
+                  />
+                </div>
+
+                <div className="mt-4 rounded-xl border border-slate-200 p-4 text-xs">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Customer notes / concerns
+                  </div>
+                  <p className="mt-1.5 whitespace-pre-wrap text-sm text-slate-700">
                     {selected.notes || "No concern or note provided."}
                   </p>
                   {selected.cancellation_reason && (
-                    <p className="mt-3 border-t pt-3 text-red-600">
+                    <p className="mt-3 border-t border-slate-100 pt-2.5 text-red-700">
                       <b>Cancellation reason:</b> {selected.cancellation_reason}
                     </p>
                   )}
                 </div>
-                {selected.history?.length > 0 && (
-                  <div className="rounded-xl border border-slate-200 p-4 text-xs">
-                    <b className="block text-[10px] uppercase text-slate-400">
-                      Decision history
-                    </b>
-                    {selected.history.map((h: any) => (
-                      <div
-                        key={h.id}
-                        className="border-t border-slate-100 py-2 first:border-0"
-                      >
-                        <b>{h.action.replaceAll("_", " ")}</b>
-                        <small className="block text-slate-500">
-                          {new Date(h.created_at).toLocaleString()}
-                          {h.details ? ` · ${h.details}` : ""}
-                        </small>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="flex flex-wrap gap-2 border-t pt-4">
+
+                <div className="mt-5 flex flex-wrap gap-2">
                   {selected.status === "requested" && (
                     <button
                       disabled={saving}
                       onClick={() =>
-                        run(() => staffApi.confirmAppointment(selected.id))
+                        run(
+                          () => staffApi.confirmAppointment(selected.id),
+                          "Appointment confirmed. You can now create a repair job.",
+                        )
                       }
-                      className="sf-primary rounded-lg px-3 py-2 text-xs font-bold"
+                      className="sf-primary flex-1 rounded-lg px-4 py-2.5 text-xs font-bold"
                     >
                       Confirm appointment
+                    </button>
+                  )}
+                  {selected.status === "confirmed" && !selectedJob && (
+                    <button
+                      disabled={saving}
+                      onClick={openJob}
+                      className="sf-primary flex-1 rounded-lg px-4 py-2.5 text-xs font-bold"
+                    >
+                      Create repair job & check in →
                     </button>
                   )}
                   {["requested", "confirmed"].includes(selected.status) && (
@@ -409,44 +526,106 @@ export default function AdvisorAppointments() {
                       <button
                         disabled={saving}
                         onClick={openReschedule}
-                        className="rounded-lg border px-3 py-2 text-xs font-bold"
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400"
                       >
                         Reschedule
                       </button>
                       <button
                         disabled={saving}
                         onClick={openCancel}
-                        className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600"
+                        className="rounded-lg border border-red-200 bg-white px-3 py-2.5 text-xs font-bold text-red-600 hover:bg-red-50"
                       >
-                        Cancel appointment
+                        Cancel
                       </button>
                     </>
                   )}
-                  {selected.status === "confirmed" && !selectedJob && (
-                    <button
-                      disabled={saving}
-                      onClick={openJob}
-                      className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-600"
-                    >
-                      Create repair job
-                    </button>
-                  )}
-                  {selectedJob && selectedJob.status === "received" && (
-                    <button
-                      disabled={saving}
-                      onClick={() =>
-                        run(() => staffApi.checkInRepairJob(selectedJob.id))
-                      }
-                      className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
-                    >
-                      Check in vehicle
-                    </button>
-                  )}
                 </div>
+
+                {selectedJob && (
+                  <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-emerald-950">
+                          Repair job {selectedJob.job_number}
+                        </div>
+                        <div className="mt-0.5 text-emerald-800">
+                          Current stage: {statusLabel(selectedJob.status)}
+                        </div>
+                      </div>
+                      <Link
+                        href={`/advisor/repair-jobs/${selectedJob.id}`}
+                        className="rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white hover:bg-emerald-800"
+                      >
+                        Open job hub →
+                      </Link>
+                    </div>
+                    {selectedJob.status === "received" && !selectedJob.checked_in_at && (
+                      <button
+                        disabled={saving}
+                        onClick={() =>
+                          run(
+                            () => staffApi.checkInRepairJob(selectedJob.id),
+                            "Vehicle checked in.",
+                          )
+                        }
+                        className="mt-3 w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        Check in vehicle now
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {selected.history?.length > 0 && (
+                  <div className="mt-5 rounded-xl border border-slate-200 p-4 text-xs">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Booking history
+                    </div>
+                    <div className="mt-2 space-y-2">
+                      {selected.history.map((h: any) => (
+                        <div key={h.id} className="border-t border-slate-100 pt-2 first:border-0 first:pt-0">
+                          <b className="capitalize text-slate-800">
+                            {h.action.replaceAll("_", " ")}
+                          </b>
+                          <div className="text-[11px] text-slate-500">
+                            {new Date(h.created_at).toLocaleString()}
+                            {h.details ? ` · ${h.details}` : ""}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
-            {modal === "reschedule" && (
-              <form onSubmit={submit} className="mt-6 space-y-4">
+          </aside>
+        </section>
+      </main>
+
+      {modal && selected && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="sf-kicker">Appointment action</div>
+                <h2 className="mt-1 text-xl font-bold">
+                  {modal === "reschedule"
+                    ? "Reschedule appointment"
+                    : modal === "cancel"
+                      ? "Cancel appointment"
+                      : "Create repair job"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModal(null)}
+                className="text-2xl leading-none text-slate-400 hover:text-slate-700"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={submit} className="mt-5 space-y-4">
+              {modal === "reschedule" && (
                 <label className="block text-xs font-bold text-slate-600">
                   New date and time
                   <input
@@ -456,115 +635,107 @@ export default function AdvisorAppointments() {
                     onChange={(e) => setDate(e.target.value)}
                     className="sf-input mt-2 w-full p-3 text-sm"
                   />
+                  <span className="mt-2 block font-normal text-slate-500">
+                    Operating hours, capacity, closed days, and conflicts are validated automatically.
+                  </span>
                 </label>
-                <p className="text-xs text-slate-500">
-                  Operating hours, capacity, closed days, and conflicts are
-                  validated by the backend.
-                </p>
-                <div className="flex justify-end gap-2 border-t pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setModal("review")}
-                    className="rounded-lg border px-4 py-2 text-xs font-bold"
-                  >
-                    Back
-                  </button>
-                  <button
-                    disabled={saving}
-                    className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
-                  >
-                    Save schedule
-                  </button>
-                </div>
-              </form>
-            )}
-            {modal === "cancel" && (
-              <form onSubmit={submit} className="mt-6 space-y-4">
+              )}
+              {modal === "cancel" && (
                 <label className="block text-xs font-bold text-slate-600">
                   Reason for cancellation
                   <textarea
                     required
                     maxLength={1000}
-                    rows={5}
+                    rows={4}
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     className="sf-input mt-2 w-full p-3 text-sm"
                     placeholder="Explain why the workshop is cancelling this appointment..."
                   />
                 </label>
-                <p className="text-xs text-slate-500">
-                  The reason will be saved, included in the customer
-                  notification, and recorded in appointment history.
-                </p>
-                <div className="flex justify-end gap-2 border-t pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setModal("review")}
-                    className="rounded-lg border px-4 py-2 text-xs font-bold"
-                  >
-                    Back
-                  </button>
-                  <button
-                    disabled={saving}
-                    className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white"
-                  >
-                    Cancel appointment
-                  </button>
-                </div>
-              </form>
-            )}
-            {modal === "job" && (
-              <form onSubmit={submit} className="mt-6 space-y-4">
-                <div className="rounded-xl bg-slate-50 p-4 text-xs">
-                  <b>{selected.customer?.user?.name}</b>
-                  <div>
-                    {selected.vehicle?.year} {selected.vehicle?.make}{" "}
-                    {selected.vehicle?.model} · {selected.vehicle?.plate_number}
+              )}
+              {modal === "job" && (
+                <>
+                  <div className="rounded-xl bg-slate-50 p-3.5 text-xs">
+                    <b className="text-slate-900">{selected.customer?.user?.name}</b>
+                    <div className="mt-0.5 text-slate-600">
+                      {selected.vehicle?.year} {selected.vehicle?.make}{" "}
+                      {selected.vehicle?.model} · {selected.vehicle?.plate_number}
+                    </div>
                   </div>
-                </div>
-                <label className="block text-xs font-bold text-slate-600">
-                  Customer concern
-                  <textarea
-                    required
-                    maxLength={2000}
-                    rows={5}
-                    value={complaint}
-                    onChange={(e) => setComplaint(e.target.value)}
-                    className="sf-input mt-2 w-full p-3 text-sm"
-                    placeholder="Describe the customer's reported concern..."
-                  />
-                </label>
-                <label className="block text-xs font-bold text-slate-600">
-                  Odometer reading (optional)
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={odometer}
-                    onChange={(e) => setOdometer(e.target.value)}
-                    className="sf-input mt-2 w-full p-3 text-sm"
-                  />
-                </label>
-                <div className="flex justify-end gap-2 border-t pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setModal("review")}
-                    className="rounded-lg border px-4 py-2 text-xs font-bold"
-                  >
-                    Back
-                  </button>
-                  <button
-                    disabled={saving}
-                    className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
-                  >
-                    Create repair job
-                  </button>
-                </div>
-              </form>
-            )}
+                  <label className="block text-xs font-bold text-slate-600">
+                    Customer concern / intake summary
+                    <textarea
+                      required
+                      maxLength={2000}
+                      rows={4}
+                      value={complaint}
+                      onChange={(e) => setComplaint(e.target.value)}
+                      className="sf-input mt-2 w-full p-3 text-sm"
+                      placeholder="Describe the customer's reported concern..."
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-600">
+                    Odometer reading (km, optional)
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={odometer}
+                      onChange={(e) => setOdometer(e.target.value)}
+                      className="sf-input mt-2 w-full p-3 text-sm"
+                      placeholder="e.g. 48620"
+                    />
+                  </label>
+                  <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-900">
+                    <input
+                      type="checkbox"
+                      checked={checkInOnCreate}
+                      onChange={(e) => setCheckInOnCreate(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-blue-600"
+                    />
+                    <span>
+                      <b>Check in vehicle immediately</b> so an inspector can be assigned right away.
+                    </span>
+                  </label>
+                </>
+              )}
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setModal(null)}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={saving}
+                  className={`rounded-lg px-4 py-2 text-xs font-bold text-white ${
+                    modal === "cancel" ? "bg-red-600 hover:bg-red-700" : "sf-primary"
+                  }`}
+                >
+                  {saving
+                    ? "Saving..."
+                    : modal === "reschedule"
+                      ? "Save schedule"
+                      : modal === "cancel"
+                        ? "Confirm cancellation"
+                        : "Create repair job"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
     </StaffFrame>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <span className="text-slate-500">{label}</span>
+      <b className="text-right text-slate-800">{value}</b>
+    </div>
   );
 }
