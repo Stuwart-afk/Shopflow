@@ -125,18 +125,23 @@ export class AppointmentService {
         'Appointment must be scheduled in the future',
       );
 
-    const [vehicle, service] = await Promise.all([
+    const requestedServiceIds = Array.from(new Set([dto.service_id, ...(dto.service_ids ?? [])]));
+    const [vehicle, services] = await Promise.all([
       this.prisma.vehicle.findUnique({ where: { id: dto.vehicle_id } }),
-      this.prisma.service.findUnique({ where: { id: dto.service_id } }),
+      this.prisma.service.findMany({ where: { id: { in: requestedServiceIds } } }),
     ]);
     if (!vehicle || vehicle.customer_id !== customerId) {
       throw new ForbiddenException('You do not have access to this vehicle');
     }
-    if (!service || !service.is_active)
+    if (services.length !== requestedServiceIds.length || services.some((item) => !item.is_active))
       throw new BadRequestException('Selected service is unavailable');
+    const serviceById = new Map(services.map((item) => [item.id, item]));
+    const selectedServices = requestedServiceIds.map((id) => serviceById.get(id)!);
+    const primaryService = selectedServices[0];
+    const totalDuration = selectedServices.reduce((total, item) => total + item.estimated_duration_minutes, 0);
 
     const endAt = new Date(
-      startAt.getTime() + service.estimated_duration_minutes * 60_000,
+      startAt.getTime() + totalDuration * 60_000,
     );
     await this.validateConfiguredSlot(startAt, endAt);
 
@@ -157,12 +162,15 @@ export class AppointmentService {
       data: {
         customer_id: customerId,
         vehicle_id: vehicle.id,
-        service_id: service.id,
+        service_id: primaryService.id,
         start_at: startAt,
         end_at: endAt,
         notes: dto.notes,
+        services: {
+          create: selectedServices.map((item, index) => ({ service_id: item.id, sort_order: index })),
+        },
       },
-      include: { vehicle: true, service: true },
+      include: { vehicle: true, service: true, services: { include: { service: true }, orderBy: { sort_order: 'asc' } } },
     });
   }
 
@@ -170,7 +178,7 @@ export class AppointmentService {
     const customerId = await this.getCustomerId(userId);
     return this.prisma.appointment.findMany({
       where: { customer_id: customerId },
-      include: { vehicle: true, service: true },
+      include: { vehicle: true, service: true, services: { include: { service: true }, orderBy: { sort_order: 'asc' } } },
       orderBy: { start_at: 'desc' },
     });
   }
@@ -179,7 +187,7 @@ export class AppointmentService {
     const customerId = await this.getCustomerId(userId);
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
-      include: { vehicle: true, service: true },
+      include: { vehicle: true, service: true, services: { include: { service: true }, orderBy: { sort_order: 'asc' } } },
     });
     if (!appointment) throw new NotFoundException('Appointment not found');
     if (appointment.customer_id !== customerId)
