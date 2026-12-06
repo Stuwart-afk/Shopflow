@@ -1,122 +1,603 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { api } from '../api';
+import React, { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
+import { api } from "../api";
+import { SF_COLORS, formatPeso, statusMeta } from "../theme";
 
-const money = (value: number) => `₱${value.toLocaleString()}`;
-const date = (value?: string) => value ? new Date(value).toLocaleString() : 'Not recorded';
+type UpdatesTab = "updates" | "completed" | "history";
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return <View style={styles.detail}><Text style={styles.detailTitle}>{title}</Text>{children}</View>;
-}
-
-function ItemList({ items, empty = 'None recorded.' }: { items?: any[]; empty?: string }) {
-  if (!items?.length) return <Text style={styles.muted}>{empty}</Text>;
-  return <View>{items.map((item) => <Text key={item.id} style={styles.detailText}>{item.description || item.label || item.note}</Text>)}</View>;
-}
+const formatDate = (value?: string) =>
+  value ? new Date(value).toLocaleString() : "Not recorded";
 
 export default function CustomerUpdatesScreen() {
+  const [tab, setTab] = useState<UpdatesTab>("updates");
   const [notifications, setNotifications] = useState<any[]>([]);
-  const [bundle, setBundle] = useState<any>({ vehicles: [], appointments: [], repairs: [] });
+  const [bundle, setBundle] = useState<any>({
+    vehicles: [],
+    appointments: [],
+    repairs: [],
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      setError('');
-      const [items, history] = await Promise.all([api.getNotifications(), api.getServiceHistory()]);
+      setError("");
+      const [items, history] = await Promise.all([
+        api.getNotifications(),
+        api.getServiceHistory(),
+      ]);
       setNotifications(items);
       setBundle(history ?? { vehicles: [], appointments: [], repairs: [] });
     } catch {
-      setError('Could not load your service history. Pull down to try again.');
+      setError("Could not load your service history. Pull down to try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   const markRead = async (item: any) => {
     if (!item.read_at) {
       await api.markNotificationRead(item.id);
-      setNotifications((current) => current.map((notification) => notification.id === item.id ? { ...notification, read_at: new Date().toISOString() } : notification));
+      setNotifications((current) =>
+        current.map((n) =>
+          n.id === item.id ? { ...n, read_at: new Date().toISOString() } : n,
+        ),
+      );
     }
   };
 
-  if (loading) return <View style={styles.center}><ActivityIndicator color="#245FF2" /><Text style={styles.loading}>Loading your history...</Text></View>;
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color={SF_COLORS.blue} size="large" />
+        <Text style={styles.loading}>Loading your history...</Text>
+      </View>
+    );
+  }
 
   const vehicles = bundle.vehicles ?? [];
   const appointments = bundle.appointments ?? [];
   const repairs = bundle.repairs ?? [];
-  const completed = repairs.filter((repair: any) => repair.status === 'delivered');
-  const otherRepairs = repairs.filter((repair: any) => repair.status !== 'delivered');
+  const completed = repairs.filter((r: any) => r.status === "delivered");
+  const otherRepairs = repairs.filter((r: any) => r.status !== "delivered");
+  const unreadCount = notifications.filter((n) => !n.read_at).length;
 
-  return <ScrollView
-    style={styles.page}
-    contentContainerStyle={styles.content}
-    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="#245FF2" />}
-  >
-    <Text style={styles.title}>Vehicle & service history</Text>
-    <Text style={styles.subtitle}>A reliable record of your vehicles, appointments, and repair activity.</Text>
-    {error ? <View style={styles.error}><Ionicons name="alert-circle-outline" size={20} color="#B91C1C" /><Text style={styles.errorText}>{error}</Text></View> : null}
+  return (
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            void load();
+          }}
+          tintColor={SF_COLORS.blue}
+        />
+      }
+    >
+      <Text style={styles.title}>Updates & service history</Text>
+      <Text style={styles.subtitle}>
+        Workshop alerts, completed service receipts, and vehicle records.
+      </Text>
 
-    <Text style={styles.section}>Notifications</Text>
-    {notifications.length === 0 ? <Text style={styles.empty}>No notifications yet.</Text> : notifications.map((item) => <TouchableOpacity key={item.id} style={[styles.notification, !item.read_at && styles.unread]} onPress={() => markRead(item)}>
-      <Ionicons name={item.read_at ? 'notifications-outline' : 'notifications'} size={21} color="#245FF2" />
-      <View style={styles.cardBody}><Text style={styles.message}>{item.message}</Text><Text style={styles.date}>{date(item.created_at)}</Text></View>
-    </TouchableOpacity>)}
+      {error ? (
+        <View style={styles.error}>
+          <Ionicons name="alert-circle-outline" size={20} color="#B91C1C" />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
 
-    <Text style={styles.section}>Registered vehicles</Text>
-    {vehicles.length === 0 ? <Text style={styles.empty}>No registered vehicles yet.</Text> : vehicles.map((vehicle: any) => <View style={styles.vehicleCard} key={vehicle.id}>
-      <Text style={styles.cardHeading}>{vehicle.make} {vehicle.model}</Text>
-      <Text style={styles.muted}>{vehicle.year} · {vehicle.plate_number || 'No plate recorded'}</Text>
-    </View>)}
+      <View style={styles.tabs}>
+        {(
+          [
+            ["updates", `Alerts (${unreadCount})`],
+            ["completed", `Receipts (${completed.length})`],
+            ["history", "All records"],
+          ] as const
+        ).map(([key, label]) => (
+          <TouchableOpacity
+            key={key}
+            style={[styles.tabBtn, tab === key && styles.tabBtnActive]}
+            onPress={() => setTab(key)}
+          >
+            <Text
+              style={[styles.tabText, tab === key && styles.tabTextActive]}
+            >
+              {label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
 
-    <Text style={styles.section}>Appointment history</Text>
-    {appointments.length === 0 ? <Text style={styles.empty}>No appointments recorded.</Text> : appointments.map((appointment: any) => <View style={styles.card} key={appointment.id}>
-      <View style={styles.row}><Text style={styles.cardHeading}>{appointment.service?.name || 'Service appointment'}</Text><Text style={styles.badge}>{appointment.status}</Text></View>
-      <Text style={styles.muted}>{date(appointment.start_at)} · {appointment.vehicle?.make} {appointment.vehicle?.model}</Text>
-      {appointment.cancellation_reason ? <Text style={styles.muted}>Cancellation: {appointment.cancellation_reason}</Text> : null}
-    </View>)}
+      {tab === "updates" && (
+        <>
+          {notifications.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons
+                name="notifications-outline"
+                size={38}
+                color="#94A3B8"
+              />
+              <Text style={styles.emptyTitle}>No alerts yet</Text>
+              <Text style={styles.muted}>
+                Booking confirmations, estimate alerts, and pickup updates will appear here.
+              </Text>
+            </View>
+          ) : (
+            notifications.map((item) => (
+              <TouchableOpacity
+                key={item.id}
+                style={[styles.notification, !item.read_at && styles.unread]}
+                onPress={() => void markRead(item)}
+              >
+                <View style={styles.notifIconBox}>
+                  <Ionicons
+                    name={
+                      item.read_at ? "notifications-outline" : "notifications"
+                    }
+                    size={19}
+                    color={SF_COLORS.blue}
+                  />
+                </View>
+                <View style={styles.cardBody}>
+                  <Text style={styles.message}>{item.message}</Text>
+                  <Text style={styles.date}>{formatDate(item.created_at)}</Text>
+                </View>
+                {!item.read_at ? <View style={styles.unreadDot} /> : null}
+              </TouchableOpacity>
+            ))
+          )}
+        </>
+      )}
 
-    <Text style={styles.section}>Completed services</Text>
-    {completed.length === 0 ? <Text style={styles.empty}>No completed services yet. Completed repairs will appear here after delivery.</Text> : completed.map((repair: any) => <RepairCard key={repair.id} repair={repair} />)}
+      {tab === "completed" && (
+        <>
+          {completed.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="receipt-outline" size={38} color="#94A3B8" />
+              <Text style={styles.emptyTitle}>No completed services yet</Text>
+              <Text style={styles.muted}>
+                Completed service receipts and delivery records will appear here after pickup.
+              </Text>
+            </View>
+          ) : (
+            completed.map((repair: any) => (
+              <CompletedReceiptCard key={repair.id} repair={repair} />
+            ))
+          )}
+        </>
+      )}
 
-    {otherRepairs.length > 0 ? <>
-      <Text style={styles.section}>Other repair records</Text>
-      <Text style={styles.helper}>Active and cancelled repairs are shown separately and are not counted as completed services.</Text>
-      {otherRepairs.map((repair: any) => <View style={styles.card} key={repair.id}>
-        <View style={styles.row}><Text style={styles.cardHeading}>{repair.appointment?.service?.name || 'Repair service'}</Text><Text style={[styles.badge, repair.status === 'cancelled' ? styles.cancelled : styles.active]}>{repair.status.replaceAll('_', ' ')}</Text></View>
-        <Text style={styles.muted}>{repair.vehicle?.make} {repair.vehicle?.model} · Job {repair.job_number}</Text>
-      </View>)}
-    </> : null}
-  </ScrollView>;
+      {tab === "history" && (
+        <>
+          <Text style={styles.section}>Registered vehicles</Text>
+          {vehicles.length === 0 ? (
+            <Text style={styles.empty}>No registered vehicles yet.</Text>
+          ) : (
+            vehicles.map((vehicle: any) => (
+              <View style={styles.card} key={vehicle.id}>
+                <Text style={styles.cardHeading}>
+                  {vehicle.make} {vehicle.model}
+                </Text>
+                <Text style={styles.muted}>
+                  {vehicle.year} · {vehicle.plate_number || "No plate recorded"}
+                </Text>
+              </View>
+            ))
+          )}
+
+          <Text style={styles.section}>Appointment history</Text>
+          {appointments.length === 0 ? (
+            <Text style={styles.empty}>No appointments recorded.</Text>
+          ) : (
+            appointments.map((appointment: any) => {
+              const meta = statusMeta(appointment.status);
+              return (
+                <View style={styles.card} key={appointment.id}>
+                  <View style={styles.row}>
+                    <Text style={styles.cardHeading}>
+                      {appointment.service?.name || "Service appointment"}
+                    </Text>
+                    <View style={[styles.badge, { backgroundColor: meta.bg }]}>
+                      <Text style={[styles.badgeText, { color: meta.color }]}>
+                        {meta.label}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.muted}>
+                    {formatDate(appointment.start_at)} ·{" "}
+                    {appointment.vehicle?.make} {appointment.vehicle?.model}
+                  </Text>
+                  {appointment.cancellation_reason ? (
+                    <Text style={styles.cancelText}>
+                      Cancellation: {appointment.cancellation_reason}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })
+          )}
+
+          {otherRepairs.length > 0 ? (
+            <>
+              <Text style={styles.section}>Active / non-delivered jobs</Text>
+              {otherRepairs.map((repair: any) => {
+                const meta = statusMeta(repair.status);
+                return (
+                  <View style={styles.card} key={repair.id}>
+                    <View style={styles.row}>
+                      <Text style={styles.cardHeading}>
+                        {repair.appointment?.service?.name || "Repair service"}
+                      </Text>
+                      <View
+                        style={[styles.badge, { backgroundColor: meta.bg }]}
+                      >
+                        <Text style={[styles.badgeText, { color: meta.color }]}>
+                          {meta.label}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.muted}>
+                      {repair.vehicle?.make} {repair.vehicle?.model} · Job{" "}
+                      {repair.job_number}
+                    </Text>
+                  </View>
+                );
+              })}
+            </>
+          ) : null}
+        </>
+      )}
+    </ScrollView>
+  );
 }
 
-function RepairCard({ repair }: { repair: any }) {
-  const recommendations = repair.recommendations ?? { approved: [], rejected: [], deferred: [] };
+function CompletedReceiptCard({ repair }: { repair: any }) {
+  const recommendations = repair.recommendations ?? {
+    approved: [],
+    rejected: [],
+    deferred: [],
+  };
   const approved = recommendations.approved ?? [];
-  const laborTotal = approved.filter((item: any) => item.item_type === 'labor').reduce((sum: number, item: any) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0);
-  const partsTotal = approved.filter((item: any) => item.item_type !== 'labor').reduce((sum: number, item: any) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0);
+  const rejected = recommendations.rejected ?? [];
+  const deferred = recommendations.deferred ?? [];
+  const laborTotal = approved
+    .filter((item: any) => item.item_type === "labor")
+    .reduce(
+      (sum: number, item: any) =>
+        sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+      0,
+    );
+  const partsTotal = approved
+    .filter((item: any) => item.item_type !== "labor")
+    .reduce(
+      (sum: number, item: any) =>
+        sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+      0,
+    );
   const total = laborTotal + partsTotal;
-  return <View style={styles.historyCard}>
-    <View style={styles.row}><Text style={styles.cardHeading}>{repair.appointment?.service?.name || 'Repair service'}</Text><Text style={styles.badge}>Delivered</Text></View>
-    <Text style={styles.muted}>{repair.vehicle?.make} {repair.vehicle?.model} · {repair.vehicle?.plate_number || 'Vehicle'}</Text>
-    <Text style={styles.date}>Delivered {date(repair.delivery?.delivered_at)}</Text>
 
-    <Section title="Initial inspection findings"><ItemList items={repair.initial_inspection?.findings} empty="No submitted initial findings." /></Section>
-    <Section title="Repair recommendations"><Text style={styles.subheading}>Approved</Text><ItemList items={recommendations.approved} /><Text style={styles.subheading}>Rejected</Text><ItemList items={recommendations.rejected} /><Text style={styles.subheading}>Deferred</Text><ItemList items={recommendations.deferred} /></Section>
-    <Section title="Completed work"><Text style={styles.detailText}>{repair.completed_work || 'No work summary recorded.'}</Text>{repair.parts_used?.length ? <><Text style={styles.subheading}>Parts used</Text><ItemList items={repair.parts_used.map((part: any) => ({ ...part, description: `${part.quantity} × ${part.part_name}${part.part_number ? ` (${part.part_number})` : ''}` }))} /></> : null}{repair.labor_performed?.length ? <><Text style={styles.subheading}>Labor performed</Text><ItemList items={repair.labor_performed.map((labor: any) => ({ ...labor, description: `${labor.description} · ${labor.minutes_worked} min` }))} /></> : null}</Section>
-    <Section title="Assigned mechanic"><Text style={styles.detailText}>{repair.mechanic?.name || 'Not recorded'}</Text></Section>
-    <Section title="Quality inspection history"><ItemList items={(repair.quality_inspections ?? []).map((attempt: any) => ({ ...attempt, description: `Attempt ${attempt.attempt_number}: ${attempt.outcome || attempt.status}` }))} empty="No quality inspection attempts recorded." /><Text style={styles.finalResult}>Final result: {repair.final_quality_result || 'Not recorded'}</Text></Section>
-    <Section title="Vehicle delivery information"><Text style={styles.detailText}>Delivered {date(repair.delivery?.delivered_at)}</Text><Text style={styles.detailText}>Recipient: {repair.delivery?.recipient_name || 'Not recorded'} ({repair.delivery?.recipient_type?.replaceAll('_', ' ') || 'Not recorded'})</Text></Section>
-    <Section title="Approved repair-cost summary"><Text style={styles.detailText}>Labor {money(laborTotal)} · Parts {money(partsTotal)}</Text><Text style={styles.costTotal}>Total {money(total)}</Text><Text style={styles.disclaimer}>Estimate summary only; this is not an invoice or payment status.</Text></Section>
-    {repair.service_notes?.length ? <Section title="Service updates"><ItemList items={repair.service_notes} /></Section> : null}
-  </View>;
+  return (
+    <View style={styles.receiptCard}>
+      <View style={styles.row}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.jobCode}>{repair.job_number}</Text>
+          <Text style={styles.cardHeading}>
+            {repair.appointment?.service?.name || "Completed service"}
+          </Text>
+        </View>
+        <View
+          style={[
+            styles.badge,
+            { backgroundColor: SF_COLORS.successSoft },
+          ]}
+        >
+          <Text style={[styles.badgeText, { color: SF_COLORS.success }]}>
+            Delivered
+          </Text>
+        </View>
+      </View>
+      <Text style={styles.muted}>
+        {repair.vehicle?.make} {repair.vehicle?.model} ·{" "}
+        {repair.vehicle?.plate_number || "Vehicle"}
+      </Text>
+      <Text style={styles.date}>
+        Handed over: {formatDate(repair.delivery?.delivered_at)}
+      </Text>
+
+      <View style={styles.costBox}>
+        <View style={styles.costRow}>
+          <Text style={styles.muted}>Approved labor</Text>
+          <Text style={styles.costVal}>{formatPeso(laborTotal)}</Text>
+        </View>
+        <View style={styles.costRow}>
+          <Text style={styles.muted}>Approved parts</Text>
+          <Text style={styles.costVal}>{formatPeso(partsTotal)}</Text>
+        </View>
+        <View style={styles.costTotalRow}>
+          <Text style={styles.costTotalLabel}>Approved repair summary</Text>
+          <Text style={styles.costTotalVal}>{formatPeso(total)}</Text>
+        </View>
+        <Text style={styles.disclaimer}>
+          Estimate summary only; not an invoice or payment record.
+        </Text>
+      </View>
+
+      <ReceiptSection title="Approved work performed">
+        <Text style={styles.detailText}>
+          {repair.completed_work || "No work summary recorded."}
+        </Text>
+        {approved.map((item: any) => (
+          <Text key={item.id} style={styles.bullet}>
+            ✓ {item.description} × {item.quantity}
+          </Text>
+        ))}
+        {repair.parts_used?.length > 0 ? (
+          <Text style={styles.subLabel}>
+            Parts used:{" "}
+            {repair.parts_used
+              .map((p: any) => `${p.quantity}× ${p.part_name}`)
+              .join(", ")}
+          </Text>
+        ) : null}
+        {repair.labor_performed?.length > 0 ? (
+          <Text style={styles.subLabel}>
+            Labor:{" "}
+            {repair.labor_performed
+              .map((l: any) => `${l.description} (${l.minutes_worked}m)`)
+              .join(", ")}
+          </Text>
+        ) : null}
+      </ReceiptSection>
+
+      <ReceiptSection title="Quality inspection & delivery">
+        <Text style={styles.detailText}>
+          Mechanic: {repair.mechanic?.name || "Not recorded"} · Final QC:{" "}
+          {repair.final_quality_result || "Not recorded"}
+        </Text>
+        <Text style={styles.detailText}>
+          Recipient: {repair.delivery?.recipient_name || "Not recorded"} (
+          {repair.delivery?.recipient_type?.replaceAll("_", " ") || "—"})
+        </Text>
+      </ReceiptSection>
+
+      {rejected.length > 0 ? (
+        <ReceiptSection title="Rejected items (not performed)">
+          {rejected.map((item: any) => (
+            <Text key={item.id} style={styles.excludedLine}>
+              ✕ {item.description}
+            </Text>
+          ))}
+        </ReceiptSection>
+      ) : null}
+
+      {deferred.length > 0 ? (
+        <ReceiptSection title="Deferred recommendations (future visits)">
+          {deferred.map((item: any) => (
+            <Text key={item.id} style={styles.deferredLine}>
+              • {item.description}
+            </Text>
+          ))}
+        </ReceiptSection>
+      ) : null}
+
+      {repair.initial_inspection?.findings?.length > 0 ? (
+        <ReceiptSection title="Initial inspection findings (read-only)">
+          {repair.initial_inspection.findings.map((f: any) => (
+            <Text key={f.id} style={styles.detailText}>
+              • {f.component} ({f.severity}): {f.result}
+            </Text>
+          ))}
+        </ReceiptSection>
+      ) : null}
+    </View>
+  );
+}
+
+function ReceiptSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.detailBlock}>
+      <Text style={styles.detailTitle}>{title}</Text>
+      {children}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#F3F6FA' }, content: { padding: 20, paddingBottom: 40 }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F3F6FA' }, loading: { color: '#64748B', marginTop: 10 }, title: { fontSize: 27, fontWeight: '800', color: '#102A56' }, subtitle: { color: '#64748B', marginTop: 5, marginBottom: 16 }, section: { fontSize: 19, fontWeight: '800', color: '#102A56', marginTop: 18, marginBottom: 10 }, helper: { color: '#64748B', fontSize: 12, lineHeight: 18, marginBottom: 8 }, empty: { color: '#64748B', marginBottom: 8 }, error: { backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, borderRadius: 12, padding: 12, flexDirection: 'row', gap: 8, marginBottom: 8 }, errorText: { color: '#991B1B', flex: 1 }, notification: { backgroundColor: '#FFF', borderRadius: 14, padding: 14, marginBottom: 8, flexDirection: 'row', alignItems: 'flex-start' }, unread: { borderLeftWidth: 4, borderLeftColor: '#245FF2' }, cardBody: { flex: 1, marginLeft: 10 }, message: { color: '#1E293B', fontWeight: '600', lineHeight: 20 }, card: { backgroundColor: '#FFF', borderRadius: 14, padding: 14, marginBottom: 8 }, vehicleCard: { backgroundColor: '#FFF', borderRadius: 14, padding: 14, marginBottom: 8, borderLeftWidth: 4, borderLeftColor: '#245FF2' }, historyCard: { backgroundColor: '#FFF', borderRadius: 16, padding: 15, marginBottom: 12 }, row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }, cardHeading: { flex: 1, color: '#102A56', fontSize: 15, fontWeight: '800' }, badge: { color: '#166534', backgroundColor: '#DCFCE7', borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5, fontSize: 11, fontWeight: '800' }, active: { color: '#92400E', backgroundColor: '#FEF3C7' }, cancelled: { color: '#991B1B', backgroundColor: '#FEE2E2' }, muted: { color: '#64748B', fontSize: 12, marginTop: 5 }, date: { color: '#94A3B8', fontSize: 12, marginTop: 7 }, detail: { borderTopWidth: 1, borderTopColor: '#E2E8F0', marginTop: 13, paddingTop: 11 }, detailTitle: { color: '#102A56', fontSize: 13, fontWeight: '800', marginBottom: 5 }, detailText: { color: '#475569', fontSize: 13, lineHeight: 19, marginTop: 2 }, subheading: { color: '#245FF2', fontSize: 12, fontWeight: '800', marginTop: 7, marginBottom: 2 }, finalResult: { color: '#166534', fontSize: 12, fontWeight: '800', marginTop: 8 }, costTotal: { color: '#102A56', fontWeight: '800', marginTop: 5 }, disclaimer: { color: '#64748B', fontSize: 11, marginTop: 5 },
+  page: { flex: 1, backgroundColor: SF_COLORS.bg },
+  content: { padding: 20, paddingBottom: 40 },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: SF_COLORS.bg,
+  },
+  loading: { marginTop: 10, fontSize: 13, color: SF_COLORS.muted },
+  title: { fontSize: 25, fontWeight: "700", color: SF_COLORS.text },
+  subtitle: { fontSize: 12, color: SF_COLORS.muted, marginTop: 3 },
+  error: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: SF_COLORS.dangerSoft,
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 12,
+  },
+  errorText: { flex: 1, color: SF_COLORS.danger, fontSize: 12 },
+  tabs: {
+    flexDirection: "row",
+    backgroundColor: "#E2E8F0",
+    borderRadius: 10,
+    padding: 3,
+    marginTop: 16,
+    marginBottom: 16,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: "center",
+    borderRadius: 8,
+  },
+  tabBtnActive: { backgroundColor: "#FFFFFF" },
+  tabText: { fontSize: 11, fontWeight: "700", color: SF_COLORS.muted },
+  tabTextActive: { color: SF_COLORS.blue },
+  notification: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: SF_COLORS.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 14,
+    marginBottom: 10,
+    gap: 12,
+  },
+  unread: { borderColor: "#93C5FD", backgroundColor: "#F8FBFF" },
+  notifIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: SF_COLORS.blueSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cardBody: { flex: 1 },
+  message: { fontSize: 13, color: SF_COLORS.text, fontWeight: "600", lineHeight: 18 },
+  date: { fontSize: 11, color: SF_COLORS.muted, marginTop: 4 },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: SF_COLORS.blue,
+  },
+  section: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: SF_COLORS.text,
+    marginTop: 14,
+    marginBottom: 8,
+  },
+  card: {
+    backgroundColor: SF_COLORS.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 14,
+    marginBottom: 10,
+  },
+  receiptCard: {
+    backgroundColor: SF_COLORS.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 16,
+    marginBottom: 16,
+  },
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  jobCode: {
+    fontFamily: "monospace",
+    fontSize: 11,
+    fontWeight: "700",
+    color: SF_COLORS.blue,
+  },
+  cardHeading: { fontSize: 15, fontWeight: "700", color: SF_COLORS.text },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeText: { fontSize: 11, fontWeight: "700" },
+  muted: { fontSize: 11, color: SF_COLORS.muted, marginTop: 3 },
+  cancelText: { fontSize: 11, color: SF_COLORS.danger, marginTop: 6 },
+  costBox: {
+    backgroundColor: "#F7FAFF",
+    borderColor: "#D6E3FF",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 12,
+  },
+  costRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  costVal: { fontSize: 12, fontWeight: "700", color: SF_COLORS.text },
+  costTotalRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    borderTopWidth: 1,
+    borderTopColor: "#D6E3FF",
+    paddingTop: 8,
+    marginTop: 6,
+  },
+  costTotalLabel: { fontSize: 12, fontWeight: "700", color: SF_COLORS.text },
+  costTotalVal: { fontSize: 15, fontWeight: "700", color: SF_COLORS.blue },
+  disclaimer: { fontSize: 10, color: SF_COLORS.muted, marginTop: 6 },
+  detailBlock: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+  },
+  detailTitle: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: SF_COLORS.muted,
+    textTransform: "uppercase",
+    marginBottom: 4,
+  },
+  detailText: { fontSize: 12, color: SF_COLORS.text, lineHeight: 17, marginTop: 2 },
+  bullet: {
+    fontSize: 12,
+    color: SF_COLORS.success,
+    fontWeight: "600",
+    marginTop: 4,
+  },
+  subLabel: { fontSize: 11, color: SF_COLORS.muted, marginTop: 6 },
+  excludedLine: { fontSize: 12, color: SF_COLORS.danger, marginTop: 3 },
+  deferredLine: { fontSize: 12, color: SF_COLORS.neutralText, marginTop: 3 },
+  empty: { fontSize: 12, color: SF_COLORS.muted, marginBottom: 10 },
+  emptyCard: {
+    backgroundColor: SF_COLORS.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 36,
+    alignItems: "center",
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: SF_COLORS.text,
+    marginTop: 12,
+  },
 });
