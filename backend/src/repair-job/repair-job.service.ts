@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
+  AssignInspectorDto,
   AssignRepairJobDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
@@ -30,6 +31,7 @@ const fullJobInclude = {
   vehicle: true,
   appointment: { include: { service: true } },
   assigned_mechanic: { select: { id: true, name: true, email: true } },
+  assigned_inspector: { select: { id: true, name: true, email: true, role: true } },
   estimate: {
     include: {
       items: true,
@@ -159,6 +161,14 @@ export class RepairJobService {
     });
   }
 
+  async listInspectorAssigned(inspectorId: string) {
+    return this.prisma.repairJob.findMany({
+      where: { assigned_inspector_id: inspectorId },
+      include: { ...fullJobInclude, notes: true },
+      orderBy: { created_at: 'desc' },
+    });
+  }
+
   async listForStaff() {
     return this.prisma.repairJob.findMany({
       include: {
@@ -172,6 +182,7 @@ export class RepairJobService {
           },
         },
         assigned_mechanic: { select: { id: true, name: true, email: true } },
+        assigned_inspector: { select: { id: true, name: true, email: true, role: true } },
         estimate: {
           include: {
             items: true,
@@ -198,6 +209,23 @@ export class RepairJobService {
     });
   }
 
+  async listInspectors() {
+    const inspectors = await this.prisma.user.findMany({
+      where: { role: 'vehicle_inspector', is_active: true },
+      select: { id: true, name: true, email: true },
+      orderBy: { name: 'asc' },
+    });
+    const counts = await this.prisma.repairJob.groupBy({
+      by: ['assigned_inspector_id'],
+      where: { assigned_inspector_id: { not: null }, status: { notIn: ['delivered', 'cancelled'] } },
+      _count: { _all: true },
+    });
+    return inspectors.map((inspector) => ({
+      ...inspector,
+      active_jobs: counts.find((item) => item.assigned_inspector_id === inspector.id)?._count._all ?? 0,
+    }));
+  }
+
   async assign(actorId: string, id: string, dto: AssignRepairJobDto) {
     const [job, mechanic] = await Promise.all([
       this.prisma.repairJob.findUnique({ where: { id } }),
@@ -222,6 +250,39 @@ export class RepairJobService {
       mechanic.id,
       'job_assigned',
       `Repair job ${updated.job_number} was assigned to you.`,
+    );
+    return updated;
+  }
+
+  async assignInspector(actorId: string, id: string, dto: AssignInspectorDto) {
+    const [job, inspector] = await Promise.all([
+      this.prisma.repairJob.findUnique({ where: { id } }),
+      this.prisma.user.findUnique({ where: { id: dto.inspector_id } }),
+    ]);
+    if (!job) throw new NotFoundException('Repair job not found');
+    if (!job.checked_in_at)
+      throw new BadRequestException('The vehicle must be checked in before assigning an inspector');
+    if (['delivered', 'cancelled'].includes(job.status))
+      throw new BadRequestException('A closed repair job cannot be assigned');
+    if (!inspector || inspector.role !== 'vehicle_inspector' || !inspector.is_active)
+      throw new BadRequestException('Assigned user must be an active vehicle inspector');
+    const previousInspectorId = job.assigned_inspector_id;
+    const updated = await this.prisma.repairJob.update({
+      where: { id },
+      data: { assigned_inspector_id: inspector.id },
+      include: fullJobInclude,
+    });
+    await this.audit(
+      actorId,
+      previousInspectorId ? 'inspector_reassigned' : 'inspector_assigned',
+      'repair_job',
+      id,
+      JSON.stringify({ previous_inspector_id: previousInspectorId, inspector_id: inspector.id }),
+    );
+    await this.notify(
+      inspector.id,
+      'inspection_job_assigned',
+      `Inspection responsibility was assigned for repair job ${updated.job_number}.`,
     );
     return updated;
   }
