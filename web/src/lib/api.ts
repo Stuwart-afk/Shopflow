@@ -95,8 +95,9 @@ export const staffApi = {
   async confirmAppointment(id: string) {
     return (await api.post(`/appointments/${id}/confirm`)).data;
   },
-  async cancelAppointment(id: string) {
-    return (await api.post(`/appointments/${id}/staff-cancel`)).data;
+  async cancelAppointment(id: string, reason = "Cancelled by staff") {
+    return (await api.post(`/appointments/${id}/staff-cancel`, { reason }))
+      .data;
   },
   async rescheduleAppointment(id: string, start_at: string) {
     return (await api.patch(`/appointments/${id}/reschedule`, { start_at }))
