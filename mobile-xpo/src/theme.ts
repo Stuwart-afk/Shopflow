@@ -225,15 +225,18 @@ export function statusMeta(status?: string | null): {
         color: SF_COLORS.success,
       };
     case "delivered":
+    case "completed":
     case "approved":
     case "passed":
       return {
         label:
           status === "delivered"
             ? "Delivered"
-            : status === "approved"
-              ? "Approved"
-              : "Passed",
+            : status === "completed"
+              ? "Completed"
+              : status === "approved"
+                ? "Approved"
+                : "Passed",
         bg: SF_COLORS.successSoft,
         color: SF_COLORS.success,
       };
