@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -18,8 +18,10 @@ type UpdatesTab = "updates" | "completed" | "history";
 const formatDate = (value?: string) =>
   value ? new Date(value).toLocaleString() : "Not recorded";
 
-export default function CustomerUpdatesScreen() {
+export default function CustomerUpdatesScreen({ route, navigation }: any) {
   const [tab, setTab] = useState<UpdatesTab>("updates");
+  const [vehicleFilter, setVehicleFilter] = useState<string | null>(null);
+  const [vehicleFilterLabel, setVehicleFilterLabel] = useState<string>("");
   const [notifications, setNotifications] = useState<any[]>([]);
   const [bundle, setBundle] = useState<any>({
     vehicles: [],
@@ -29,6 +31,31 @@ export default function CustomerUpdatesScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const paramVehicleId = route?.params?.vehicleId;
+    const paramVehicleLabel = route?.params?.vehicleLabel;
+    const paramTab = route?.params?.initialTab as UpdatesTab | undefined;
+    if (paramVehicleId || paramTab) {
+      if (paramVehicleId) {
+        setVehicleFilter(paramVehicleId);
+        setVehicleFilterLabel(paramVehicleLabel || "");
+      }
+      if (paramTab) {
+        setTab(paramTab);
+      }
+      navigation?.setParams?.({
+        vehicleId: undefined,
+        vehicleLabel: undefined,
+        initialTab: undefined,
+      });
+    }
+  }, [
+    route?.params?.vehicleId,
+    route?.params?.vehicleLabel,
+    route?.params?.initialTab,
+    navigation,
+  ]);
 
   const load = useCallback(async () => {
     try {
@@ -73,11 +100,26 @@ export default function CustomerUpdatesScreen() {
     );
   }
 
-  const vehicles = bundle.vehicles ?? [];
-  const appointments = bundle.appointments ?? [];
-  const repairs = bundle.repairs ?? [];
+  const allVehicles = bundle.vehicles ?? [];
+  const allAppointments = bundle.appointments ?? [];
+  const allRepairs = bundle.repairs ?? [];
+  const matchesVehicle = (record: any) =>
+    !vehicleFilter ||
+    record?.vehicle_id === vehicleFilter ||
+    record?.vehicle?.id === vehicleFilter;
+  const vehicles = vehicleFilter
+    ? allVehicles.filter((v: any) => v.id === vehicleFilter)
+    : allVehicles;
+  const appointments = allAppointments.filter(matchesVehicle);
+  const repairs = allRepairs.filter(matchesVehicle);
   const completed = repairs.filter((r: any) => r.status === "delivered");
   const otherRepairs = repairs.filter((r: any) => r.status !== "delivered");
+  const activeVehicleObj = allVehicles.find((v: any) => v.id === vehicleFilter);
+  const resolvedVehicleLabel =
+    vehicleFilterLabel ||
+    (activeVehicleObj
+      ? `${activeVehicleObj.make} ${activeVehicleObj.model}${activeVehicleObj.plate_number ? ` · ${activeVehicleObj.plate_number}` : ""}`
+      : "Selected vehicle");
   const unreadCount = notifications.filter((n) => !n.read_at).length;
 
   return (
@@ -128,6 +170,24 @@ export default function CustomerUpdatesScreen() {
           </TouchableOpacity>
         ))}
       </View>
+
+      {vehicleFilter && tab !== "updates" ? (
+        <View style={styles.filterBanner}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.filterTitle}>Filtered by vehicle</Text>
+            <Text style={styles.filterSub}>{resolvedVehicleLabel}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.clearFilterBtn}
+            onPress={() => {
+              setVehicleFilter(null);
+              setVehicleFilterLabel("");
+            }}
+          >
+            <Text style={styles.clearFilterText}>Show all</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {tab === "updates" && (
         <>
@@ -468,6 +528,26 @@ const styles = StyleSheet.create({
   tabBtnActive: { backgroundColor: "#FFFFFF" },
   tabText: { ...SF_TYPE.label, fontSize: 13.5, color: SF_COLORS.muted },
   tabTextActive: { color: SF_COLORS.blue },
+  filterBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: SF_COLORS.blueSoft,
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 14,
+  },
+  filterTitle: { ...SF_TYPE.caption, color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
+  filterSub: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.text, marginTop: 2 },
+  clearFilterBtn: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+  clearFilterText: { ...SF_TYPE.buttonSmall, fontSize: 13, color: SF_COLORS.blue },
   notification: {
     flexDirection: "row",
     alignItems: "center",
