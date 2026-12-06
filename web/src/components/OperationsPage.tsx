@@ -34,6 +34,18 @@ type Props = {
   description: string;
 };
 
+const currentEstimateItems = (job: any) => {
+  const revisions = job?.estimate?.revisions || [];
+  return revisions[revisions.length - 1]?.items || [];
+};
+
+const decisionLabel = (decision?: string) => {
+  if (decision === "approved") return "Approved";
+  if (decision === "rejected") return "Rejected · not authorized";
+  if (decision === "deferred") return "Deferred · not authorized";
+  return "Pending · not authorized";
+};
+
 export default function OperationsPage({
   role,
   active,
@@ -55,6 +67,17 @@ export default function OperationsPage({
   const [estimateItems, setEstimateItems] = useState<any[]>([]);
   const [estimateError, setEstimateError] = useState("");
   const [estimateSaving, setEstimateSaving] = useState(false);
+  const [estimateSearch, setEstimateSearch] = useState("");
+  const [estimateStatus, setEstimateStatus] = useState("all");
+  const [estimateDate, setEstimateDate] = useState("today");
+  const [estimateSort, setEstimateSort] = useState("event_desc");
+  const [estimatePage, setEstimatePage] = useState(1);
+  const [estimatePageSize, setEstimatePageSize] = useState(10);
+  const [assignmentJob, setAssignmentJob] = useState<any>(null);
+  const [assignmentMechanicId, setAssignmentMechanicId] = useState("");
+  const [assignmentError, setAssignmentError] = useState("");
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [todayKey, setTodayKey] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -71,12 +94,37 @@ export default function OperationsPage({
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    const today = new Date();
+    setTodayKey(
+      `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`,
+    );
+  }, []);
   const action = async (fn: () => Promise<any>) => {
     try {
       await fn();
       await load();
     } catch (e: any) {
       setError(e?.response?.data?.message || "Action failed.");
+    }
+  };
+  const openAssignment = (job: any) => {
+    setAssignmentJob(job);
+    setAssignmentMechanicId(job.assigned_mechanic_id || "");
+    setAssignmentError("");
+  };
+  const saveAssignment = async () => {
+    if (!assignmentJob || !assignmentMechanicId) return;
+    setAssignmentSaving(true);
+    setAssignmentError("");
+    try {
+      await staffApi.assignRepairJob(assignmentJob.id, assignmentMechanicId);
+      setAssignmentJob(null);
+      await load();
+    } catch (e: any) {
+      setAssignmentError(e?.response?.data?.message || "Unable to assign this mechanic.");
+    } finally {
+      setAssignmentSaving(false);
     }
   };
   const blankEstimateItem = (job: any) => ({
@@ -162,12 +210,51 @@ export default function OperationsPage({
             : data.customers,
     [data, kind],
   );
+  const estimateFilteredRows = useMemo(() => {
+    if (kind !== "estimates") return rows;
+    const query = estimateSearch.trim().toLowerCase();
+    const filtered = rows.filter((job: any) => {
+      const eventDate = job.estimate?.updated_at || job.estimate?.created_at || job.updated_at || job.created_at;
+      const event = eventDate ? new Date(eventDate) : null;
+      const eventKey = event ? `${event.getFullYear()}-${String(event.getMonth() + 1).padStart(2, "0")}-${String(event.getDate()).padStart(2, "0")}` : "";
+      const customer = job.appointment?.customer?.user?.name || "";
+      const vehicle = `${job.vehicle?.make || ""} ${job.vehicle?.model || ""} ${job.vehicle?.plate_number || ""}`;
+      const searchable = `${job.job_number || ""} ${customer} ${vehicle} ${job.estimate?.description || ""}`.toLowerCase();
+      return (
+        (!query || searchable.includes(query)) &&
+        (estimateStatus === "all" || (job.estimate?.status || "no_estimate") === estimateStatus) &&
+        (estimateDate === "all" || (estimateDate === "today" ? todayKey !== null && eventKey === todayKey : eventKey >= estimateDate))
+      );
+    });
+    return [...filtered].sort((a: any, b: any) => {
+      if (estimateSort === "total_desc" || estimateSort === "total_asc") {
+        const difference = Number(a.estimate?.total_amount || 0) - Number(b.estimate?.total_amount || 0);
+        return estimateSort === "total_desc" ? -difference : difference;
+      }
+      if (estimateSort === "job_asc") return String(a.job_number || "").localeCompare(String(b.job_number || ""));
+      const aDate = new Date(a.estimate?.updated_at || a.estimate?.created_at || a.updated_at || a.created_at || 0).getTime();
+      const bDate = new Date(b.estimate?.updated_at || b.estimate?.created_at || b.updated_at || b.created_at || 0).getTime();
+      return estimateSort === "event_asc" ? aDate - bDate : bDate - aDate;
+    });
+  }, [rows, kind, estimateSearch, estimateStatus, estimateDate, estimateSort, todayKey]);
+  const estimatePageCount = Math.max(1, Math.ceil(estimateFilteredRows.length / estimatePageSize));
+  const visibleEstimateRows = estimateFilteredRows.slice((estimatePage - 1) * estimatePageSize, estimatePage * estimatePageSize);
+  useEffect(() => {
+    setEstimatePage(1);
+  }, [estimateSearch, estimateStatus, estimateDate, estimateSort, estimatePageSize]);
   const laborTotal = estimateItems
     .filter((item) => item.item_type === "labor")
     .reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0);
   const partsTotal = estimateItems
     .filter((item) => item.item_type === "part")
     .reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0);
+  const assignmentItems = currentEstimateItems(assignmentJob);
+  const assignmentApprovedItems = assignmentItems.filter((item: any) => item.decision === "approved");
+  const assignmentExcludedItems = assignmentItems.filter((item: any) => item.decision !== "approved");
+  const selectedMechanic = data.mechanics.find((mechanic: any) => mechanic.id === assignmentMechanicId);
+  const selectedMechanicWorkload = assignmentMechanicId
+    ? data.jobs.filter((job: any) => job.assigned_mechanic_id === assignmentMechanicId && !["delivered", "cancelled"].includes(job.status)).length
+    : 0;
   return (
     <StaffFrame role={role} active={active}>
       <main className="sf-page p-5 lg:p-10">
@@ -191,6 +278,25 @@ export default function OperationsPage({
           <div className="mt-6 rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">
             {error}
           </div>
+        )}
+        {kind === "estimates" && (
+          <section className="sf-card mt-6 p-4 lg:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-slate-900">Estimate workspace</div>
+                <p className="mt-1 text-xs text-slate-500">Review estimate activity, customer status, and preparation work.</p>
+              </div>
+              <button type="button" onClick={() => { setEstimateSearch(""); setEstimateStatus("all"); setEstimateDate("today"); setEstimateSort("event_desc"); setEstimatePage(1); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Reset filters</button>
+            </div>
+            <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(220px,1.6fr)_160px_170px_180px_110px]">
+              <label className="text-xs font-bold text-slate-600">Search<input value={estimateSearch} onChange={(event) => setEstimateSearch(event.target.value)} className="sf-input mt-2 w-full p-2.5 text-sm" placeholder="Job, customer, vehicle, estimate..." /></label>
+              <label className="text-xs font-bold text-slate-600">Status<select value={estimateStatus} onChange={(event) => setEstimateStatus(event.target.value)} className="sf-input mt-2 w-full p-2.5 text-sm"><option value="all">All statuses</option><option value="sent">Sent</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="no_estimate">Needs estimate</option></select></label>
+              <label className="text-xs font-bold text-slate-600">Activity date<select value={estimateDate} onChange={(event) => setEstimateDate(event.target.value)} className="sf-input mt-2 w-full p-2.5 text-sm"><option value="today">Today</option><option value="all">All dates</option></select></label>
+              <label className="text-xs font-bold text-slate-600">Sort by<select value={estimateSort} onChange={(event) => setEstimateSort(event.target.value)} className="sf-input mt-2 w-full p-2.5 text-sm"><option value="event_desc">Newest activity</option><option value="event_asc">Oldest activity</option><option value="total_desc">Highest total</option><option value="total_asc">Lowest total</option><option value="job_asc">Job number</option></select></label>
+              <label className="text-xs font-bold text-slate-600">Rows<select value={estimatePageSize} onChange={(event) => setEstimatePageSize(Number(event.target.value))} className="sf-input mt-2 w-full p-2.5 text-sm"><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>{estimateFilteredRows.length} matching {estimateFilteredRows.length === 1 ? "record" : "records"}</span><span>Default view: today’s estimate activity</span></div>
+          </section>
         )}
         <section className="sf-card mt-8 overflow-x-auto">
           <div className="min-w-0">
@@ -259,7 +365,7 @@ export default function OperationsPage({
                   <span>STATUS</span>
                   <span>WORKFLOW</span>
                 </div>
-                {rows.map((j: any) => (
+                {(kind === "estimates" ? visibleEstimateRows : rows).map((j: any) => (
                   <div
                     key={j.id}
                     className="grid grid-cols-1 items-center gap-3 border-t border-slate-100 p-4 text-xs md:grid-cols-[130px_1.4fr_1fr_150px_210px]"
@@ -277,25 +383,23 @@ export default function OperationsPage({
                       </small>
                     </span>
                     <span>
-                      {j.assigned_mechanic?.name || (
-                        <select
-                          className="sf-input p-2 text-xs"
-                          defaultValue=""
-                          onChange={(e) =>
-                            e.target.value &&
-                            action(() =>
-                              staffApi.assignRepairJob(j.id, e.target.value),
-                            )
-                          }
+                      <div className="flex flex-col items-start gap-1">
+                        <b>{j.assigned_mechanic?.name || "Unassigned"}</b>
+                        <button
+                          type="button"
+                          onClick={() => openAssignment(j)}
+                          disabled={["delivered", "cancelled"].includes(j.status) || !currentEstimateItems(j).some((item: any) => item.decision === "approved")}
+                          className="font-bold text-blue-600 disabled:cursor-not-allowed disabled:text-slate-400"
                         >
-                          <option value="">Assign mechanic</option>
-                          {data.mechanics.map((m: any) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
+                          {j.assigned_mechanic ? "Review scope / reassign" : "Review scope / assign"}
+                        </button>
+                        <small className="text-slate-500">
+                          {data.jobs.filter((candidate: any) => candidate.assigned_mechanic_id === j.assigned_mechanic_id && j.assigned_mechanic_id && !["delivered", "cancelled"].includes(candidate.status)).length} active jobs for this mechanic
+                        </small>
+                        {!currentEstimateItems(j).some((item: any) => item.decision === "approved") && !["delivered", "cancelled"].includes(j.status) && (
+                          <small className="text-amber-700">Customer approval is required before assignment.</small>
+                        )}
+                      </div>
                     </span>
                     <span className="sf-status">
                       {labels[j.status] || j.status}
@@ -400,7 +504,13 @@ export default function OperationsPage({
                 ))}
               </>
             )}
-            {!loading && rows.length === 0 && (
+            {kind === "estimates" && !loading && estimateFilteredRows.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 p-4 text-xs text-slate-500">
+                <span>Showing {((estimatePage - 1) * estimatePageSize) + 1}–{Math.min(estimatePage * estimatePageSize, estimateFilteredRows.length)} of {estimateFilteredRows.length}</span>
+                <div className="flex items-center gap-2"><button type="button" disabled={estimatePage === 1} onClick={() => setEstimatePage((page) => Math.max(1, page - 1))} className="rounded-lg border border-slate-200 px-3 py-2 font-bold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span className="min-w-20 text-center font-semibold text-slate-700">Page {estimatePage} of {estimatePageCount}</span><button type="button" disabled={estimatePage >= estimatePageCount} onClick={() => setEstimatePage((page) => Math.min(estimatePageCount, page + 1))} className="rounded-lg border border-slate-200 px-3 py-2 font-bold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Next</button></div>
+              </div>
+            )}
+            {!loading && (kind === "estimates" ? estimateFilteredRows.length === 0 : rows.length === 0) && (
               <div className="p-8 text-sm text-slate-500">
                 No records found for this workspace.
               </div>
@@ -436,6 +546,84 @@ export default function OperationsPage({
               <div className="mt-5 grid gap-3 rounded-xl bg-slate-50 p-4 text-sm md:grid-cols-3"><div><span className="text-slate-500">Labor</span><strong className="ml-2">₱{laborTotal.toLocaleString()}</strong></div><div><span className="text-slate-500">Parts</span><strong className="ml-2">₱{partsTotal.toLocaleString()}</strong></div><div><span className="text-slate-500">Total</span><strong className="ml-2 text-lg">₱{(laborTotal + partsTotal).toLocaleString()}</strong></div></div>
               {estimateJob.estimate?.revisions?.length > 0 && <div className="mt-4 text-xs text-slate-500">Previous decisions are preserved in estimate history. This revision requires a new customer decision.</div>}
               <div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setEstimateJob(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Cancel</button><button type="button" disabled={estimateSaving} onClick={saveEstimate} className="sf-primary rounded-lg px-4 py-2 text-xs font-bold">{estimateSaving ? "Sending..." : estimateJob.estimate ? "Send revised estimate" : "Send estimate"}</button></div>
+            </div>
+          </div>
+        )}
+        {assignmentJob && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="assignment-title">
+            <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl lg:p-7">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="sf-kicker">W / mechanic assignment</div>
+                  <h2 id="assignment-title" className="mt-2 text-2xl font-bold">
+                    {assignmentJob.assigned_mechanic ? "Reassign mechanic" : "Assign mechanic"}
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-500">{assignmentJob.job_number} · {assignmentJob.vehicle?.make} {assignmentJob.vehicle?.model} · {assignmentJob.vehicle?.plate_number}</p>
+                </div>
+                <button type="button" onClick={() => setAssignmentJob(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold">Close</button>
+              </div>
+              <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">
+                Only customer-approved estimate items are authorized work. Inspection findings provide context and never authorize additional repairs.
+              </div>
+              <section className="mt-5">
+                <h3 className="text-sm font-bold text-slate-900">Approved work scope</h3>
+                {assignmentApprovedItems.length ? (
+                  <div className="mt-2 space-y-2">
+                    {assignmentApprovedItems.map((item: any) => (
+                      <div key={item.id} className="rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-sm">
+                        <div className="flex flex-wrap justify-between gap-2"><b>{item.description}</b><span className="font-semibold text-emerald-800">Approved · {item.item_type}</span></div>
+                        <p className="mt-1 text-xs text-slate-600">Qty {item.quantity} · ₱{Number(item.quantity * item.unit_price).toLocaleString()} · Source: {item.source_label || "Documented requirement"}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">No approved items in the current estimate revision. Assignment is blocked.</p>}
+              </section>
+              <section className="mt-5">
+                <h3 className="text-sm font-bold text-slate-900">Excluded estimate items</h3>
+                {assignmentExcludedItems.length ? (
+                  <div className="mt-2 space-y-2">
+                    {assignmentExcludedItems.map((item: any) => (
+                      <div key={item.id} className="rounded-lg border border-amber-100 bg-amber-50 p-3 text-sm">
+                        <div className="flex flex-wrap justify-between gap-2"><b>{item.description}</b><span className="font-semibold text-amber-800">{decisionLabel(item.decision)}</span></div>
+                        <p className="mt-1 text-xs text-slate-600">Not part of the mechanic’s authorized scope.</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="mt-2 text-sm text-slate-500">No pending, rejected, or deferred items.</p>}
+              </section>
+              <section className="mt-5">
+                <h3 className="text-sm font-bold text-slate-900">Submitted inspection findings</h3>
+                {assignmentJob.inspection_report?.status === "submitted" && assignmentJob.inspection_report.findings?.length ? (
+                  <div className="mt-2 space-y-2">
+                    {assignmentJob.inspection_report.findings.map((finding: any) => (
+                      <div key={finding.id} className="rounded-lg border border-slate-200 p-3 text-sm">
+                        <div className="flex flex-wrap justify-between gap-2"><b>{finding.component}</b><span className={`text-xs font-bold uppercase ${["high", "critical"].includes(finding.severity) ? "text-red-700" : "text-slate-600"}`}>{finding.severity}</span></div>
+                        <p className="mt-1 text-slate-600">{finding.description}</p>
+                        <p className="mt-1 text-slate-600">{finding.result}</p>
+                        <p className="mt-1 text-xs text-slate-500">Recommendation: {finding.recommendation}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="mt-2 text-sm text-slate-500">No submitted inspection report is available.</p>}
+              </section>
+              <div className="mt-5 grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-2">
+                <label className="text-xs font-bold text-slate-600">Active mechanic
+                  <select value={assignmentMechanicId} onChange={(event) => setAssignmentMechanicId(event.target.value)} className="sf-input mt-2 w-full p-3 text-sm">
+                    <option value="">Choose an active mechanic</option>
+                    {data.mechanics.map((mechanic: any) => (
+                      <option key={mechanic.id} value={mechanic.id}>{mechanic.name} · {data.jobs.filter((job: any) => job.assigned_mechanic_id === mechanic.id && !["delivered", "cancelled"].includes(job.status)).length} active jobs</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="self-end text-sm text-slate-600">
+                  {selectedMechanic ? <><b>{selectedMechanic.name}</b><p className="mt-1">Current workload: {selectedMechanicWorkload} active {selectedMechanicWorkload === 1 ? "job" : "jobs"}</p></> : "Select an active mechanic to review their workload."}
+                </div>
+              </div>
+              {assignmentError && <div className="mt-4 rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">{assignmentError}</div>}
+              <div className="mt-6 flex flex-wrap justify-end gap-2">
+                <button type="button" onClick={() => setAssignmentJob(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Cancel</button>
+                <button type="button" disabled={assignmentSaving || !assignmentMechanicId || assignmentApprovedItems.length === 0 || assignmentMechanicId === assignmentJob.assigned_mechanic_id} onClick={saveAssignment} className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">{assignmentSaving ? "Saving..." : assignmentJob.assigned_mechanic ? "Confirm reassignment" : "Confirm assignment"}</button>
+              </div>
             </div>
           </div>
         )}
