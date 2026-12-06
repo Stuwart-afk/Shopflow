@@ -175,6 +175,9 @@ export default function AdvisorDashboard() {
             quantity: 1,
             unit_price: labor,
             item_type: "labor" as const,
+            source_type: "requested_service" as const,
+            source_id: modal.job.appointment?.service?.id,
+            source_label: modal.job.appointment?.service?.name || "Customer-requested service",
           },
           ...(unitPrice > 0
             ? [
@@ -183,6 +186,9 @@ export default function AdvisorDashboard() {
                   quantity,
                   unit_price: unitPrice,
                   item_type: "part" as const,
+                  source_type: "requested_service" as const,
+                  source_id: modal.job.appointment?.service?.id,
+                  source_label: modal.job.appointment?.service?.name || "Customer-requested service",
                 },
               ]
             : []),
