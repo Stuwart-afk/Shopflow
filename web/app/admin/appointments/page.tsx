@@ -276,7 +276,7 @@ export default function AdminAppointments() {
             }}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
           >
-            Next week â†’
+            Next week →
           </button>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
@@ -369,10 +369,10 @@ export default function AdminAppointments() {
                             ? items
                                 .map(
                                   (a) =>
-                                    `${new Date(a.start_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} Â· ${a.customer?.user?.name || "Customer"}`,
+                                    `${new Date(a.start_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${a.customer?.user?.name || "Customer"}`,
                                 )
-                                .join("  â€¢  ")
-                            : "No bookings Â· click to view this day"}
+                                .join("  •  ")
+                            : "No bookings · click to view this day"}
                         </span>
                       </button>
                     );
@@ -419,7 +419,7 @@ export default function AdminAppointments() {
                             </b>
                             <small className="mt-1 block text-slate-500">
                               {appointment.vehicle?.make}{" "}
-                              {appointment.vehicle?.model} Â·{" "}
+                              {appointment.vehicle?.model} ·{" "}
                               {appointment.vehicle?.plate_number || "No plate"}
                             </small>
                           </span>
@@ -437,7 +437,7 @@ export default function AdminAppointments() {
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
                 <span className="text-slate-500">
-                  Showing {visible.length ? (page - 1) * pageSize + 1 : 0}â€“
+                  Showing {visible.length ? (page - 1) * pageSize + 1 : 0}–
                   {Math.min(page * pageSize, visible.length)} of{" "}
                   {visible.length} appointments
                 </span>
@@ -512,7 +512,7 @@ export default function AdminAppointments() {
                   />
                   <Detail
                     label="Duration"
-                    value={`${selected.service?.estimated_duration_minutes || "â€”"} minutes`}
+                    value={`${selected.service?.estimated_duration_minutes || "—"} minutes`}
                   />
                 </div>
                 <div className="mt-5 flex flex-wrap gap-2">
@@ -582,7 +582,7 @@ export default function AdminAppointments() {
                       href="/admin/repair-jobs"
                       className="mt-2 block font-bold underline"
                     >
-                      Open repair job â†’
+                      Open repair job →
                     </a>
                   </div>
                 )}
@@ -616,7 +616,7 @@ export default function AdminAppointments() {
                   onClick={() => setModal(null)}
                   className="text-2xl text-slate-400"
                 >
-                  Ã—
+                  ×
                 </button>
               </div>
               {modal === "create" ? (
@@ -635,7 +635,7 @@ export default function AdminAppointments() {
                       <option value="">Choose customer</option>
                       {customers.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.user?.name} Â· {c.user?.email}
+                          {c.user?.name} · {c.user?.email}
                         </option>
                       ))}
                     </select>
@@ -654,7 +654,7 @@ export default function AdminAppointments() {
                           ?.vehicles || []
                       ).map((v: any) => (
                         <option key={v.id} value={v.id}>
-                          {v.plate_number} Â· {v.year} {v.make} {v.model}
+                          {v.plate_number} · {v.year} {v.make} {v.model}
                         </option>
                       ))}
                     </select>
@@ -672,7 +672,7 @@ export default function AdminAppointments() {
                         .filter((service) => service.is_active !== false)
                         .map((service) => (
                           <option key={service.id} value={service.id}>
-                            {service.name} Â·{" "}
+                            {service.name} ·{" "}
                             {service.estimated_duration_minutes} min
                           </option>
                         ))}
