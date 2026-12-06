@@ -6,7 +6,6 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -16,9 +15,11 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
+import { useDialog } from '../components/DialogProvider';
 
 
 export default function AddVehicleScreen({ navigation }: any) {
+  const dialog = useDialog();
   // ── Form state ─────────────────────────────────────
   // Each input field gets its own useState.
   // This is different from Flutter where you'd use
@@ -37,21 +38,30 @@ export default function AddVehicleScreen({ navigation }: any) {
     // Plate must match ABC-1234 format (3 uppercase letters, dash, 4 digits)
     const plateRegex = /^[A-Z]{3}-\d{4}$/;
     if (!plateRegex.test(plate.toUpperCase())) {
-      Alert.alert(
-        'Invalid Plate',
-        'Plate number must be in the format ABC-1234 (e.g., NCS-3463)'
-      );
+      dialog.alert({
+        title: 'Invalid plate',
+        message: 'Plate number must be in the format ABC-1234 (e.g., NCS-3463).',
+        tone: 'warning',
+      });
       return false;
     }
 
     if (!make.trim() || !model.trim()) {
-      Alert.alert('Missing Info', 'Please fill in make and model.');
+      dialog.alert({
+        title: 'Missing info',
+        message: 'Please fill in vehicle make and model.',
+        tone: 'warning',
+      });
       return false;
     }
 
     const yearNum = parseInt(year);
     if (isNaN(yearNum) || yearNum < 1900 || yearNum > 2030) {
-      Alert.alert('Invalid Year', 'Year must be between 1900 and 2030.');
+      dialog.alert({
+        title: 'Invalid year',
+        message: 'Year must be between 1900 and 2030.',
+        tone: 'warning',
+      });
       return false;
     }
 
@@ -88,9 +98,12 @@ export default function AddVehicleScreen({ navigation }: any) {
       // Success! Go back to the Vehicles tab.
       // useFocusEffect in VehiclesScreen will automatically
       // re-fetch the list, so the new vehicle will appear.
-      Alert.alert('Success', 'Vehicle added!', [
-        { text: 'OK', onPress: () => navigation.goBack() },
-      ]);
+      dialog.alert({
+        title: 'Vehicle added',
+        message: 'Your vehicle has been added to your garage.',
+        tone: 'success',
+        onDismiss: () => navigation.goBack(),
+      });
     } catch (error: any) {
       // Check if the backend sent a specific error message
       const message =
@@ -102,7 +115,11 @@ export default function AddVehicleScreen({ navigation }: any) {
         ? message.join('\n')
         : message;
 
-      Alert.alert('Error', displayMessage);
+      dialog.alert({
+        title: 'Could not add vehicle',
+        message: displayMessage,
+        tone: 'danger',
+      });
     } finally {
       setLoading(false);
     }
