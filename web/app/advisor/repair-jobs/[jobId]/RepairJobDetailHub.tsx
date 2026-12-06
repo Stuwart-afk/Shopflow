@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
 import { staffApi } from "@/lib/api";
 import {
@@ -33,6 +34,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
   const [inspectorId, setInspectorId] = useState("");
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [deliveryError, setDeliveryError] = useState("");
+  const [returnConfirmOpen, setReturnConfirmOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -727,19 +729,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                           <button
                             type="button"
                             disabled={saving}
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Return ${job.job_number} to the mechanic for corrections?`,
-                                )
-                              ) {
-                                void runAction(
-                                  () =>
-                                    staffApi.updateRepairJobStatus(job.id, "in_progress"),
-                                  "Job returned to mechanic.",
-                                );
-                              }
-                            }}
+                            onClick={() => setReturnConfirmOpen(true)}
                             className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800"
                           >
                             Return to mechanic
@@ -925,6 +915,23 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
           onSubmit={handleDeliverySubmit}
         />
       )}
+      <ConfirmDialog
+        open={returnConfirmOpen}
+        title={`Return ${job?.job_number || "job"} to mechanic?`}
+        description="The repair job will move back to In Progress so the mechanic can make corrections before final inspection."
+        confirmLabel="Return to mechanic"
+        tone="warning"
+        busy={saving}
+        onCancel={() => setReturnConfirmOpen(false)}
+        onConfirm={() => {
+          setReturnConfirmOpen(false);
+          if (!job) return;
+          void runAction(
+            () => staffApi.updateRepairJobStatus(job.id, "in_progress"),
+            "Job returned to mechanic.",
+          );
+        }}
+      />
     </StaffFrame>
   );
 }
