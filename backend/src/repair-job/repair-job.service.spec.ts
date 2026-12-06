@@ -20,6 +20,146 @@ describe('repair status transitions', () => {
   });
 });
 
+function makePhase13WorkflowHarness(options: any = {}) {
+  const job = {
+    id: 'job-1',
+    job_number: 'SF-2026-0001',
+    vehicle_id: 'vehicle-1',
+    status: options.status ?? 'received',
+    checked_in_at: options.checked_in_at ?? null,
+    assigned_mechanic_id: options.assigned_mechanic_id ?? 'mechanic-1',
+    appointment: { service_id: 'service-1', service: { id: 'service-1' } },
+  };
+  const checkedInJob = { ...job, status: 'inspection', checked_in_at: new Date() };
+  const tx: any = {
+    repairJob: {
+      findUnique: vi.fn()
+        .mockResolvedValueOnce(job)
+        .mockResolvedValue(checkedInJob),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    jobStatusHistory: { create: vi.fn().mockResolvedValue({ id: 'history-1' }) },
+    auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) },
+    repairEstimate: {
+      upsert: vi.fn().mockResolvedValue({ id: 'estimate-1', status: 'sent' }),
+    },
+    estimateItem: {
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    estimateRevision: {
+      count: vi.fn().mockResolvedValue(0),
+      create: vi.fn().mockResolvedValue({ id: 'revision-1', items: [] }),
+    },
+  };
+  const prisma: any = {
+    $transaction: vi.fn((callback: any) => callback(tx)),
+    notification: { create: vi.fn().mockResolvedValue({}) },
+    vehicle: {
+      findUnique: vi.fn().mockResolvedValue({ customer: { user_id: 'customer-1' } }),
+    },
+    repairJob: { findUnique: vi.fn().mockResolvedValue(job) },
+    inspectionFinding: { findFirst: vi.fn() },
+  };
+  return { service: new RepairJobService(prisma), prisma, tx, job };
+}
+
+describe('Phase 13 transactional intake and estimate workflow', () => {
+  it('checks in a received vehicle and records inspection history and audit context', async () => {
+    const { service, tx, prisma } = makePhase13WorkflowHarness();
+
+    const result = await service.checkIn('advisor-1', 'job-1');
+
+    expect(result.status).toBe('inspection');
+    expect(tx.repairJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'job-1', status: 'received', checked_in_at: null },
+      data: expect.objectContaining({ status: 'inspection', checked_in_by: 'advisor-1' }),
+    }));
+    expect(tx.jobStatusHistory.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        old_status: 'received', new_status: 'inspection', changed_by: 'advisor-1',
+      }),
+    }));
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        action: 'vehicle_checked_in',
+        details: expect.stringContaining('"new_status":"inspection"'),
+      }),
+    }));
+    expect(prisma.notification.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ user_id: 'mechanic-1', type: 'vehicle_checked_in' }),
+    }));
+  });
+
+  it('rejects duplicate or ineligible check-in before mutation', async () => {
+    const duplicate = makePhase13WorkflowHarness({ checked_in_at: new Date() });
+    await expect(duplicate.service.checkIn('advisor-1', 'job-1'))
+      .rejects.toThrow('already been checked in');
+    expect(duplicate.tx.repairJob.updateMany).not.toHaveBeenCalled();
+
+    const wrongStage = makePhase13WorkflowHarness({ status: 'inspection' });
+    await expect(wrongStage.service.checkIn('advisor-1', 'job-1'))
+      .rejects.toThrow('Only received repair jobs');
+    expect(wrongStage.tx.repairJob.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('sends an estimate only from inspection and records approval-stage history and audit', async () => {
+    const harness = makePhase13WorkflowHarness({ status: 'inspection' });
+    harness.tx.repairJob.findUnique
+      .mockReset()
+      .mockResolvedValue({ ...harness.job, status: 'inspection' });
+    const result = await harness.service.createEstimate('advisor-1', 'job-1', {
+      description: 'Brake service', labor_amount: 100, parts_amount: 250,
+      items: [],
+    } as any);
+
+    expect(result.status).toBe('sent');
+    expect(harness.tx.repairJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'job-1', status: 'inspection' },
+      data: expect.objectContaining({ status: 'awaiting_approval' }),
+    }));
+    expect(harness.tx.jobStatusHistory.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        old_status: 'inspection', new_status: 'awaiting_approval', changed_by: 'advisor-1',
+      }),
+    }));
+    expect(harness.tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ action: 'estimate_sent', entity_id: 'job-1' }),
+    }));
+    expect(harness.prisma.notification.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ user_id: 'customer-1', type: 'estimate_requested' }),
+    }));
+  });
+
+  it('rejects estimate submission outside inspection without mutating estimate or status', async () => {
+    const harness = makePhase13WorkflowHarness({ status: 'received' });
+
+    await expect(harness.service.createEstimate('advisor-1', 'job-1', {
+      description: 'Brake service', labor_amount: 100, parts_amount: 250, items: [],
+    } as any)).rejects.toThrow('only be sent for repair jobs in inspection');
+    expect(harness.tx.repairEstimate.upsert).not.toHaveBeenCalled();
+    expect(harness.tx.repairJob.updateMany).not.toHaveBeenCalled();
+    expect(harness.tx.jobStatusHistory.create).not.toHaveBeenCalled();
+    expect(harness.tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('does not advance status when estimate revision creation fails', async () => {
+    const harness = makePhase13WorkflowHarness({ status: 'inspection' });
+    harness.tx.repairJob.findUnique
+      .mockReset()
+      .mockResolvedValue({ ...harness.job, status: 'inspection' });
+    harness.tx.estimateRevision.create.mockRejectedValue(new Error('revision insert failed'));
+
+    await expect(harness.service.createEstimate('advisor-1', 'job-1', {
+      description: 'Brake service', labor_amount: 100, parts_amount: 250, items: [],
+    } as any)).rejects.toThrow('revision insert failed');
+    expect(harness.tx.repairJob.updateMany).not.toHaveBeenCalled();
+    expect(harness.tx.jobStatusHistory.create).not.toHaveBeenCalled();
+    expect(harness.tx.auditLog.create).not.toHaveBeenCalled();
+    expect(harness.prisma.notification.create).not.toHaveBeenCalled();
+  });
+});
+
 function makeAssignmentHarness(options: any = {}) {
   const job = {
     id: 'job-1',
