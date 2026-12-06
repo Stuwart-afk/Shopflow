@@ -53,8 +53,12 @@ export default function MechanicDashboardScreen({ navigation }: any) {
   const [structuredJob, setStructuredJob] = useState<string | null>(null);
   const [inspection, setInspection] = useState("");
   const [workPerformed, setWorkPerformed] = useState("");
-  const [partsText, setPartsText] = useState("");
-  const [laborMinutes, setLaborMinutes] = useState("");
+  const [partDrafts, setPartDrafts] = useState<
+    Record<string, { part_name: string; quantity: string }>
+  >({});
+  const [laborDrafts, setLaborDrafts] = useState<
+    Record<string, { description: string; minutes: string }>
+  >({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [noteVisibility, setNoteVisibility] = useState<"internal" | "customer">(
@@ -107,52 +111,75 @@ export default function MechanicDashboardScreen({ navigation }: any) {
     setStructuredJob(structuredJob === job.id ? null : job.id);
     setInspection(job.inspection_findings || "");
     setWorkPerformed(job.work_performed || "");
-    setPartsText("");
-    setLaborMinutes("");
+    setPartDrafts({});
+    setLaborDrafts({});
   };
+  const togglePart = (item: any) =>
+    setPartDrafts((current) => {
+      if (current[item.id]) {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      }
+      return {
+        ...current,
+        [item.id]: {
+          part_name: item.description,
+          quantity: String(item.quantity || 1),
+        },
+      };
+    });
+  const toggleLabor = (item: any) =>
+    setLaborDrafts((current) => {
+      if (current[item.id]) {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      }
+      return {
+        ...current,
+        [item.id]: { description: item.description, minutes: "30" },
+      };
+    });
   const saveStructured = async (jobId: string) => {
     try {
       setSaving(true);
-      const parts_used = partsText
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const [estimate_revision_item_id, part_name, quantityText] = line
-            .split("|")
-            .map((value) => value?.trim() || "");
-          const quantity = Number(quantityText);
+      const parts_used = Object.entries(partDrafts).map(
+        ([estimate_revision_item_id, draft]) => {
+          const quantity = Number(draft.quantity);
           if (
-            !estimate_revision_item_id ||
-            !part_name ||
+            !draft.part_name.trim() ||
             !Number.isInteger(quantity) ||
             quantity < 1
           )
             throw new Error(
-              "Each part must use approved-item-id|part name|positive quantity",
+              "Enter a part name and a positive quantity for every selected part.",
             );
-          return { estimate_revision_item_id, part_name, quantity };
-        });
-      const labor_entries = laborMinutes
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const [estimate_revision_item_id, description, minutesText] = line
-            .split("|")
-            .map((value) => value?.trim() || "");
-          const minutes_worked = Number(minutesText);
+          return {
+            estimate_revision_item_id,
+            part_name: draft.part_name.trim(),
+            quantity,
+          };
+        },
+      );
+      const labor_entries = Object.entries(laborDrafts).map(
+        ([estimate_revision_item_id, draft]) => {
+          const minutes_worked = Number(draft.minutes);
           if (
-            !estimate_revision_item_id ||
-            !description ||
+            draft.description.trim().length < 8 ||
             !Number.isInteger(minutes_worked) ||
             minutes_worked < 1
           )
             throw new Error(
-              "Each labor entry must use approved-item-id|meaningful work description|positive minutes",
+              "Enter a meaningful labor description and positive minutes for every selected labor item.",
             );
-          return { estimate_revision_item_id, description, minutes_worked };
-        });
+          return {
+            estimate_revision_item_id,
+            description: draft.description.trim(),
+            minutes_worked,
+          };
+        },
+      );
       const payload: any = {
         inspection_findings: inspection.trim() || undefined,
         work_performed: workPerformed.trim() || undefined,
@@ -403,14 +430,101 @@ export default function MechanicDashboardScreen({ navigation }: any) {
             )}
             {structuredJob === job.id && job.status === "in_progress" && (
               <View style={styles.docBox}>
-                <Text style={styles.fieldLabel}>Approved estimate items</Text>
+                <Text style={styles.fieldLabel}>
+                  Select approved parts used
+                </Text>
                 {currentEstimateItems(job)
-                  .filter((item: any) => item.decision === "approved")
-                  .map((item: any) => (
-                    <Text style={styles.muted} key={item.id}>
-                      {item.id} · {item.description} ({item.item_type})
-                    </Text>
-                  ))}
+                  .filter(
+                    (item: any) =>
+                      item.decision === "approved" && item.item_type === "part",
+                  )
+                  .map((item: any) => {
+                    const draft = partDrafts[item.id];
+                    return (
+                      <View key={item.id} style={styles.selectionCard}>
+                        <TouchableOpacity onPress={() => togglePart(item)}>
+                          <Text style={styles.noteButtonText}>
+                            {draft ? "✓ Selected" : "Select part"}
+                          </Text>
+                          <Text style={styles.noteText}>
+                            {item.description} · approved quantity{" "}
+                            {item.quantity}
+                          </Text>
+                        </TouchableOpacity>
+                        {draft ? (
+                          <TextInput
+                            value={draft.quantity}
+                            onChangeText={(quantity) =>
+                              setPartDrafts((current) => ({
+                                ...current,
+                                [item.id]: { ...current[item.id], quantity },
+                              }))
+                            }
+                            keyboardType="number-pad"
+                            style={styles.compactInput}
+                            placeholder="Quantity used"
+                            placeholderTextColor="#94A3B8"
+                          />
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                <Text style={styles.fieldLabel}>
+                  Select approved labor performed
+                </Text>
+                {currentEstimateItems(job)
+                  .filter(
+                    (item: any) =>
+                      item.decision === "approved" &&
+                      item.item_type === "labor",
+                  )
+                  .map((item: any) => {
+                    const draft = laborDrafts[item.id];
+                    return (
+                      <View key={item.id} style={styles.selectionCard}>
+                        <TouchableOpacity onPress={() => toggleLabor(item)}>
+                          <Text style={styles.noteButtonText}>
+                            {draft ? "✓ Selected" : "Select labor"}
+                          </Text>
+                          <Text style={styles.noteText}>
+                            {item.description}
+                          </Text>
+                        </TouchableOpacity>
+                        {draft ? (
+                          <>
+                            <TextInput
+                              value={draft.description}
+                              onChangeText={(description) =>
+                                setLaborDrafts((current) => ({
+                                  ...current,
+                                  [item.id]: {
+                                    ...current[item.id],
+                                    description,
+                                  },
+                                }))
+                              }
+                              style={styles.compactInput}
+                              placeholder="Describe work performed"
+                              placeholderTextColor="#94A3B8"
+                            />
+                            <TextInput
+                              value={draft.minutes}
+                              onChangeText={(minutes) =>
+                                setLaborDrafts((current) => ({
+                                  ...current,
+                                  [item.id]: { ...current[item.id], minutes },
+                                }))
+                              }
+                              keyboardType="number-pad"
+                              style={styles.compactInput}
+                              placeholder="Minutes worked"
+                              placeholderTextColor="#94A3B8"
+                            />
+                          </>
+                        ) : null}
+                      </View>
+                    );
+                  })}
                 <Text style={styles.fieldLabel}>Previously recorded parts</Text>
                 {(job.parts_used || []).map((part: any) => (
                   <Text style={styles.muted} key={part.id}>
@@ -443,27 +557,9 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                   placeholder="Describe the completed repair; explain if no parts or labor were required"
                   placeholderTextColor="#94A3B8"
                 />
-                <Text style={styles.fieldLabel}>Add parts used</Text>
-                <TextInput
-                  value={partsText}
-                  onChangeText={setPartsText}
-                  multiline
-                  style={styles.noteInput}
-                  placeholder="New entries, one per line: approved-item-id|Brake pad|2"
-                  placeholderTextColor="#94A3B8"
-                />
-                <Text style={styles.fieldLabel}>Add labor</Text>
-                <TextInput
-                  value={laborMinutes}
-                  onChangeText={setLaborMinutes}
-                  multiline
-                  style={styles.noteInput}
-                  placeholder="New entries: approved-item-id|Replace brake pads|45"
-                  placeholderTextColor="#94A3B8"
-                />
                 <Text style={styles.muted}>
                   New rows are appended; existing work records are preserved.
-                  Use approved item IDs from the current estimate revision.
+                  Select only approved items from the current estimate revision.
                 </Text>
                 <TouchableOpacity
                   disabled={saving}
@@ -680,6 +776,23 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     marginTop: 10,
     padding: 10,
+  },
+  selectionCard: {
+    backgroundColor: "#FFFFFF",
+    borderColor: "#D8E2EF",
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 8,
+    padding: 10,
+  },
+  compactInput: {
+    backgroundColor: "#FFFFFF",
+    borderColor: "#D8E2EF",
+    borderRadius: 7,
+    borderWidth: 1,
+    color: "#17253C",
+    marginTop: 8,
+    padding: 9,
   },
   failBox: {
     backgroundColor: "#FEF2F2",
