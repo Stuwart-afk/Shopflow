@@ -60,3 +60,13 @@ export class DecideEstimateDto {
   @IsIn(['approved', 'rejected'])
   decision: 'approved' | 'rejected';
 }
+
+export const ESTIMATE_ITEM_DECISIONS = ['approved', 'rejected', 'deferred'] as const;
+
+export class DecideEstimateItemDto {
+  @IsUUID()
+  revision_item_id: string;
+
+  @IsIn(ESTIMATE_ITEM_DECISIONS)
+  decision: (typeof ESTIMATE_ITEM_DECISIONS)[number];
+}
