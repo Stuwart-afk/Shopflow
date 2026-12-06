@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import {
   AssignInspectorDto,
   AssignRepairJobDto,
   CreateJobNoteDto,
+  CompleteDeliveryDto,
   CreateRepairJobDto,
   UpdateQualityInspectionDto,
   SaveInspectionReportDto,
@@ -60,6 +62,7 @@ const fullJobInclude = {
   },
   status_history: { orderBy: { changed_at: 'asc' as const } },
   inspection_report: { include: { findings: { orderBy: { created_at: 'asc' as const } } } },
+  delivery: { select: { delivered_at: true } },
 };
 const inspectionReportInclude = {
   findings: { orderBy: { created_at: 'asc' as const } },
@@ -1082,53 +1085,115 @@ export class RepairJobService {
     return updated;
   }
 
-  async completeDelivery(actorId: string, id: string) {
-    const job = await this.prisma.repairJob.findUnique({ where: { id } });
-    if (!job) throw new NotFoundException('Repair job not found');
-    if (job.status !== 'ready_for_pickup')
-      throw new BadRequestException(
-        'Only jobs ready for pickup can be delivered',
-      );
-    const latestQualityInspection = await this.prisma.qualityInspectionAttempt.findFirst({
-      where: { repair_job_id: id },
-      orderBy: { attempt_number: 'desc' },
-      select: { status: true, outcome: true },
-    });
-    if (latestQualityInspection?.status !== 'submitted' || latestQualityInspection.outcome !== 'passed')
-      throw new BadRequestException('A passed final quality inspection is required before delivery');
-    const updated = await this.prisma.repairJob.update({
-      where: { id },
-      data: {
-        status: 'delivered',
-        delivered_at: new Date(),
-        status_history: {
-          create: {
-            old_status: job.status,
-            new_status: 'delivered',
-            changed_by: actorId,
-          },
+  async completeDelivery(actorId: string, id: string, dto: CompleteDeliveryDto) {
+    const recipientType = dto.recipient_type?.trim();
+    const recipientName = dto.recipient_name?.trim();
+    const relationship = dto.recipient_relationship?.trim() || null;
+    const verificationMethod = dto.identity_verification_method?.trim();
+    if (!['registered_customer', 'authorized_representative'].includes(recipientType ?? ''))
+      throw new BadRequestException('Select whether the pickup recipient is the registered customer or an authorized representative');
+    if (!recipientName)
+      throw new BadRequestException('Record the name of the person receiving the vehicle');
+    if (recipientType === 'authorized_representative' && !relationship)
+      throw new BadRequestException('Record the representative’s relationship to the customer');
+    if (!['government_id_sighted', 'customer_account_match', 'pickup_authorization', 'other'].includes(verificationMethod ?? ''))
+      throw new BadRequestException('Select an identity-verification method');
+    if (dto.advisor_confirmed_identity !== true)
+      throw new BadRequestException('The responsible advisor must confirm identity verification before delivery');
+
+    return this.prisma.$transaction(async (tx) => {
+      const [actor, job] = await Promise.all([
+        tx.user.findUnique({ where: { id: actorId } }),
+        tx.repairJob.findUnique({ where: { id } }),
+      ]);
+      if (!actor || !actor.is_active || !['admin', 'service_advisor'].includes(actor.role))
+        throw new ForbiddenException('Only an active administrator or service advisor can record vehicle delivery');
+      if (!job) throw new NotFoundException('Repair job not found');
+      if (job.status !== 'ready_for_pickup')
+        throw new BadRequestException('Only jobs ready for pickup can be delivered');
+
+      const [existingDelivery, latestQualityInspection] = await Promise.all([
+        tx.vehicleDelivery.findUnique({ where: { repair_job_id: id } }),
+        tx.qualityInspectionAttempt.findFirst({
+          where: { repair_job_id: id },
+          orderBy: { attempt_number: 'desc' },
+          select: { status: true, outcome: true },
+        }),
+      ]);
+      if (existingDelivery || job.delivered_at)
+        throw new ConflictException('A delivery record already exists for this repair job');
+      if (latestQualityInspection?.status !== 'submitted' || latestQualityInspection.outcome !== 'passed')
+        throw new BadRequestException('The latest final inspection attempt must be submitted and passed before delivery');
+
+      const customer = await tx.customer.findFirst({
+        where: { vehicles: { some: { id: job.vehicle_id } } },
+        select: { user_id: true },
+      });
+      if (!customer) throw new BadRequestException('The vehicle’s customer account could not be found');
+
+      const now = new Date();
+      const jobUpdate = await tx.repairJob.updateMany({
+        where: { id, status: 'ready_for_pickup', delivered_at: null },
+        data: { status: 'delivered', delivered_at: now, updated_at: now },
+      });
+      if (jobUpdate.count !== 1)
+        throw new ConflictException('The repair job was changed or delivered by another advisor. Refresh and review it.');
+
+      const delivery = await tx.vehicleDelivery.create({
+        data: {
+          repair_job_id: id,
+          recipient_type: recipientType!,
+          recipient_name: recipientName,
+          recipient_relationship: recipientType === 'authorized_representative' ? relationship : null,
+          identity_verification_method: verificationMethod!,
+          identity_verified: true,
+          delivered_by_id: actorId,
+          delivered_at: now,
         },
-      },
-      include: fullJobInclude,
+      });
+      const history = await tx.jobStatusHistory.create({
+        data: {
+          repair_job_id: id,
+          old_status: 'ready_for_pickup',
+          new_status: 'delivered',
+          changed_by: actorId,
+          changed_at: now,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'vehicle_delivered',
+          entity_type: 'vehicle_delivery',
+          entity_id: delivery.id,
+          details: JSON.stringify({
+            repair_job_id: id,
+            job_number: job.job_number,
+            recipient_type: recipientType,
+            identity_verification_method: verificationMethod,
+            identity_verified: true,
+            status_history_id: history.id,
+          }),
+          created_at: now,
+        },
+      });
+      await tx.notification.create({
+        data: {
+          user_id: customer.user_id,
+          type: 'vehicle_delivered',
+          message: `Repair job ${job.job_number} has been delivered and added to your service history.`,
+          created_at: now,
+        },
+      });
+
+      return tx.repairJob.findUniqueOrThrow({
+        where: { id },
+        include: {
+          ...fullJobInclude,
+          delivery: { include: { advisor: { select: { id: true, name: true, email: true } } } },
+        },
+      });
     });
-    await this.audit(
-      actorId,
-      'vehicle_delivered',
-      'repair_job',
-      id,
-      updated.job_number,
-    );
-    const customer = await this.prisma.customer.findFirst({
-      where: { vehicles: { some: { id: job.vehicle_id } } },
-      select: { user_id: true },
-    });
-    if (customer)
-      await this.notify(
-        customer.user_id,
-        'repair_status',
-        `Repair job ${job.job_number} has been delivered and added to your service history.`,
-      );
-    return updated;
   }
 
   private async validateEstimateSources(
