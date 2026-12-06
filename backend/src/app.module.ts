@@ -17,6 +17,7 @@ import { AppointmentModule } from './appointment/appointment.module.js';
 import { RepairJobModule } from './repair-job/repair-job.module.js';
 import { NotificationModule } from './notification/notification.module.js';
 import { OperationsModule } from './operations/operations.module.js';
+import { MonitoringModule } from './monitoring/monitoring.module.js';
 
 @Module({
   imports: [
@@ -29,11 +30,12 @@ import { OperationsModule } from './operations/operations.module.js';
     AppointmentModule,
     RepairJobModule,
     NotificationModule,
-    OperationsModule
+    OperationsModule,
+    MonitoringModule,
   ],
   controllers: [
-    AppController, 
-    CustomerController, 
+    AppController,
+    CustomerController,
     VehicleController, AdvisorController
   ],
   providers: [
