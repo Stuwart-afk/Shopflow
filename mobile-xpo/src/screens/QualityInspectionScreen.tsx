@@ -1,0 +1,475 @@
+import React, { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
+import { api } from "../api";
+
+type Check = {
+  id: string;
+  label: string;
+  is_required: boolean;
+  result: "pass" | "fail" | null;
+  notes?: string | null;
+  failure_reason?: string | null;
+};
+
+export default function QualityInspectionScreen({ route, navigation }: any) {
+  const jobId = route.params?.jobId;
+  const [job, setJob] = useState<any>(null);
+  const [attempt, setAttempt] = useState<any>(null);
+  const [checks, setChecks] = useState<Check[]>([]);
+  const [notes, setNotes] = useState("");
+  const [extraLabel, setExtraLabel] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = async () => {
+    try {
+      setError("");
+      const data = await api.getQualityInspectionContext(jobId);
+      setJob(data);
+      const latest = data.quality_inspections?.[0] ?? null;
+      const active = data.status === "quality_check" && latest?.status === "draft"
+        ? latest
+        : latest;
+      setAttempt(active);
+      setChecks(active?.checklist_items ?? []);
+      setNotes(active?.notes ?? "");
+    } catch (requestError: any) {
+      setError(
+        requestError.response?.data?.message ||
+          "Unable to load final-inspection details.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [jobId]),
+  );
+
+  const start = async () => {
+    try {
+      setSaving(true);
+      setError("");
+      await api.startQualityInspection(jobId);
+      await load();
+    } catch (requestError: any) {
+      setError(
+        requestError.response?.data?.message ||
+          "Unable to start final inspection.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const canEdit = job?.status === "quality_check" && attempt?.status === "draft";
+  const readOnly = Boolean(attempt && attempt.status !== "draft");
+  const saveDraft = async () => {
+    if (!attempt || !canEdit) return null;
+    try {
+      setSaving(true);
+      setError("");
+      const saved = await api.updateQualityInspection(jobId, attempt.id, {
+        notes,
+        checklist_items: checks.map((check) => ({
+          id: check.id,
+          ...(check.result ? { result: check.result } : {}),
+          ...(check.notes !== undefined ? { notes: check.notes ?? "" } : {}),
+          failure_reason: check.result === "pass" ? null : check.failure_reason ?? null,
+        })),
+      });
+      setAttempt(saved);
+      setChecks(saved.checklist_items ?? []);
+      setNotes(saved.notes ?? "");
+      return saved;
+    } catch (requestError: any) {
+      setError(
+        requestError.response?.data?.message ||
+          "Unable to save the inspection draft.",
+      );
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addCheck = async () => {
+    if (!attempt || !extraLabel.trim()) {
+      setError("Enter a name for the additional inspection check.");
+      return;
+    }
+    try {
+      setSaving(true);
+      setError("");
+      const saved = await api.addQualityInspectionCheck(
+        jobId,
+        attempt.id,
+        extraLabel.trim(),
+        true,
+      );
+      setAttempt(saved);
+      setChecks(saved.checklist_items ?? []);
+      setExtraLabel("");
+    } catch (requestError: any) {
+      setError(
+        requestError.response?.data?.message ||
+          "Unable to add the inspection check.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submit = () => {
+    if (!attempt || !canEdit) return;
+    if (checks.some((check) => check.is_required && !check.result)) {
+      setError("Mark every required checklist item pass or fail before submitting.");
+      return;
+    }
+    if (
+      checks.some(
+        (check) =>
+          check.result === "fail" &&
+          (check.failure_reason ?? "").trim().length < 15,
+      )
+    ) {
+      setError("Each failed item needs a meaningful reason of at least 15 characters.");
+      return;
+    }
+    Alert.alert(
+      "Submit final inspection?",
+      "Submitted attempts are locked. A failed result returns the repair to the mechanic; a passing result makes it ready for pickup.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Submit",
+          onPress: async () => {
+            const saved = await saveDraft();
+            if (!saved) return;
+            try {
+              setSaving(true);
+              const submitted = await api.submitQualityInspection(jobId, saved.id);
+              await load();
+              Alert.alert(
+                submitted.outcome === "passed" ? "Inspection passed" : "Corrections required",
+                submitted.outcome === "passed"
+                  ? "The repair is now ready for pickup."
+                  : "The repair has been returned to the mechanic. A new inspection attempt is required after corrections.",
+              );
+            } catch (requestError: any) {
+              setError(
+                requestError.response?.data?.message ||
+                  "Unable to submit the final inspection.",
+              );
+            } finally {
+              setSaving(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const updateCheck = (index: number, key: keyof Check, value: string | null) =>
+    setChecks((items) =>
+      items.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [key]: value } : item,
+      ),
+    );
+
+  if (loading)
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color="#245FF2" />
+      </View>
+    );
+
+  const revisions = job?.estimate?.revisions ?? [];
+  const currentRevision = revisions[revisions.length - 1];
+  const approvedItems = (currentRevision?.items ?? []).filter(
+    (item: any) => item.decision === "approved",
+  );
+  const canStart =
+    job?.status === "completed_for_quality_check" ||
+    (job?.status === "quality_check" && !attempt);
+  const latestFailedChecks = (attempt?.checklist_items ?? []).filter(
+    (check: Check) => check.result === "fail",
+  );
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()}>
+          <Text style={styles.back}>‹ Back</Text>
+        </TouchableOpacity>
+        <Text style={styles.kicker}>VEHICLE INSPECTOR · FINAL QUALITY</Text>
+        <Text style={styles.title}>Final inspection</Text>
+        <Text style={styles.subtitle}>
+          {job?.job_number} · {job?.vehicle?.make} {job?.vehicle?.model} · {job?.vehicle?.plate_number}
+        </Text>
+      </View>
+
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <View style={styles.statusCard}>
+        <Text style={styles.sectionTitle}>Repair status</Text>
+        <Text style={styles.body}>{String(job?.status ?? "").replaceAll("_", " ")}</Text>
+        {attempt ? (
+          <Text style={styles.muted}>
+            Attempt {attempt.attempt_number} · {attempt.status === "draft" ? "Draft" : attempt.outcome === "passed" ? "Passed" : "Failed"}
+          </Text>
+        ) : null}
+        {canStart ? (
+          <TouchableOpacity disabled={saving} style={styles.primary} onPress={start}>
+            <Text style={styles.primaryText}>
+              {saving ? "Starting..." : job.status === "quality_check" ? "Start legacy inspection" : "Start final inspection"}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+        {job?.status === "in_progress" && attempt?.outcome === "failed" ? (
+          <Text style={styles.warningText}>
+            The mechanic is correcting failed items. Reinspection becomes available after work is resubmitted.
+          </Text>
+        ) : null}
+      </View>
+
+      {job?.inspection_report?.status === "submitted" ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Initial inspection findings</Text>
+          {(job.inspection_report.findings ?? []).map((finding: any) => (
+            <View key={finding.id} style={styles.listRow}>
+              <Text style={styles.itemTitle}>{finding.component} · {finding.severity}</Text>
+              <Text style={styles.body}>{finding.description}</Text>
+              <Text style={styles.muted}>Recommendation: {finding.recommendation}</Text>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Initial inspection findings</Text>
+          <Text style={styles.muted}>No submitted initial inspection report is available.</Text>
+        </View>
+      )}
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Current approved repair scope</Text>
+        {approvedItems.length ? approvedItems.map((item: any) => (
+          <View key={item.id} style={styles.scopeRow}>
+            <Text style={styles.itemTitle}>{item.description}</Text>
+            <Text style={styles.muted}>{item.item_type} · approved in revision {currentRevision.revision_number}</Text>
+          </View>
+        )) : <Text style={styles.warningText}>No approved items were returned for the current estimate revision.</Text>}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Mechanic work records</Text>
+        <Text style={styles.label}>Completion summary</Text>
+        <Text style={styles.body}>{job?.work_performed || "No completion summary recorded."}</Text>
+        <Text style={styles.label}>Parts recorded</Text>
+        {(job?.parts_used ?? []).length ? job.parts_used.map((part: any) => (
+          <Text key={part.id} style={styles.listText}>{part.part_name} × {part.quantity}{part.notes ? ` · ${part.notes}` : ""}</Text>
+        )) : <Text style={styles.muted}>No parts recorded.</Text>}
+        <Text style={styles.label}>Labor recorded</Text>
+        {(job?.labor_entries ?? []).length ? job.labor_entries.map((labor: any) => (
+          <Text key={labor.id} style={styles.listText}>{labor.description} · {labor.minutes_worked} min</Text>
+        )) : <Text style={styles.muted}>No labor entries recorded.</Text>}
+      </View>
+
+      {attempt ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Checklist · attempt {attempt.attempt_number}</Text>
+          {(checks ?? []).map((check, index) => (
+            <View key={check.id} style={styles.checkCard}>
+              <View style={styles.checkHeader}>
+                <Text style={styles.itemTitle}>{check.label}</Text>
+                <Text style={styles.required}>{check.is_required ? "REQUIRED" : "OPTIONAL"}</Text>
+              </View>
+              <View style={styles.resultRow}>
+                <TouchableOpacity
+                  disabled={!canEdit || saving}
+                  onPress={() => updateCheck(index, "result", "pass")}
+                  style={[styles.resultButton, check.result === "pass" && styles.passSelected, (readOnly || !canEdit) && styles.disabled]}
+                >
+                  <Text style={[styles.resultText, check.result === "pass" && styles.selectedText]}>Pass</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  disabled={!canEdit || saving}
+                  onPress={() => updateCheck(index, "result", "fail")}
+                  style={[styles.resultButton, check.result === "fail" && styles.failSelected, (readOnly || !canEdit) && styles.disabled]}
+                >
+                  <Text style={[styles.resultText, check.result === "fail" && styles.selectedText]}>Fail</Text>
+                </TouchableOpacity>
+              </View>
+              {check.result === "fail" ? (
+                <Field
+                  label="Failure reason (required)"
+                  value={check.failure_reason ?? ""}
+                  disabled={!canEdit}
+                  onChangeText={(value) => updateCheck(index, "failure_reason", value)}
+                  placeholder="Describe what failed and what must be corrected"
+                  multiline
+                />
+              ) : null}
+              <Field
+                label="Check notes"
+                value={check.notes ?? ""}
+                disabled={!canEdit}
+                onChangeText={(value) => updateCheck(index, "notes", value)}
+                placeholder="Optional inspection note"
+                multiline
+              />
+            </View>
+          ))}
+          {canEdit ? (
+            <View style={styles.addCheckBox}>
+              <Field
+                label="Additional inspector check"
+                value={extraLabel}
+                disabled={saving}
+                onChangeText={setExtraLabel}
+                placeholder="e.g. Road-test braking response"
+              />
+              <TouchableOpacity disabled={saving} style={styles.secondary} onPress={addCheck}>
+                <Text style={styles.secondaryText}>{saving ? "Working..." : "Add required check"}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          <Field
+            label="Overall inspection notes"
+            value={notes}
+            disabled={!canEdit}
+            onChangeText={setNotes}
+            placeholder="Record any relevant final-inspection observations"
+            multiline
+          />
+          {readOnly ? (
+            <View style={attempt.outcome === "passed" ? styles.passBox : styles.failBox}>
+              <Text style={attempt.outcome === "passed" ? styles.passTitle : styles.failTitle}>
+                Submitted · {attempt.outcome === "passed" ? "PASS" : "FAIL"}
+              </Text>
+              {attempt.outcome === "failed" ? latestFailedChecks.map((check: Check) => (
+                <Text key={check.id} style={styles.failBody}>{check.label}: {check.failure_reason}</Text>
+              )) : null}
+              <Text style={styles.muted}>Submitted {attempt.submitted_at ? new Date(attempt.submitted_at).toLocaleString() : ""}</Text>
+            </View>
+          ) : null}
+          {canEdit ? (
+            <View style={styles.actions}>
+              <TouchableOpacity disabled={saving} style={styles.secondary} onPress={saveDraft}>
+                <Text style={styles.secondaryText}>{saving ? "Saving..." : "Save draft"}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity disabled={saving} style={styles.primary} onPress={submit}>
+                <Text style={styles.primaryText}>{saving ? "Submitting..." : "Submit pass / fail"}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {job?.quality_inspections?.length > 1 ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Earlier attempts</Text>
+          {job.quality_inspections.slice(1).map((prior: any) => (
+            <View key={prior.id} style={styles.listRow}>
+              <Text style={styles.itemTitle}>Attempt {prior.attempt_number} · {prior.outcome === "passed" ? "Passed" : prior.outcome === "failed" ? "Failed" : "Draft"}</Text>
+              <Text style={styles.muted}>{prior.submitted_at ? new Date(prior.submitted_at).toLocaleString() : "Not submitted"}</Text>
+              {(prior.checklist_items ?? []).filter((check: any) => check.result === "fail").map((check: any) => (
+                <Text key={check.id} style={styles.failBody}>{check.label}: {check.failure_reason}</Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+function Field({
+  label,
+  value,
+  disabled,
+  onChangeText,
+  placeholder,
+  multiline,
+}: {
+  label: string;
+  value: string;
+  disabled: boolean;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+  multiline?: boolean;
+}) {
+  return (
+    <View>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        editable={!disabled}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor="#94A3B8"
+        multiline={multiline}
+        style={[styles.input, multiline && styles.multiline, disabled && styles.disabled]}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#EEF4F8" },
+  content: { padding: 20, paddingBottom: 44 },
+  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  header: { backgroundColor: "#101D32", marginHorizontal: -20, marginTop: -20, padding: 22, paddingTop: 26 },
+  back: { color: "#8FB2FF", fontSize: 13, fontWeight: "700", marginBottom: 20 },
+  kicker: { color: "#8FB2FF", fontSize: 10, fontWeight: "700", letterSpacing: 1 },
+  title: { color: "#FFF", fontSize: 27, fontWeight: "800", marginTop: 5 },
+  subtitle: { color: "#C8D5E8", fontSize: 12, marginTop: 6 },
+  error: { backgroundColor: "#FEF2F2", borderRadius: 9, color: "#B91C1C", marginTop: 14, padding: 12 },
+  statusCard: { backgroundColor: "#EFF6FF", borderColor: "#BFDBFE", borderWidth: 1, borderRadius: 13, marginTop: 16, padding: 15 },
+  card: { backgroundColor: "#FFF", borderColor: "#E1E7EF", borderRadius: 14, borderWidth: 1, marginTop: 14, padding: 15 },
+  sectionTitle: { color: "#17253C", fontSize: 16, fontWeight: "800" },
+  body: { color: "#334155", fontSize: 13, marginTop: 7, lineHeight: 19 },
+  muted: { color: "#64748B", fontSize: 12, marginTop: 5, lineHeight: 17 },
+  label: { color: "#64748B", fontSize: 11, fontWeight: "700", marginTop: 13 },
+  input: { borderColor: "#E1E7EF", borderRadius: 8, borderWidth: 1, color: "#17253C", marginTop: 6, padding: 10, backgroundColor: "#FFF" },
+  multiline: { minHeight: 70, textAlignVertical: "top" },
+  itemTitle: { color: "#17253C", fontSize: 13, fontWeight: "800" },
+  listRow: { borderTopColor: "#E2E8F0", borderTopWidth: 1, marginTop: 11, paddingTop: 11 },
+  scopeRow: { borderTopColor: "#E2E8F0", borderTopWidth: 1, marginTop: 10, paddingTop: 10 },
+  listText: { color: "#334155", fontSize: 12, marginTop: 7 },
+  warningText: { color: "#92400E", fontSize: 12, fontWeight: "600", marginTop: 10, lineHeight: 18 },
+  checkCard: { backgroundColor: "#F8FAFC", borderColor: "#E2E8F0", borderWidth: 1, borderRadius: 10, marginTop: 12, padding: 12 },
+  checkHeader: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  required: { color: "#475569", fontSize: 9, fontWeight: "800" },
+  resultRow: { flexDirection: "row", gap: 8, marginTop: 11 },
+  resultButton: { alignItems: "center", borderColor: "#CBD5E1", borderRadius: 8, borderWidth: 1, flex: 1, padding: 10 },
+  resultText: { color: "#475569", fontSize: 12, fontWeight: "700" },
+  passSelected: { backgroundColor: "#059669", borderColor: "#059669" },
+  failSelected: { backgroundColor: "#B91C1C", borderColor: "#B91C1C" },
+  selectedText: { color: "#FFF" },
+  addCheckBox: { borderTopColor: "#E2E8F0", borderTopWidth: 1, marginTop: 15, paddingTop: 5 },
+  actions: { flexDirection: "row", gap: 9, marginTop: 16 },
+  primary: { alignItems: "center", backgroundColor: "#17253C", borderRadius: 8, flex: 1, justifyContent: "center", marginTop: 12, padding: 12 },
+  primaryText: { color: "#FFF", fontSize: 12, fontWeight: "800" },
+  secondary: { alignItems: "center", borderColor: "#CBD5E1", borderRadius: 8, borderWidth: 1, flex: 1, justifyContent: "center", marginTop: 12, padding: 12 },
+  secondaryText: { color: "#334155", fontSize: 12, fontWeight: "800" },
+  passBox: { backgroundColor: "#ECFDF5", borderRadius: 9, marginTop: 12, padding: 12 },
+  failBox: { backgroundColor: "#FEF2F2", borderRadius: 9, marginTop: 12, padding: 12 },
+  passTitle: { color: "#047857", fontSize: 13, fontWeight: "800" },
+  failTitle: { color: "#991B1B", fontSize: 13, fontWeight: "800" },
+  failBody: { color: "#7F1D1D", fontSize: 12, marginTop: 6, lineHeight: 17 },
+  disabled: { opacity: 0.65 },
+});
