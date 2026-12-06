@@ -139,7 +139,7 @@ export default function AdvisorDashboard() {
               href="/advisor/repair-jobs"
               className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
             >
-              Open job board →
+              Open job board â†’
             </Link>
           </div>
         </div>
@@ -187,7 +187,7 @@ export default function AdvisorDashboard() {
           <div className="sf-card p-5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="sf-kicker">Step 2 · Customer requests</div>
+                <div className="sf-kicker">Step 2 Â· Customer requests</div>
                 <h2 className="mt-1 text-lg font-bold text-slate-900">
                   Pending appointment confirmations
                 </h2>
@@ -196,7 +196,7 @@ export default function AdvisorDashboard() {
                 href="/advisor/appointments"
                 className="text-xs font-bold text-blue-600 hover:underline"
               >
-                View all →
+                View all â†’
               </Link>
             </div>
             {loading ? (
@@ -214,13 +214,13 @@ export default function AdvisorDashboard() {
                   >
                     <div>
                       <div className="font-bold text-slate-900">
-                        {a.customer?.user?.name || "Customer"} ·{" "}
+                        {a.customer?.user?.name || "Customer"} Â·{" "}
                         <span className="font-mono text-slate-600">
                           {a.vehicle?.plate_number}
                         </span>
                       </div>
                       <div className="mt-0.5 text-slate-600">
-                        {a.service?.name} ·{" "}
+                        {a.service?.name} Â·{" "}
                         {new Date(a.start_at).toLocaleString([], {
                           month: "short",
                           day: "numeric",
@@ -230,7 +230,7 @@ export default function AdvisorDashboard() {
                       </div>
                       {a.notes && (
                         <div className="mt-1 line-clamp-1 text-slate-500">
-                          “{a.notes}”
+                          â€œ{a.notes}â€
                         </div>
                       )}
                     </div>
@@ -239,13 +239,13 @@ export default function AdvisorDashboard() {
                         type="button"
                         disabled={savingId === a.id}
                         onClick={() => void confirmRequest(a.id)}
-                        className="sf-primary rounded-lg px-3 py-1.5 text-[11px] font-bold"
+                        className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                       >
                         {savingId === a.id ? "Confirming..." : "Confirm"}
                       </button>
                       <Link
                         href="/advisor/appointments"
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700"
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700"
                       >
                         Review
                       </Link>
@@ -259,7 +259,7 @@ export default function AdvisorDashboard() {
           <div className="sf-card p-5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="sf-kicker">Step 3–10 · Active pipeline</div>
+                <div className="sf-kicker">Step 3â€“10 Â· Active pipeline</div>
                 <h2 className="mt-1 text-lg font-bold text-slate-900">
                   Repair jobs requiring attention
                 </h2>
@@ -268,7 +268,7 @@ export default function AdvisorDashboard() {
                 href="/advisor/repair-jobs"
                 className="text-xs font-bold text-blue-600 hover:underline"
               >
-                Job board →
+                Job board â†’
               </Link>
             </div>
             {loading ? (
@@ -297,13 +297,13 @@ export default function AdvisorDashboard() {
                         </span>
                       </div>
                       <div className="mt-1 font-bold text-slate-900">
-                        {j.vehicle?.make} {j.vehicle?.model} ·{" "}
+                        {j.vehicle?.make} {j.vehicle?.model} Â·{" "}
                         {j.vehicle?.plate_number}
                       </div>
                       <div className="mt-0.5 text-slate-500">
                         {j.appointment?.customer?.user?.name}
                         {j.estimate
-                          ? ` · Est ${formatPeso(j.estimate.total_amount)}`
+                          ? ` Â· Est ${formatPeso(j.estimate.total_amount)}`
                           : ""}
                       </div>
                     </div>
@@ -312,16 +312,16 @@ export default function AdvisorDashboard() {
                         !j.estimate && (
                           <Link
                             href={`/advisor/repair-jobs/${j.id}/estimate`}
-                            className="sf-primary rounded-lg px-3 py-1.5 text-[11px] font-bold"
+                            className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                           >
-                            Estimate →
+                            Estimate â†’
                           </Link>
                         )}
                       <Link
                         href={`/advisor/repair-jobs/${j.id}`}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:border-blue-400"
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
                       >
-                        Open hub →
+                        Open hub â†’
                       </Link>
                     </div>
                   </div>
@@ -343,7 +343,7 @@ export default function AdvisorDashboard() {
               href="/advisor/mechanics"
               className="text-xs font-bold text-blue-600 hover:underline"
             >
-              Manage mechanics →
+              Manage mechanics â†’
             </Link>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
