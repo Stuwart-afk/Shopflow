@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import api, { staffApi } from "@/lib/api";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
@@ -31,6 +32,7 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
   const [findings, setFindings] = useState<Finding[]>([blank()]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -104,18 +106,17 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
     }
   };
 
-  const submit = async () => {
+  const submit = () => {
     if (!report) {
       setError("Save the draft before submitting.");
       return;
     }
-    if (
-      !window.confirm(
-        "Submit this inspection report? Submitted findings cannot be edited.",
-      )
-    ) {
-      return;
-    }
+    setConfirmOpen(true);
+  };
+
+  const confirmSubmit = async () => {
+    if (!report) return;
+    setConfirmOpen(false);
     setSaving(true);
     setError("");
     try {
@@ -384,6 +385,15 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
           )}
         </div>
       </main>
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Submit inspection report?"
+        description="Submitted findings are locked and sent directly to the Service Advisor to prepare the estimate."
+        confirmLabel="Submit report"
+        busy={saving}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => void confirmSubmit()}
+      />
     </StaffFrame>
   );
 }
