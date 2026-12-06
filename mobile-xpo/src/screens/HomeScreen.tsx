@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -8,10 +8,12 @@ import {
   ActivityIndicator,
   SafeAreaView,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { SvgXml } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../api';
+import { formatPeso, statusMeta } from '../theme';
 
 
 // ── Your wrench logo as SVG XML ────────────────────────────────
@@ -29,12 +31,7 @@ export default function HomeScreen({ navigation }: any) {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  // ── Fetch user name + vehicles ───────────────────────────────
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       const token = await AsyncStorage.getItem('access_token');
       const name = await AsyncStorage.getItem('user_name');
@@ -65,7 +62,13 @@ export default function HomeScreen({ navigation }: any) {
       setErrorMessage('Connection error. Is the backend running?');
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadData();
+    }, [loadData]),
+  );
 
   // ── Logout ───────────────────────────────────────────────────
   const handleLogout = async () => {
@@ -151,7 +154,10 @@ export default function HomeScreen({ navigation }: any) {
         </Text>
 
         {/* 2. Notification banner */}
-        <View style={styles.notifBanner}>
+        <TouchableOpacity
+          style={styles.notifBanner}
+          onPress={() => navigation.navigate('CustomerShell', { screen: 'Updates' })}
+        >
           <Ionicons
             name="notifications"
             size={20}
@@ -162,7 +168,7 @@ export default function HomeScreen({ navigation }: any) {
           {unreadCount > 0 && <View style={styles.notifBadge}>
             <Text style={styles.notifBadgeText}>{unreadCount}</Text>
           </View>}
-        </View>
+        </TouchableOpacity>
 
         {/* 3. Vehicle card */}
         <View style={styles.card}>
@@ -196,18 +202,35 @@ export default function HomeScreen({ navigation }: any) {
           <View style={styles.darkCardTop}>
             <Text style={styles.jobNumber}>{activeJob.job_number}</Text>
             <View style={styles.yellowBadge}>
-              <Text style={styles.yellowBadgeText}>{activeJob.status.replaceAll('_', ' ')}</Text>
+              <Text style={styles.yellowBadgeText}>{statusMeta(activeJob.status).label}</Text>
             </View>
           </View>
-          <Text style={styles.darkCardTitle}>{activeJob.estimate ? 'Your estimate is ready.' : 'Your repair is in progress.'}</Text>
-          <Text style={styles.darkCardDesc}>
-            {activeJob.estimate ? `${activeJob.estimate.description} · ₱${Number(activeJob.estimate.total_amount).toLocaleString()}. Review the scope before the workshop starts.` : 'Follow the latest inspection, work performed, and customer updates from your repair record.'}
+          <Text style={styles.darkCardTitle}>
+            {activeJob.estimate && (activeJob.status === 'awaiting_approval' || activeJob.estimate.status === 'sent')
+              ? 'Your estimate is ready.'
+              : 'Follow your active repair.'}
           </Text>
-          <TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('RepairTracking')}>
-            <Text style={styles.blueButtonText}>{activeJob.estimate ? 'Review estimate →' : 'Track repair →'}</Text>
+          <Text style={styles.darkCardDesc}>
+            {activeJob.estimate
+              ? `${activeJob.estimate.description} · ${formatPeso(activeJob.estimate.total_amount)}. Review the scope before repair work starts.`
+              : 'Follow the latest inspection, work performed, and customer updates from your repair record.'}
+          </Text>
+          <TouchableOpacity
+            style={styles.blueButton}
+            onPress={() =>
+              activeJob.estimate && (activeJob.status === 'awaiting_approval' || activeJob.estimate.status === 'sent')
+                ? navigation.navigate('EstimateReview', { jobId: activeJob.id })
+                : navigation.navigate('RepairTracking')
+            }
+          >
+            <Text style={styles.blueButtonText}>
+              {activeJob.estimate && (activeJob.status === 'awaiting_approval' || activeJob.estimate.status === 'sent')
+                ? 'Review & approve estimate →'
+                : 'Track repair →'}
+            </Text>
           </TouchableOpacity>
           <Text style={styles.darkCardFooter}>
-            {activeJob.status.replaceAll('_', ' ')} · Updated {new Date(activeJob.updated_at || activeJob.created_at).toLocaleString()}
+            {statusMeta(activeJob.status).label} · Updated {new Date(activeJob.updated_at || activeJob.created_at).toLocaleString()}
           </Text>
         </View> : <View style={styles.darkCard}><Text style={styles.darkCardTitle}>No active repair</Text><Text style={styles.darkCardDesc}>When the workshop creates a repair job, its live status and estimate will appear here.</Text><TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}><Text style={styles.blueButtonText}>Book a service →</Text></TouchableOpacity></View>}
 
