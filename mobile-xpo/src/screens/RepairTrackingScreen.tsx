@@ -76,7 +76,7 @@ export default function RepairTrackingScreen({ navigation }: any) {
 
   return (
     <View style={styles.screen}>
-      <Header code="CUSTOMER / C10" />
+      <Header code="REPAIR TRACKING" />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
