@@ -103,27 +103,32 @@ export class RepairJobService {
     const count = await this.prisma.repairJob.count({
       where: { created_at: { gte: new Date(`${year}-01-01T00:00:00.000Z`) } },
     });
-    const job = await this.prisma.repairJob.create({
-      data: {
-        job_number: `SF-${year}-${String(count + 1).padStart(4, '0')}`,
-        appointment_id: appointment.id,
-        vehicle_id: appointment.vehicle_id,
-        assigned_mechanic_id: dto.assigned_mechanic_id,
-        complaint: dto.complaint,
-        odometer_reading: dto.odometer_reading,
-        status_history: {
-          create: { new_status: 'received', changed_by: actorId },
+    const job = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.repairJob.create({
+        data: {
+          job_number: `SF-${year}-${String(count + 1).padStart(4, '0')}`,
+          appointment_id: appointment.id,
+          vehicle_id: appointment.vehicle_id,
+          assigned_mechanic_id: dto.assigned_mechanic_id,
+          complaint: dto.complaint.trim(),
+          odometer_reading: dto.odometer_reading,
+          status_history: {
+            create: { new_status: 'received', changed_by: actorId },
+          },
         },
-      },
-      include: fullJobInclude,
+        include: fullJobInclude,
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'repair_job_created',
+          entity_type: 'repair_job',
+          entity_id: created.id,
+          details: created.job_number,
+        },
+      });
+      return created;
     });
-    await this.audit(
-      actorId,
-      'repair_job_created',
-      'repair_job',
-      job.id,
-      job.job_number,
-    );
     return job;
   }
 
@@ -228,18 +233,25 @@ export class RepairJobService {
       throw new BadRequestException(
         'Only received repair jobs can be checked in',
       );
-    const updated = await this.prisma.repairJob.update({
-      where: { id },
-      data: { checked_in_at: new Date(), checked_in_by: actorId },
-      include: fullJobInclude,
+    if (job.checked_in_at)
+      throw new BadRequestException('This vehicle has already been checked in');
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const checkedIn = await tx.repairJob.update({
+        where: { id },
+        data: { checked_in_at: new Date(), checked_in_by: actorId },
+        include: fullJobInclude,
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'vehicle_checked_in',
+          entity_type: 'repair_job',
+          entity_id: id,
+          details: checkedIn.job_number,
+        },
+      });
+      return checkedIn;
     });
-    await this.audit(
-      actorId,
-      'vehicle_checked_in',
-      'repair_job',
-      id,
-      updated.job_number,
-    );
     if (updated.assigned_mechanic_id)
       await this.notify(
         updated.assigned_mechanic_id,
