@@ -861,11 +861,166 @@ describe('Phase 10 final quality inspection and reinspection', () => {
     })).rejects.toThrow('dedicated delivery action');
     expect(deliveryStatusHarness.tx.repairJob.updateMany).not.toHaveBeenCalled();
 
-    const deliveryPrisma: any = {
-      repairJob: { findUnique: vi.fn().mockResolvedValue({ id: 'job-1', status: 'ready_for_pickup' }) },
-      qualityInspectionAttempt: { findFirst: vi.fn().mockResolvedValue({ status: 'submitted', outcome: 'failed' }) },
-    };
-    await expect(new RepairJobService(deliveryPrisma).completeDelivery('advisor-1', 'job-1'))
-      .rejects.toThrow('passed final quality inspection');
+    const deliveryHarness = makeDeliveryHarness({
+      latest: { status: 'submitted', outcome: 'failed' },
+    });
+    await expect(deliveryHarness.service.completeDelivery('advisor-1', 'job-1', validDeliveryPayload))
+      .rejects.toThrow('latest final inspection attempt');
+    expect(deliveryHarness.tx.vehicleDelivery.create).not.toHaveBeenCalled();
+  });
+});
+
+const validDeliveryPayload = {
+  recipient_type: 'registered_customer',
+  recipient_name: 'Taylor Customer',
+  identity_verification_method: 'government_id_sighted',
+  advisor_confirmed_identity: true,
+};
+
+function makeDeliveryHarness(options: any = {}) {
+  const job = {
+    id: 'job-1',
+    job_number: 'SF-2026-0001',
+    vehicle_id: 'vehicle-1',
+    status: 'ready_for_pickup',
+    delivered_at: null,
+    ...options.job,
+  };
+  const actor = {
+    id: 'advisor-1',
+    role: 'service_advisor',
+    is_active: true,
+    ...options.actor,
+  };
+  const tx: any = {
+    user: { findUnique: vi.fn().mockResolvedValue(actor) },
+    repairJob: {
+      findUnique: vi.fn().mockResolvedValue(job),
+      updateMany: vi.fn().mockResolvedValue({ count: options.updateCount ?? 1 }),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ ...job, status: 'delivered' }),
+    },
+    vehicleDelivery: {
+      findUnique: vi.fn().mockResolvedValue(options.existingDelivery ?? null),
+      create: vi.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'delivery-1', ...data })),
+    },
+    qualityInspectionAttempt: {
+      findFirst: vi.fn().mockResolvedValue(options.latest === undefined
+        ? { status: 'submitted', outcome: 'passed' }
+        : options.latest),
+    },
+    customer: { findFirst: vi.fn().mockResolvedValue(options.customer === undefined ? { user_id: 'customer-1' } : options.customer) },
+    jobStatusHistory: { create: vi.fn().mockResolvedValue({ id: 'history-1' }) },
+    auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) },
+    notification: { create: vi.fn().mockResolvedValue({ id: 'notification-1' }) },
+  };
+  const prisma: any = {
+    $transaction: vi.fn((callback: any) => callback(tx)),
+  };
+  return { service: new RepairJobService(prisma), prisma, tx, job };
+}
+
+describe('Phase 11 vehicle delivery recording', () => {
+  it.each([
+    [{ role: 'mechanic', is_active: true }, 'service advisor'],
+    [{ role: 'service_advisor', is_active: false }, 'service advisor'],
+  ])('rejects non-authorized or inactive delivery actors', async (actor, message) => {
+    const { service, tx } = makeDeliveryHarness({ actor });
+
+    await expect(service.completeDelivery('advisor-1', 'job-1', validDeliveryPayload))
+      .rejects.toThrow(message);
+    expect(tx.vehicleDelivery.create).not.toHaveBeenCalled();
+  });
+
+  it('requires the job to be ready for pickup', async () => {
+    const { service, tx } = makeDeliveryHarness({ job: { status: 'in_progress' } });
+
+    await expect(service.completeDelivery('advisor-1', 'job-1', validDeliveryPayload))
+      .rejects.toThrow('Only jobs ready for pickup');
+    expect(tx.vehicleDelivery.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ status: 'submitted', outcome: 'failed' }],
+    [{ status: 'draft', outcome: null }],
+    [null],
+  ])('rejects delivery unless the latest inspection attempt is submitted and passed', async (latest) => {
+    const { service, tx } = makeDeliveryHarness({ latest });
+
+    await expect(service.completeDelivery('advisor-1', 'job-1', validDeliveryPayload))
+      .rejects.toThrow('latest final inspection attempt');
+    expect(tx.repairJob.updateMany).not.toHaveBeenCalled();
+    expect(tx.vehicleDelivery.create).not.toHaveBeenCalled();
+  });
+
+  it('requires an explicit advisor verification attestation', async () => {
+    const { service, tx } = makeDeliveryHarness();
+
+    await expect(service.completeDelivery('advisor-1', 'job-1', {
+      ...validDeliveryPayload,
+      advisor_confirmed_identity: false,
+    })).rejects.toThrow('must confirm identity verification');
+    expect(tx.vehicleDelivery.create).not.toHaveBeenCalled();
+  });
+
+  it('requires representative relationship details without accepting ID data', async () => {
+    const { service, tx } = makeDeliveryHarness();
+
+    await expect(service.completeDelivery('advisor-1', 'job-1', {
+      ...validDeliveryPayload,
+      recipient_type: 'authorized_representative',
+    })).rejects.toThrow('representative’s relationship');
+    expect(tx.vehicleDelivery.create).not.toHaveBeenCalled();
+  });
+
+  it('prevents a second delivery record for the same job', async () => {
+    const { service, tx } = makeDeliveryHarness({ existingDelivery: { id: 'delivery-existing' } });
+
+    await expect(service.completeDelivery('advisor-1', 'job-1', validDeliveryPayload))
+      .rejects.toThrow('delivery record already exists');
+    expect(tx.repairJob.updateMany).not.toHaveBeenCalled();
+    expect(tx.vehicleDelivery.create).not.toHaveBeenCalled();
+  });
+
+  it('records delivery, status history, audit, and customer notification in one transaction', async () => {
+    const { service, prisma, tx } = makeDeliveryHarness();
+
+    await service.completeDelivery('advisor-1', 'job-1', validDeliveryPayload);
+
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(tx.repairJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'job-1', status: 'ready_for_pickup', delivered_at: null },
+      data: expect.objectContaining({ status: 'delivered', delivered_at: expect.any(Date) }),
+    }));
+    const record = tx.vehicleDelivery.create.mock.calls[0][0].data;
+    expect(record).toMatchObject({
+      repair_job_id: 'job-1',
+      recipient_type: 'registered_customer',
+      recipient_name: 'Taylor Customer',
+      identity_verification_method: 'government_id_sighted',
+      identity_verified: true,
+      delivered_by_id: 'advisor-1',
+      delivered_at: expect.any(Date),
+    });
+    expect(Object.keys(record)).not.toContain('government_id_number');
+    expect(tx.jobStatusHistory.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ old_status: 'ready_for_pickup', new_status: 'delivered', changed_by: 'advisor-1' }),
+    }));
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ actor_id: 'advisor-1', action: 'vehicle_delivered', entity_type: 'vehicle_delivery' }),
+    }));
+    expect(tx.notification.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ user_id: 'customer-1', type: 'vehicle_delivered' }),
+    }));
+  });
+
+  it('rejects a concurrent status change before creating any delivery records', async () => {
+    const { service, tx } = makeDeliveryHarness({ updateCount: 0 });
+
+    await expect(service.completeDelivery('advisor-1', 'job-1', validDeliveryPayload))
+      .rejects.toThrow('changed or delivered by another advisor');
+    expect(tx.vehicleDelivery.create).not.toHaveBeenCalled();
+    expect(tx.jobStatusHistory.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+    expect(tx.notification.create).not.toHaveBeenCalled();
   });
 });
