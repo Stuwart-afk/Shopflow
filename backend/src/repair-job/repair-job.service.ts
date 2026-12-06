@@ -14,7 +14,11 @@ import {
   UpdateRepairDocumentationDto,
   UpdateRepairStatusDto,
 } from './dto/repair-job.dto.js';
-import { CreateEstimateDto, DecideEstimateDto } from './dto/estimate.dto.js';
+import {
+  CreateEstimateDto,
+  DecideEstimateDto,
+  ESTIMATE_SOURCE_TYPES,
+} from './dto/estimate.dto.js';
 
 export const transitions: Record<string, string[]> = {
   received: ['inspection', 'cancelled'],
@@ -566,14 +570,56 @@ export class RepairJobService {
     return updated;
   }
 
+  private async validateEstimateSources(
+    jobId: string,
+    serviceId: string,
+    items: CreateEstimateDto['items'],
+  ) {
+    for (const item of items ?? []) {
+      if (!ESTIMATE_SOURCE_TYPES.includes(item.source_type))
+        throw new BadRequestException('Every estimate item must have a valid source');
+      if (!item.source_label?.trim())
+        throw new BadRequestException('Every estimate item must describe its source');
+      if (item.source_type === 'requested_service') {
+        if (item.source_id !== serviceId)
+          throw new BadRequestException(
+            'Requested-service estimate items must reference the service requested for this repair job',
+          );
+      } else if (item.source_type === 'inspection_finding') {
+        if (!item.source_id)
+          throw new BadRequestException('Inspection-finding estimate items require a finding reference');
+        const finding = await this.prisma.inspectionFinding.findFirst({
+          where: {
+            id: item.source_id,
+            inspection_report: {
+              is: { repair_job_id: jobId, status: 'submitted' },
+            },
+          },
+        });
+        if (!finding)
+          throw new BadRequestException(
+            'Inspection-finding sources must belong to a submitted report for this repair job',
+          );
+      } else if (item.source_id) {
+        throw new BadRequestException(
+          'Documented-requirement estimate items cannot reference an unrelated record',
+        );
+      }
+    }
+  }
+
   async createEstimate(actorId: string, id: string, dto: CreateEstimateDto) {
-    const job = await this.prisma.repairJob.findUnique({ where: { id } });
+    const job = await this.prisma.repairJob.findUnique({
+      where: { id },
+      include: { appointment: { include: { service: true } } },
+    });
     if (!job) throw new NotFoundException('Repair job not found');
     if (['delivered', 'cancelled'].includes(job.status))
       throw new BadRequestException(
         'A closed repair job cannot receive an estimate',
       );
     const items = dto.items ?? [];
+    await this.validateEstimateSources(id, job.appointment.service_id, items);
     const labor = items.length
       ? items
           .filter((item) => item.item_type === 'labor')
@@ -670,7 +716,7 @@ export class RepairJobService {
       if (latestRevision)
         await tx.estimateRevision.update({
           where: { id: latestRevision.id },
-          data: { status: dto.decision },
+          data: { status: dto.decision, customer_decision_at: updated.customer_decision_at },
         });
       return updated;
     });
@@ -695,10 +741,22 @@ export class RepairJobService {
     if (dto.status === 'scheduled') {
       const estimate = await this.prisma.repairEstimate.findUnique({
         where: { repair_job_id: id },
+        include: {
+          revisions: {
+            orderBy: { revision_number: 'desc' },
+            take: 1,
+          },
+        },
       });
-      if (!estimate || estimate.status !== 'approved')
+      const currentRevision = estimate?.revisions[0];
+      if (
+        !estimate ||
+        estimate.status !== 'approved' ||
+        !currentRevision ||
+        currentRevision.status !== 'approved'
+      )
         throw new BadRequestException(
-          'Customer approval is required before scheduling this repair',
+          'Customer approval is required for the current estimate revision before scheduling this repair',
         );
     }
     if (!transitions[job.status]?.includes(dto.status))
