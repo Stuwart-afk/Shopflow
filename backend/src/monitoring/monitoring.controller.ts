@@ -1,5 +1,6 @@
 import { Controller, Get, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MetricsService } from './metrics.service.js';
 
@@ -21,6 +22,29 @@ function isLocalRequest(request: Request): boolean {
   return isLoopbackAddress(request.socket.remoteAddress);
 }
 
+function isMetricsRequestAllowed(request: Request): boolean {
+  if (isLocalRequest(request)) {
+    return true;
+  }
+
+  const expectedToken = process.env.SHOPFLOW_METRICS_TOKEN;
+  const authorization = request.headers.authorization;
+  const match =
+    typeof authorization === 'string'
+      ? /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorization)
+      : null;
+
+  if (!expectedToken || !match) {
+    return false;
+  }
+
+  const expected = Buffer.from(expectedToken, 'utf8');
+  const supplied = Buffer.from(match[1], 'utf8');
+  return (
+    expected.length === supplied.length && timingSafeEqual(expected, supplied)
+  );
+}
+
 @Controller()
 export class MonitoringController {
   constructor(
@@ -29,7 +53,10 @@ export class MonitoringController {
   ) {}
 
   @Get('health')
-  async health(@Req() request: Request, @Res() response: Response): Promise<void> {
+  async health(
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
     if (!isLocalRequest(request)) {
       response.status(404).json({ status: 'not_found' });
       return;
@@ -56,7 +83,7 @@ export class MonitoringController {
     @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
-    if (!isLocalRequest(request)) {
+    if (!isMetricsRequestAllowed(request)) {
       response.status(404).json({ status: 'not_found' });
       return;
     }
