@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Header } from "./BookServiceScreen";
-import { SF_COLORS, statusMeta } from "../theme";
+import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 
 export default function BookingConfirmationScreen({ route, navigation }: any) {
   const a = route.params?.appointment;
@@ -156,8 +156,8 @@ function Row({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: SF_COLORS.bg },
   content: { padding: 22, paddingBottom: 38 },
-  title: { fontSize: 26, fontWeight: "700", color: SF_COLORS.text },
-  subtitle: { fontSize: 12, color: SF_COLORS.muted, marginTop: 4 },
+  title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
   statusBanner: {
     borderRadius: 16,
     alignItems: "center",
@@ -174,8 +174,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   bannerTitle: {
-    fontSize: 18,
-    fontWeight: "700",
+    ...SF_TYPE.sectionTitle,
     color: SF_COLORS.text,
     marginTop: 14,
     textAlign: "center",
@@ -186,7 +185,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     marginTop: 10,
   },
-  badgeText: { fontSize: 11, fontWeight: "700" },
+  badgeText: { ...SF_TYPE.badge },
   card: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
@@ -195,8 +194,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   cardTitle: {
-    fontSize: 15,
-    fontWeight: "700",
+    ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
     marginBottom: 12,
   },
@@ -205,8 +203,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 10,
   },
-  bold: { fontSize: 12, fontWeight: "700", color: SF_COLORS.text },
-  muted: { fontSize: 11, color: SF_COLORS.muted },
+  bold: { ...SF_TYPE.label, fontFamily: SF_FONTS.bold, color: SF_COLORS.text },
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted },
   vehicle: {
     flexDirection: "row",
     gap: 10,
@@ -235,21 +233,20 @@ const styles = StyleSheet.create({
   },
   infoText: {
     flex: 1,
-    fontSize: 11,
+    ...SF_TYPE.secondary,
     color: SF_COLORS.blue,
-    lineHeight: 16,
   },
   primary: {
-    height: 48,
+    height: 50,
     borderRadius: 10,
     backgroundColor: SF_COLORS.blue,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 16,
   },
-  primaryText: { color: "#fff", fontWeight: "700", fontSize: 14 },
+  primaryText: { color: "#fff", ...SF_TYPE.button },
   secondary: {
-    height: 44,
+    height: 46,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: SF_COLORS.border,
@@ -258,5 +255,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 10,
   },
-  secondaryText: { color: SF_COLORS.text, fontWeight: "700", fontSize: 13 },
+  secondaryText: { color: SF_COLORS.text, ...SF_TYPE.buttonSmall },
 });
