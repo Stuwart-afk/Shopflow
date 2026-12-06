@@ -68,6 +68,16 @@ export class OperationsService {
             },
           },
           assigned_mechanic: { select: { id: true, name: true, email: true } },
+          parts_used: { orderBy: { created_at: 'asc' } },
+          labor_entries: { orderBy: { created_at: 'asc' } },
+          notes: {
+            where: { visibility: 'customer' },
+            select: { id: true, note: true, created_at: true, visibility: true },
+            orderBy: { created_at: 'asc' },
+          },
+          delivery: {
+            include: { advisor: { select: { id: true, name: true, email: true } } },
+          },
           inspection_report: {
             select: {
               id: true,
@@ -126,15 +136,48 @@ export class OperationsService {
         vehicle: { customer_id: customer.id },
         status: { in: ['delivered', 'cancelled'] },
       },
-      include: {
-        vehicle: true,
-        appointment: { include: { service: true } },
-        estimate: true,
-        notes: {
-          where: { visibility: 'customer' },
+      select: {
+        id: true,
+        job_number: true,
+        status: true,
+        work_performed: true,
+        delivered_at: true,
+        updated_at: true,
+        vehicle: { select: { make: true, model: true, year: true, plate_number: true } },
+        appointment: { select: { service: { select: { name: true } } } },
+        estimate: {
+          select: {
+            revisions: {
+              take: 1,
+              orderBy: { revision_number: 'desc' },
+              select: {
+                revision_number: true,
+                items: {
+                  where: { decision: 'approved' },
+                  select: { id: true, description: true, quantity: true, unit_price: true, item_type: true },
+                },
+              },
+            },
+          },
+        },
+        parts_used: {
+          select: { id: true, part_name: true, part_number: true, quantity: true, created_at: true },
           orderBy: { created_at: 'asc' },
         },
-        status_history: { orderBy: { changed_at: 'asc' } },
+        labor_entries: {
+          select: { id: true, description: true, minutes_worked: true, created_at: true },
+          orderBy: { created_at: 'asc' },
+        },
+        delivery: { select: { delivered_at: true } },
+        notes: {
+          where: { visibility: 'customer' },
+          select: { id: true, note: true, created_at: true, visibility: true },
+          orderBy: { created_at: 'asc' },
+        },
+        status_history: {
+          select: { new_status: true, changed_at: true },
+          orderBy: { changed_at: 'asc' },
+        },
       },
       orderBy: { updated_at: 'desc' },
     });
