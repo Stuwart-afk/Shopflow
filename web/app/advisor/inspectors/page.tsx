@@ -63,7 +63,7 @@ export default function InspectorsPage() {
   return <StaffFrame role="advisor" active="Inspectors">
     <main className="sf-page p-5 lg:p-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><div className="sf-kicker">W01 / inspector operations</div><h1 className="mt-2 text-3xl font-bold">Vehicle inspectors</h1><p className="mt-1 text-sm text-slate-500">Assign checked-in vehicles and monitor active inspection workload.</p></div>
+        <div><div className="sf-kicker">Inspector operations</div><h1 className="mt-2 text-3xl font-bold">Vehicle inspectors</h1><p className="mt-1 text-sm text-slate-500">Assign checked-in vehicles and monitor active inspection workload.</p></div>
         <button type="button" onClick={load} disabled={loading} className="sf-primary rounded-lg px-4 py-2 text-xs font-bold">{loading ? 'Refreshing...' : 'Refresh'}</button>
       </div>
 
