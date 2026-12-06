@@ -122,6 +122,9 @@ export const staffApi = {
   async assignRepairJob(id: string, mechanic_id: string) {
     return (await api.patch(`/repair-jobs/${id}/assign`, { mechanic_id })).data;
   },
+  async updateRepairJobStatus(id: string, status: string) {
+    return (await api.patch(`/repair-jobs/${id}/status`, { status })).data;
+  },
   async assignInspector(id: string, inspector_id: string) {
     return (
       await api.patch(`/repair-jobs/${id}/assign-inspector`, { inspector_id })
