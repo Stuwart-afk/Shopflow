@@ -89,6 +89,14 @@ export class OperationsService {
               },
             },
           },
+          quality_inspections: {
+            orderBy: { attempt_number: 'desc' },
+            include: {
+              checklist_items: { orderBy: { created_at: 'asc' } },
+              inspector: { select: { id: true, name: true } },
+              submitter: { select: { id: true, name: true } },
+            },
+          },
         },
         orderBy: { created_at: 'desc' },
       }),
