@@ -6,10 +6,12 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
+  AddQualityInspectionCheckDto,
   AssignInspectorDto,
   AssignRepairJobDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
+  UpdateQualityInspectionDto,
   SaveInspectionReportDto,
   UpdateRepairDocumentationDto,
   UpdateRepairStatusDto,
@@ -28,7 +30,7 @@ export const transitions: Record<string, string[]> = {
   scheduled: ['in_progress', 'on_hold'],
   in_progress: ['completed_for_quality_check', 'on_hold'],
   completed_for_quality_check: ['in_progress'],
-  quality_check: ['ready_for_pickup', 'in_progress'],
+  quality_check: ['in_progress'],
   ready_for_pickup: ['delivered'],
   on_hold: ['inspection', 'awaiting_approval', 'in_progress', 'cancelled'],
   delivered: [],
@@ -64,6 +66,12 @@ const inspectionReportInclude = {
   submitter: { select: { id: true, name: true, email: true } },
 };
 
+const qualityInspectionInclude = {
+  checklist_items: { orderBy: { created_at: 'asc' as const } },
+  inspector: { select: { id: true, name: true, email: true } },
+  submitter: { select: { id: true, name: true, email: true } },
+};
+
 const mechanicJobInclude = {
   ...fullJobInclude,
   estimate: {
@@ -74,6 +82,11 @@ const mechanicJobInclude = {
         include: { items: true },
       },
     },
+  },
+  quality_inspections: {
+    where: { status: 'submitted' },
+    orderBy: { attempt_number: 'desc' as const },
+    include: qualityInspectionInclude,
   },
 };
 
@@ -214,7 +227,14 @@ export class RepairJobService {
   async listInspectorAssigned(inspectorId: string) {
     return this.prisma.repairJob.findMany({
       where: { assigned_inspector_id: inspectorId },
-      include: { ...fullJobInclude, notes: true },
+      include: {
+        ...fullJobInclude,
+        notes: true,
+        quality_inspections: {
+          orderBy: { attempt_number: 'desc' },
+          include: qualityInspectionInclude,
+        },
+      },
       orderBy: { created_at: 'desc' },
     });
   }
@@ -248,6 +268,10 @@ export class RepairJobService {
         labor_entries: { orderBy: { created_at: 'asc' } },
         notes: true,
         status_history: { orderBy: { changed_at: 'asc' } },
+        quality_inspections: {
+          orderBy: { attempt_number: 'desc' },
+          include: qualityInspectionInclude,
+        },
       },
       orderBy: { created_at: 'desc' },
     });
@@ -300,6 +324,8 @@ export class RepairJobService {
       });
       if (!mechanic || mechanic.role !== 'mechanic' || !mechanic.is_active)
         throw new BadRequestException('Assigned user must be an active mechanic');
+      if (job.assigned_inspector_id === mechanic.id)
+        throw new BadRequestException('The assigned mechanic and vehicle inspector must be different people');
 
       const currentRevision = await tx.estimateRevision.findFirst({
         where: { estimate: { repair_job_id: id } },
@@ -373,6 +399,8 @@ export class RepairJobService {
       throw new BadRequestException(
         'Assigned user must be an active vehicle inspector',
       );
+    if (job.assigned_mechanic_id === inspector.id)
+      throw new BadRequestException('The assigned mechanic and vehicle inspector must be different people');
     const previousInspectorId = job.assigned_inspector_id;
     const updated = await this.prisma.repairJob.update({
       where: { id },
@@ -574,6 +602,451 @@ export class RepairJobService {
     return submitted;
   }
 
+  private async assertAssignedQualityInspector(
+    client: any,
+    inspectorId: string,
+    jobId: string,
+  ) {
+    const [job, inspector] = await Promise.all([
+      client.repairJob.findUnique({ where: { id: jobId } }),
+      client.user.findUnique({ where: { id: inspectorId } }),
+    ]);
+    if (!job) throw new NotFoundException('Repair job not found');
+    if (!inspector || inspector.role !== 'vehicle_inspector' || !inspector.is_active)
+      throw new ForbiddenException('An active vehicle inspector is required');
+    if (job.assigned_inspector_id !== inspectorId)
+      throw new ForbiddenException('Only the assigned inspector can manage final quality inspection');
+    if (job.assigned_mechanic_id === inspectorId)
+      throw new ForbiddenException('The assigned mechanic cannot approve their own repair quality');
+    if (!job.checked_in_at)
+      throw new BadRequestException('The vehicle must be checked in before final inspection');
+    return job;
+  }
+
+  async getQualityInspectionContext(inspectorId: string, jobId: string) {
+    await this.assertAssignedQualityInspector(this.prisma, inspectorId, jobId);
+    const job = await this.prisma.repairJob.findUnique({
+      where: { id: jobId },
+      include: {
+        ...fullJobInclude,
+        notes: true,
+        quality_inspections: {
+          orderBy: { attempt_number: 'desc' },
+          include: qualityInspectionInclude,
+        },
+      },
+    });
+    if (!job) throw new NotFoundException('Repair job not found');
+    return job;
+  }
+
+  async startQualityInspection(inspectorId: string, jobId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const job = await this.assertAssignedQualityInspector(tx, inspectorId, jobId);
+      const latest = await tx.qualityInspectionAttempt.findFirst({
+        where: { repair_job_id: jobId },
+        orderBy: { attempt_number: 'desc' },
+        include: qualityInspectionInclude,
+      });
+      if (latest?.status === 'draft') {
+        if (job.status === 'quality_check') return latest;
+        throw new BadRequestException('An unfinished quality-inspection attempt already exists');
+      }
+      if (!['completed_for_quality_check', 'quality_check'].includes(job.status))
+        throw new BadRequestException('This repair is not ready for final quality inspection');
+      if (job.status === 'quality_check' && latest)
+        throw new BadRequestException('A new quality inspection can start after the mechanic resubmits corrected work');
+
+      const revision = await tx.estimateRevision.findFirst({
+        where: { estimate: { repair_job_id: jobId } },
+        orderBy: { revision_number: 'desc' },
+        include: { items: true },
+      });
+      const approvedItems = (revision?.items ?? []).filter(
+        (item) => item.decision === 'approved',
+      );
+      if (!revision || !approvedItems.length)
+        throw new BadRequestException('A current estimate revision with approved repair items is required for final inspection');
+
+      const now = new Date();
+      const attempt = await tx.qualityInspectionAttempt.create({
+        data: {
+          repair_job_id: jobId,
+          estimate_revision_id: revision.id,
+          inspector_id: inspectorId,
+          attempt_number: (latest?.attempt_number ?? 0) + 1,
+          status: 'draft',
+          started_at: now,
+          checklist_items: {
+            create: approvedItems.map((item) => ({
+              estimate_revision_item_id: item.id,
+              label: item.description,
+              is_required: true,
+            })),
+          },
+        },
+        include: qualityInspectionInclude,
+      });
+
+      if (job.status === 'completed_for_quality_check') {
+        const changed = await tx.repairJob.updateMany({
+          where: {
+            id: jobId,
+            status: 'completed_for_quality_check',
+            assigned_inspector_id: inspectorId,
+          },
+          data: { status: 'quality_check', updated_at: now },
+        });
+        if (changed.count !== 1)
+          throw new BadRequestException('The repair changed while starting inspection. Refresh and try again.');
+        await tx.jobStatusHistory.create({
+          data: {
+            repair_job_id: jobId,
+            old_status: job.status,
+            new_status: 'quality_check',
+            changed_by: inspectorId,
+            changed_at: now,
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actor_id: inspectorId,
+          action: 'quality_inspection_started',
+          entity_type: 'quality_inspection_attempt',
+          entity_id: attempt.id,
+          details: JSON.stringify({
+            repair_job_id: jobId,
+            job_number: job.job_number,
+            attempt_number: attempt.attempt_number,
+            estimate_revision_id: revision.id,
+            legacy_quality_check: job.status === 'quality_check',
+          }),
+          created_at: now,
+        },
+      });
+      const advisors = await tx.user.findMany({
+        where: { role: 'service_advisor', is_active: true },
+        select: { id: true },
+      });
+      if (advisors.length)
+        await tx.notification.createMany({
+          data: advisors.map((advisor) => ({
+            user_id: advisor.id,
+            type: 'quality_inspection_started',
+            message: `Final quality inspection started for repair job ${job.job_number}.`,
+          })),
+        });
+      return attempt;
+    });
+  }
+
+  async updateQualityInspection(
+    inspectorId: string,
+    jobId: string,
+    attemptId: string,
+    dto: UpdateQualityInspectionDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const job = await this.assertAssignedQualityInspector(tx, inspectorId, jobId);
+      if (job.status !== 'quality_check')
+        throw new BadRequestException('The repair is not currently in final quality inspection');
+      const attempt = await tx.qualityInspectionAttempt.findUnique({
+        where: { id: attemptId },
+        include: qualityInspectionInclude,
+      });
+      if (!attempt || attempt.repair_job_id !== jobId)
+        throw new NotFoundException('Quality-inspection attempt not found');
+      if (attempt.status !== 'draft')
+        throw new BadRequestException('Submitted quality-inspection attempts are immutable; create a new attempt for corrections');
+
+      const now = new Date();
+      const changed = await tx.qualityInspectionAttempt.updateMany({
+        where: { id: attemptId, status: 'draft', updated_at: attempt.updated_at },
+        data: {
+          notes: dto.notes === undefined ? attempt.notes : dto.notes.trim(),
+          updated_at: now,
+        },
+      });
+      if (changed.count !== 1)
+        throw new BadRequestException('This draft changed while saving. Refresh and try again.');
+
+      const entries = dto.checklist_items ?? [];
+      const uniqueIds = new Set(entries.map((entry) => entry.id));
+      if (uniqueIds.size !== entries.length)
+        throw new BadRequestException('A checklist item was included more than once');
+      if (entries.length) {
+        const existing = await tx.qualityInspectionCheck.findMany({
+          where: { attempt_id: attemptId, id: { in: [...uniqueIds] } },
+        });
+        if (existing.length !== entries.length)
+          throw new BadRequestException('Every checklist update must reference an item in this draft');
+        for (const entry of entries) {
+          const data: any = {};
+          if (entry.result !== undefined) data.result = entry.result;
+          if (entry.notes !== undefined) data.notes = entry.notes.trim();
+          if (entry.failure_reason !== undefined)
+            data.failure_reason = entry.failure_reason?.trim() || null;
+          else if (entry.result === 'pass') data.failure_reason = null;
+          data.updated_at = now;
+          await tx.qualityInspectionCheck.update({ where: { id: entry.id }, data });
+        }
+      }
+      await tx.auditLog.create({
+        data: {
+          actor_id: inspectorId,
+          action: 'quality_inspection_draft_updated',
+          entity_type: 'quality_inspection_attempt',
+          entity_id: attemptId,
+          details: JSON.stringify({
+            repair_job_id: jobId,
+            checklist_item_ids: entries.map((entry) => entry.id),
+            notes_updated: dto.notes !== undefined,
+          }),
+          created_at: now,
+        },
+      });
+      return tx.qualityInspectionAttempt.findUniqueOrThrow({
+        where: { id: attemptId },
+        include: qualityInspectionInclude,
+      });
+    });
+  }
+
+  async addQualityInspectionCheck(
+    inspectorId: string,
+    jobId: string,
+    attemptId: string,
+    dto: AddQualityInspectionCheckDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const job = await this.assertAssignedQualityInspector(tx, inspectorId, jobId);
+      if (job.status !== 'quality_check')
+        throw new BadRequestException('The repair is not currently in final quality inspection');
+      const attempt = await tx.qualityInspectionAttempt.findUnique({
+        where: { id: attemptId },
+      });
+      if (!attempt || attempt.repair_job_id !== jobId)
+        throw new NotFoundException('Quality-inspection attempt not found');
+      if (attempt.status !== 'draft')
+        throw new BadRequestException('Submitted quality-inspection attempts are immutable; create a new attempt for corrections');
+      const now = new Date();
+      const changed = await tx.qualityInspectionAttempt.updateMany({
+        where: { id: attemptId, status: 'draft', updated_at: attempt.updated_at },
+        data: { updated_at: now },
+      });
+      if (changed.count !== 1)
+        throw new BadRequestException('This draft changed while saving. Refresh and try again.');
+      const check = await tx.qualityInspectionCheck.create({
+        data: {
+          attempt_id: attemptId,
+          label: dto.label.trim(),
+          is_required: dto.is_required ?? true,
+          created_at: now,
+          updated_at: now,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: inspectorId,
+          action: 'quality_inspection_check_added',
+          entity_type: 'quality_inspection_attempt',
+          entity_id: attemptId,
+          details: JSON.stringify({ repair_job_id: jobId, check_id: check.id, label: check.label }),
+          created_at: now,
+        },
+      });
+      return tx.qualityInspectionAttempt.findUniqueOrThrow({
+        where: { id: attemptId },
+        include: qualityInspectionInclude,
+      });
+    });
+  }
+
+  private isMeaningfulQualityFailureReason(reason?: string | null) {
+    const normalized = (reason ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const generic = new Set([
+      'failed',
+      'fail',
+      'not passed',
+      'did not pass',
+      'not ok',
+      'not okay',
+      'bad',
+      'issue found',
+      'repair failed',
+    ]);
+    return normalized.length >= 15 && !generic.has(normalized);
+  }
+
+  async submitQualityInspection(
+    inspectorId: string,
+    jobId: string,
+    attemptId: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const job = await this.assertAssignedQualityInspector(tx, inspectorId, jobId);
+      if (job.status !== 'quality_check')
+        throw new BadRequestException('The repair is not currently in final quality inspection');
+      const attempt = await tx.qualityInspectionAttempt.findUnique({
+        where: { id: attemptId },
+        include: qualityInspectionInclude,
+      });
+      if (!attempt || attempt.repair_job_id !== jobId)
+        throw new NotFoundException('Quality-inspection attempt not found');
+      if (attempt.status !== 'draft')
+        throw new BadRequestException('Submitted quality-inspection attempts are immutable');
+      const latest = await tx.qualityInspectionAttempt.findFirst({
+        where: { repair_job_id: jobId },
+        orderBy: { attempt_number: 'desc' },
+        select: { id: true },
+      });
+      if (latest?.id !== attemptId)
+        throw new BadRequestException('Only the latest inspection attempt can be submitted');
+
+      const revision = await tx.estimateRevision.findFirst({
+        where: { estimate: { repair_job_id: jobId } },
+        orderBy: { revision_number: 'desc' },
+        include: { items: true },
+      });
+      if (!revision || revision.id !== attempt.estimate_revision_id)
+        throw new BadRequestException('The estimate revision changed; start a new quality-inspection attempt for the current approved scope');
+      const approvedItems = (revision.items ?? []).filter(
+        (item) => item.decision === 'approved',
+      );
+      if (!approvedItems.length)
+        throw new BadRequestException('A current approved repair scope is required to pass quality inspection');
+      const approvedIds = new Set(approvedItems.map((item) => item.id));
+      const linkedChecks = attempt.checklist_items.filter(
+        (check) => check.estimate_revision_item_id !== null,
+      );
+      if (linkedChecks.some((check) => !approvedIds.has(check.estimate_revision_item_id!)))
+        throw new BadRequestException('The checklist contains an item outside the current approved repair scope');
+      for (const item of approvedItems) {
+        const matches = linkedChecks.filter(
+          (check) => check.estimate_revision_item_id === item.id,
+        );
+        if (matches.length !== 1)
+          throw new BadRequestException('Every current approved repair item must have exactly one required checklist result');
+      }
+      if (attempt.checklist_items.some((check) => check.is_required && !['pass', 'fail'].includes(check.result ?? '')))
+        throw new BadRequestException('Every required checklist item must be marked pass or fail before submission');
+      const failedChecks = attempt.checklist_items.filter((check) => check.result === 'fail');
+      if (failedChecks.some((check) => !this.isMeaningfulQualityFailureReason(check.failure_reason)))
+        throw new BadRequestException('Each failed checklist item needs a meaningful failure reason of at least 15 characters');
+
+      const outcome = failedChecks.length ? 'failed' : 'passed';
+      const nextStatus = outcome === 'passed' ? 'ready_for_pickup' : 'in_progress';
+      const now = new Date();
+      const attemptUpdate = await tx.qualityInspectionAttempt.updateMany({
+        where: { id: attemptId, status: 'draft', updated_at: attempt.updated_at },
+        data: {
+          status: 'submitted',
+          outcome,
+          submitted_by: inspectorId,
+          submitted_at: now,
+          updated_at: now,
+        },
+      });
+      if (attemptUpdate.count !== 1)
+        throw new BadRequestException('This attempt changed while submitting. Refresh and try again.');
+      const jobUpdate = await tx.repairJob.updateMany({
+        where: {
+          id: jobId,
+          status: 'quality_check',
+          assigned_inspector_id: inspectorId,
+          assigned_mechanic_id: { not: inspectorId },
+        },
+        data: {
+          status: nextStatus,
+          updated_at: now,
+          ...(outcome === 'passed' ? { completed_at: now } : {}),
+        },
+      });
+      if (jobUpdate.count !== 1)
+        throw new BadRequestException('The repair changed while submitting inspection. Refresh and try again.');
+      const history = await tx.jobStatusHistory.create({
+        data: {
+          repair_job_id: jobId,
+          old_status: 'quality_check',
+          new_status: nextStatus,
+          changed_by: inspectorId,
+          changed_at: now,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: inspectorId,
+          action: outcome === 'passed' ? 'quality_inspection_passed' : 'quality_inspection_failed',
+          entity_type: 'quality_inspection_attempt',
+          entity_id: attemptId,
+          details: JSON.stringify({
+            repair_job_id: jobId,
+            job_number: job.job_number,
+            attempt_number: attempt.attempt_number,
+            outcome,
+            new_status: nextStatus,
+            status_history_id: history.id,
+            failed_checks: failedChecks.map((check) => ({
+              id: check.id,
+              label: check.label,
+              failure_reason: check.failure_reason,
+            })),
+          }),
+          created_at: now,
+        },
+      });
+
+      const notices: { user_id: string; type: string; message: string }[] = [];
+      const customer = await tx.customer.findFirst({
+        where: { vehicles: { some: { id: job.vehicle_id } } },
+        select: { user_id: true },
+      });
+      if (customer)
+        notices.push({
+          user_id: customer.user_id,
+          type: 'repair_status',
+          message: outcome === 'passed'
+            ? `Repair job ${job.job_number} passed final quality inspection and is ready for pickup.`
+            : `Repair job ${job.job_number} requires additional work before pickup.`,
+        });
+      if (outcome === 'failed' && job.assigned_mechanic_id) {
+        const failureSummary = failedChecks
+          .map((check) => `${check.label}: ${check.failure_reason}`)
+          .join('; ');
+        notices.push({
+          user_id: job.assigned_mechanic_id,
+          type: 'quality_inspection_failed',
+          message: `Repair job ${job.job_number} was returned for corrections. Review the failed checklist items: ${failureSummary}`,
+        });
+      }
+      if (outcome === 'passed' && job.assigned_mechanic_id)
+        notices.push({
+          user_id: job.assigned_mechanic_id,
+          type: 'quality_inspection_passed',
+          message: `Repair job ${job.job_number} passed final quality inspection.`,
+        });
+      const advisors = await tx.user.findMany({
+        where: { role: 'service_advisor', is_active: true },
+        select: { id: true },
+      });
+      notices.push(...advisors.map((advisor) => ({
+        user_id: advisor.id,
+        type: outcome === 'passed' ? 'quality_inspection_passed' : 'quality_inspection_failed',
+        message: outcome === 'passed'
+          ? `Repair job ${job.job_number} passed final quality inspection.`
+          : `Repair job ${job.job_number} failed final quality inspection and was returned for corrections.`,
+      })));
+      if (notices.length) await tx.notification.createMany({ data: notices });
+
+      return tx.qualityInspectionAttempt.findUniqueOrThrow({
+        where: { id: attemptId },
+        include: qualityInspectionInclude,
+      });
+    });
+  }
+
   async checkIn(actorId: string, id: string) {
     const job = await this.prisma.repairJob.findUnique({ where: { id } });
     if (!job) throw new NotFoundException('Repair job not found');
@@ -616,6 +1089,13 @@ export class RepairJobService {
       throw new BadRequestException(
         'Only jobs ready for pickup can be delivered',
       );
+    const latestQualityInspection = await this.prisma.qualityInspectionAttempt.findFirst({
+      where: { repair_job_id: id },
+      orderBy: { attempt_number: 'desc' },
+      select: { status: true, outcome: true },
+    });
+    if (latestQualityInspection?.status !== 'submitted' || latestQualityInspection.outcome !== 'passed')
+      throw new BadRequestException('A passed final quality inspection is required before delivery');
     const updated = await this.prisma.repairJob.update({
       where: { id },
       data: {
@@ -865,6 +1345,10 @@ export class RepairJobService {
       if (!job) throw new NotFoundException('Repair job not found');
       if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
         throw new ForbiddenException('You can only update jobs assigned to you');
+      if (['quality_check', 'ready_for_pickup', 'delivered'].includes(dto.status))
+        throw new ForbiddenException(
+          'Quality inspection and pickup readiness require the dedicated final-inspection workflow; delivery must use the dedicated delivery action',
+        );
 
       const returningToWork =
         ['completed_for_quality_check', 'quality_check'].includes(job.status) &&
