@@ -289,15 +289,15 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                 <span className="font-mono font-bold text-slate-700">
                   {job.job_number}
                 </span>{" "}
-                Â· {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model} (
-                {job.vehicle?.plate_number}) Â·{" "}
+                · {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model} (
+                {job.vehicle?.plate_number}) ·{" "}
                 {job.appointment?.customer?.user?.name || "Customer"}
               </p>
             )}
           </div>
           {job?.estimate && (
             <span className={statusBadgeClass(job.estimate.status)}>
-              Current: {statusLabel(job.estimate.status)} Â· v
+              Current: {statusLabel(job.estimate.status)} · v
               {job.estimate.revisions?.length || 1}
             </span>
           )}
@@ -394,7 +394,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                               </div>
                               {linkedCount > 0 && (
                                 <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-extrabold text-emerald-800">
-                                  âœ“ Quoted ({linkedCount})
+                                  ✓ Quoted ({linkedCount})
                                 </span>
                               )}
                             </div>
@@ -515,7 +515,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
 
                 {partItems.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                    No parts added yet â€” click <b>+ Add part</b> if replacement parts are needed.
+                    No parts added yet — click <b>+ Add part</b> if replacement parts are needed.
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -604,8 +604,8 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                   {saving
                     ? "Sending to customer..."
                     : job.estimate
-                      ? "Send revised estimate â†’"
-                      : "Send estimate to customer â†’"}
+                      ? "Send revised estimate →"
+                      : "Send estimate to customer →"}
                 </button>
               </div>
             </section>
@@ -678,7 +678,7 @@ function EstimateLineRow({
           </option>
           {catalogList.map((entry: any) => (
             <option key={entry.id} value={entry.id}>
-              {entry.name} Â· {formatPeso(entry.labor_price || entry.unit_price || 0)}
+              {entry.name} · {formatPeso(entry.labor_price || entry.unit_price || 0)}
             </option>
           ))}
         </select>
@@ -791,7 +791,7 @@ function EstimateLineRow({
                 <option value="">Select submitted finding...</option>
                 {findings.map((finding: any) => (
                   <option key={finding.id} value={finding.id}>
-                    {finding.component} Â· {finding.severity}
+                    {finding.component} · {finding.severity}
                   </option>
                 ))}
               </select>
