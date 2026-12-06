@@ -245,7 +245,7 @@ export default function AdvisorAppointments() {
             >
               <span>{label}</span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                className={`rounded-full px-2 py-0.5 text-xs ${
                   tab === key
                     ? "bg-white/20 text-white"
                     : key === "requested" && count > 0
@@ -344,13 +344,13 @@ export default function AdvisorAppointments() {
                             day: "numeric",
                           })}
                         </div>
-                        <div className="text-[11px] font-semibold text-slate-700">
+                        <div className="text-xs font-semibold text-slate-700">
                           {new Date(a.start_at).toLocaleTimeString([], {
                             hour: "numeric",
                             minute: "2-digit",
                           })}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                        <div className="mt-0.5 font-mono text-xs text-slate-400">
                           AP-{a.id.slice(0, 8).toUpperCase()}
                         </div>
                       </div>
@@ -359,14 +359,14 @@ export default function AdvisorAppointments() {
                           {a.customer?.user?.name || "Customer"}
                         </div>
                         <div className="mt-0.5 text-slate-500">
-                          {a.vehicle?.year} {a.vehicle?.make} {a.vehicle?.model} ·{" "}
+                          {a.vehicle?.year} {a.vehicle?.make} {a.vehicle?.model} Â·{" "}
                           <span className="font-mono font-semibold text-slate-700">
                             {a.vehicle?.plate_number || "No plate"}
                           </span>
                         </div>
                         {a.notes && (
-                          <div className="mt-1 line-clamp-1 text-[11px] text-slate-500">
-                            “{a.notes}”
+                          <div className="mt-1 line-clamp-1 text-xs text-slate-500">
+                            â€œ{a.notes}â€
                           </div>
                         )}
                       </div>
@@ -375,8 +375,8 @@ export default function AdvisorAppointments() {
                           {a.service?.name || "Service"}
                         </div>
                         {linkedJob && (
-                          <div className="mt-1 font-mono text-[10px] font-bold text-emerald-700">
-                            {linkedJob.job_number} · {statusLabel(linkedJob.status)}
+                          <div className="mt-1 font-mono text-xs font-bold text-emerald-700">
+                            {linkedJob.job_number} Â· {statusLabel(linkedJob.status)}
                           </div>
                         )}
                       </div>
@@ -393,7 +393,7 @@ export default function AdvisorAppointments() {
             {!loading && filteredAppointments.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
                 <span className="text-slate-500">
-                  Showing {(page - 1) * pageSize + 1}–
+                  Showing {(page - 1) * pageSize + 1}â€“
                   {Math.min(page * pageSize, filteredAppointments.length)} of{" "}
                   {filteredAppointments.length}
                 </span>
@@ -451,7 +451,7 @@ export default function AdvisorAppointments() {
                 )}
 
                 <div className="mt-4 space-y-2.5 rounded-xl bg-slate-50 p-4 text-xs">
-                  <DetailRow label="Customer email" value={selected.customer?.user?.email || "—"} />
+                  <DetailRow label="Customer email" value={selected.customer?.user?.email || "â€”"} />
                   <DetailRow
                     label="Vehicle"
                     value={`${selected.vehicle?.year || ""} ${selected.vehicle?.make || ""} ${selected.vehicle?.model || ""}`.trim()}
@@ -466,7 +466,7 @@ export default function AdvisorAppointments() {
                   />
                   <DetailRow
                     label="Duration"
-                    value={`${selected.service?.estimated_duration_minutes || "—"} min`}
+                    value={`${selected.service?.estimated_duration_minutes || "â€”"} min`}
                   />
                   <DetailRow
                     label="Requested slot"
@@ -476,7 +476,7 @@ export default function AdvisorAppointments() {
                       year: "numeric",
                       hour: "numeric",
                       minute: "2-digit",
-                    })} – ${new Date(selected.end_at).toLocaleTimeString([], {
+                    })} â€“ ${new Date(selected.end_at).toLocaleTimeString([], {
                       hour: "numeric",
                       minute: "2-digit",
                     })}`}
@@ -484,7 +484,7 @@ export default function AdvisorAppointments() {
                 </div>
 
                 <div className="mt-4 rounded-xl border border-slate-200 p-4 text-xs">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
                     Customer notes / concerns
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap text-sm text-slate-700">
@@ -518,7 +518,7 @@ export default function AdvisorAppointments() {
                       onClick={openJob}
                       className="sf-primary flex-1 rounded-lg px-4 py-2.5 text-xs font-bold"
                     >
-                      Create repair job & check in →
+                      Create repair job & check in â†’
                     </button>
                   )}
                   {["requested", "confirmed"].includes(selected.status) && (
@@ -556,7 +556,7 @@ export default function AdvisorAppointments() {
                         href={`/advisor/repair-jobs/${selectedJob.id}`}
                         className="rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white hover:bg-emerald-800"
                       >
-                        Open job hub →
+                        Open job hub â†’
                       </Link>
                     </div>
                     {selectedJob.status === "received" && !selectedJob.checked_in_at && (
@@ -578,7 +578,7 @@ export default function AdvisorAppointments() {
 
                 {selected.history?.length > 0 && (
                   <div className="mt-5 rounded-xl border border-slate-200 p-4 text-xs">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
                       Booking history
                     </div>
                     <div className="mt-2 space-y-2">
@@ -587,9 +587,9 @@ export default function AdvisorAppointments() {
                           <b className="capitalize text-slate-800">
                             {h.action.replaceAll("_", " ")}
                           </b>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-xs text-slate-500">
                             {new Date(h.created_at).toLocaleString()}
-                            {h.details ? ` · ${h.details}` : ""}
+                            {h.details ? ` Â· ${h.details}` : ""}
                           </div>
                         </div>
                       ))}
@@ -621,7 +621,7 @@ export default function AdvisorAppointments() {
                 onClick={() => setModal(null)}
                 className="text-2xl leading-none text-slate-400 hover:text-slate-700"
               >
-                ×
+                Ã—
               </button>
             </div>
             <form onSubmit={submit} className="mt-5 space-y-4">
@@ -660,7 +660,7 @@ export default function AdvisorAppointments() {
                     <b className="text-slate-900">{selected.customer?.user?.name}</b>
                     <div className="mt-0.5 text-slate-600">
                       {selected.vehicle?.year} {selected.vehicle?.make}{" "}
-                      {selected.vehicle?.model} · {selected.vehicle?.plate_number}
+                      {selected.vehicle?.model} Â· {selected.vehicle?.plate_number}
                     </div>
                   </div>
                   <label className="block text-xs font-bold text-slate-600">
