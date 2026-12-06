@@ -224,11 +224,11 @@ export default function AdminDashboard() {
                         {job.job_number}
                       </Link>
                       <div className="mt-1 truncate text-sm font-semibold">
-                        {person(job)} Â· {job.vehicle?.make} {job.vehicle?.model}
+                        {person(job)} · {job.vehicle?.make} {job.vehicle?.model}
                       </div>
                       <div className="mt-1 text-xs text-slate-500">
                         {job.assigned_mechanic?.name || "No mechanic assigned"}{" "}
-                        Â· {job.vehicle?.plate_number || "No plate"}
+                        · {job.vehicle?.plate_number || "No plate"}
                       </div>
                     </div>
                     <span className={statusClass(job.status)}>
@@ -281,7 +281,7 @@ export default function AdminDashboard() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
             <div>
               <div className="sf-kicker">Live queue</div>
-              <h2 className="mt-1 text-base font-bold">Todayâ€™s appointments</h2>
+              <h2 className="mt-1 text-base font-bold">Today’s appointments</h2>
               <p className="mt-1 text-xs text-slate-500">
                 Bookings connected to the same customer and vehicle records.
               </p>
@@ -290,7 +290,7 @@ export default function AdminDashboard() {
               href="/admin/appointments"
               className="text-xs font-bold text-blue-600 hover:underline"
             >
-              View all appointments â†’
+              View all appointments →
             </Link>
           </div>
           <div className="overflow-x-auto">
@@ -304,7 +304,7 @@ export default function AdminDashboard() {
               </div>
               {loading ? (
                 <div className="p-6 text-sm text-slate-500">
-                  Loading todayâ€™s appointments...
+                  Loading today’s appointments...
                 </div>
               ) : todayAppointments.length === 0 ? (
                 <div className="p-6 text-sm text-slate-500">
@@ -326,7 +326,7 @@ export default function AdminDashboard() {
                       <b>{person(appointment)}</b>
                       <small className="mt-1 block text-slate-500">
                         {appointment.vehicle?.year} {appointment.vehicle?.make}{" "}
-                        {appointment.vehicle?.model} Â·{" "}
+                        {appointment.vehicle?.model} ·{" "}
                         {appointment.vehicle?.plate_number}
                       </small>
                     </span>
@@ -374,8 +374,8 @@ export default function AdminDashboard() {
           />
         </section>
         <div className="mt-5 text-xs text-slate-400">
-          {ready} {ready === 1 ? "job is" : "jobs are"} ready for pickup Â·{" "}
-          {workspace.customers.length} customer profiles Â· Live owner workspace
+          {ready} {ready === 1 ? "job is" : "jobs are"} ready for pickup ·{" "}
+          {workspace.customers.length} customer profiles · Live owner workspace
         </div>
       </main>
     </StaffFrame>
@@ -427,7 +427,7 @@ function Panel({
             href={action.href}
             className="text-xs font-bold text-blue-600 hover:underline"
           >
-            {action.label} â†’
+            {action.label} →
           </Link>
         )}
       </div>
@@ -452,7 +452,7 @@ function Shortcut({
       <div className="flex items-center justify-between">
         <span className="text-sm font-bold">{title}</span>
         <span className="text-blue-600 transition group-hover:translate-x-1">
-          â†’
+          →
         </span>
       </div>
       <p className="mt-2 text-xs text-slate-500">{text}</p>
