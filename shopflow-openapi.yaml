@@ -1,0 +1,568 @@
+openapi: 3.0.3
+info:
+  title: ShopFlow Automotive Service Management API
+  version: 1.0.0
+  description: |
+    Complete ShopFlow backend API for automotive service operations.
+    Includes customer booking, vehicle history, catalog management,
+    estimates, approvals, mechanic work, quality inspection, delivery,
+    administration, notifications, and audit reporting.
+servers:
+  - url: http://localhost:3001
+    description: Local backend
+security:
+  - bearerAuth: []
+tags:
+  - name: System
+  - name: Authentication
+  - name: Customers
+  - name: Vehicles
+  - name: Services and Catalog
+  - name: Appointments
+  - name: Repair Jobs
+  - name: Quality Inspection
+  - name: Operations
+  - name: Notifications
+paths:
+  /:
+    get:
+      tags: [System]
+      security: []
+      summary: Health greeting
+      responses: { '200': { description: API is running } }
+  /auth/register:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Register a user
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { description: User registered }, '400': { $ref: '#/components/responses/BadRequest' } }
+  /auth/login:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Log in and receive a JWT
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { description: Login response containing access token } }
+  /auth/request-password-reset:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Request a password reset
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { description: Reset request accepted } }
+  /auth/reset-password:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Reset a password using a reset token
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { description: Password reset completed } }
+  /auth/profile:
+    get:
+      tags: [Authentication]
+      summary: Get the authenticated user
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' }, '401': { $ref: '#/components/responses/Unauthorized' } }
+  /auth/admin/dashboard:
+    get:
+      tags: [Authentication]
+      summary: Admin dashboard access check
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /auth/mechanic/dashboard:
+    get:
+      tags: [Authentication]
+      summary: Mechanic dashboard access check
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /auth/customer/dashboard:
+    get:
+      tags: [Authentication]
+      summary: Customer dashboard access check
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /customers:
+    get:
+      tags: [Customers]
+      summary: List customers for Admin or Advisor
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Customers]
+      summary: Create the authenticated customer's profile
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /customers/me:
+    get:
+      tags: [Customers]
+      summary: Get my customer profile
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    put:
+      tags: [Customers]
+      summary: Update my customer profile
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /vehicle:
+    get:
+      tags: [Vehicles]
+      summary: List my vehicles
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Vehicles]
+      summary: Register a vehicle
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /vehicle/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Vehicles]
+      summary: Get one owned vehicle
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    put:
+      tags: [Vehicles]
+      summary: Update an owned vehicle
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    delete:
+      tags: [Vehicles]
+      summary: Delete an owned vehicle
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services:
+    get:
+      tags: [Services and Catalog]
+      summary: List active catalog services
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Services and Catalog]
+      summary: Create a service (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /services/all:
+    get:
+      tags: [Services and Catalog]
+      summary: List all services including inactive records
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Services and Catalog]
+      summary: Update a service (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/{id}/deactivate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Services and Catalog]
+      summary: Deactivate a service (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/{id}/price:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Services and Catalog]
+      summary: Change service price with reason (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/{id}/price-history:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Services and Catalog]
+      summary: View service immutable price history
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/categories:
+    get:
+      tags: [Services and Catalog]
+      summary: List active service categories
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Services and Catalog]
+      summary: Create a service category (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /services/categories/all:
+    get:
+      tags: [Services and Catalog]
+      summary: List all service categories
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/categories/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Services and Catalog]
+      summary: Update a service category (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts:
+    get:
+      tags: [Services and Catalog]
+      summary: List active catalog parts
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Services and Catalog]
+      summary: Create a part (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts/all:
+    get:
+      tags: [Services and Catalog]
+      summary: List all parts including inactive records
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Services and Catalog]
+      summary: Update a part (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts/{id}/price:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Services and Catalog]
+      summary: Change part price with reason (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /services/parts/{id}/price-history:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Services and Catalog]
+      summary: View part immutable price history
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments:
+    get:
+      tags: [Appointments]
+      summary: List appointments for staff
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Appointments]
+      summary: Create a customer booking request
+      description: Supports legacy service_id and Phase 15 multi-service service_ids. Customer selections are requests, not approved repairs.
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/me:
+    get:
+      tags: [Appointments]
+      summary: List my appointments
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/me/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Appointments]
+      summary: Get one of my appointments
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/staff:
+    post:
+      tags: [Appointments]
+      summary: Create an appointment for a customer (Staff)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/cancel:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Appointments]
+      summary: Cancel my appointment
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/confirm:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Appointments]
+      summary: Confirm an appointment (Staff)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/staff-cancel:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Appointments]
+      summary: Cancel an appointment as staff
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/reschedule:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Appointments]
+      summary: Reschedule an appointment
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs:
+    get:
+      tags: [Repair Jobs]
+      summary: List repair jobs for staff
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Repair Jobs]
+      summary: Create a repair job from a confirmed appointment
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/me:
+    get:
+      tags: [Repair Jobs]
+      summary: List my vehicle repair jobs
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/me/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Repair Jobs]
+      summary: Get one of my repair jobs
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/assigned:
+    get:
+      tags: [Repair Jobs]
+      summary: List jobs assigned to the authenticated mechanic
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/inspector-assigned:
+    get:
+      tags: [Repair Jobs]
+      summary: List jobs assigned to the authenticated inspector
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/mechanics:
+    get:
+      tags: [Repair Jobs]
+      summary: List active mechanics
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/inspectors:
+    get:
+      tags: [Repair Jobs]
+      summary: List active inspectors
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/assign:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Assign a mechanic
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/assign-inspector:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Assign a quality inspector
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/check-in:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Check a vehicle into the workshop
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/inspection-report:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Repair Jobs]
+      summary: View inspection report
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Repair Jobs]
+      summary: Create inspection report
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+    patch:
+      tags: [Repair Jobs]
+      summary: Update inspection report
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/inspection-report/submit:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Submit inspection report
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Quality Inspection]
+      summary: Get quality inspection context
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections/start:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Quality Inspection]
+      summary: Start a quality inspection attempt
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections/{attemptId}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { $ref: '#/components/parameters/AttemptId' }
+    patch:
+      tags: [Quality Inspection]
+      summary: Update a quality inspection attempt
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections/{attemptId}/checks:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { $ref: '#/components/parameters/AttemptId' }
+    post:
+      tags: [Quality Inspection]
+      summary: Add a quality checklist item
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/quality-inspections/{attemptId}/submit:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { $ref: '#/components/parameters/AttemptId' }
+    post:
+      tags: [Quality Inspection]
+      summary: Submit a quality inspection result
+      description: Passing inspection enables ready-for-pickup; failed work returns to in-progress.
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/estimate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Create a catalog-aware estimate
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/estimate/decision:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Decide an estimate
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/estimate/item-decision:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Decide an estimate item
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/status:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Update repair-job status
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/documentation:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Record work, parts, labor, or quality notes
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/notes:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Add a repair-job note
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/complete-delivery:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Repair Jobs]
+      summary: Record verified vehicle delivery
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /service-history/me:
+    get:
+      tags: [Operations]
+      summary: Get customer vehicle service history
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /booking-settings:
+    get:
+      tags: [Operations]
+      summary: Get customer booking settings
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /reports/summary:
+    get:
+      tags: [Operations]
+      summary: Get Admin or Advisor operational summary
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /staff/workspace:
+    get:
+      tags: [Operations]
+      summary: Get staff workspace data
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /audit-logs:
+    get:
+      tags: [Operations]
+      summary: List audit logs (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/users:
+    get:
+      tags: [Operations]
+      summary: List staff users (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Operations]
+      summary: Create a staff user (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/users/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Operations]
+      summary: Update a staff user (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/operating-hours:
+    get:
+      tags: [Operations]
+      summary: List operating hours (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    put:
+      tags: [Operations]
+      summary: Save operating hours (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/closed-days:
+    get:
+      tags: [Operations]
+      summary: List closed days (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+    post:
+      tags: [Operations]
+      summary: Add a closed day (Admin)
+      requestBody: { $ref: '#/components/requestBodies/JsonPayload' }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/closed-days/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    delete:
+      tags: [Operations]
+      summary: Remove a closed day (Admin)
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /notifications/me:
+    get:
+      tags: [Notifications]
+      summary: List my notifications
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /notifications/{id}/read:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Notifications]
+      summary: Mark a notification as read
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Paste the JWT returned by POST /auth/login.
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AttemptId:
+      name: attemptId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  requestBodies:
+    JsonPayload:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+            example: {}
+  responses:
+    JsonResponse:
+      description: Successful JSON response
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    BadRequest:
+      description: Validation or business-rule error
+    Unauthorized:
+      description: Missing or invalid JWT
+    Forbidden:
+      description: Authenticated user lacks the required role
