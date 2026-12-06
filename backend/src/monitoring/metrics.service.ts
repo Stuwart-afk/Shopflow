@@ -2,9 +2,10 @@ import { Injectable } from '@nestjs/common';
 import {
   collectDefaultMetrics,
   Counter,
+  Gauge,
   Histogram,
   Registry,
-} from 'prom-client';
+} from '@prometheus-io/client';
 
 const HTTP_LABELS = ['method', 'route', 'status_code'] as const;
 type HttpMetricLabel = (typeof HTTP_LABELS)[number];
@@ -29,6 +30,15 @@ export class MetricsService {
       labelNames: [...HTTP_LABELS],
       buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
       registers: [this.registry],
+    });
+
+    new Gauge({
+      name: 'shopflow_api_process_rss_bytes',
+      help: 'Resident memory used by the ShopFlow Node.js process in bytes.',
+      registers: [this.registry],
+      collect() {
+        this.set(process.memoryUsage().rss);
+      },
     });
 
     collectDefaultMetrics({
