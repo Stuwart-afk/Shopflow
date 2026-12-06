@@ -126,7 +126,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
     );
   return (
     <View style={styles.screen}>
-      <Header code="CUSTOMER / C07" />
+      <Header code="SCHEDULE SLOT" />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Pick a time that works.</Text>
         <Text style={styles.step}>BOOK A SERVICE / 02 OF 03</Text>
