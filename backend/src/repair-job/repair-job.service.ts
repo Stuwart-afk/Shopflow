@@ -26,7 +26,8 @@ export const transitions: Record<string, string[]> = {
   inspection: ['awaiting_approval', 'on_hold'],
   awaiting_approval: ['scheduled', 'on_hold'],
   scheduled: ['in_progress', 'on_hold'],
-  in_progress: ['quality_check', 'on_hold'],
+  in_progress: ['completed_for_quality_check', 'on_hold'],
+  completed_for_quality_check: ['in_progress'],
   quality_check: ['ready_for_pickup', 'in_progress'],
   ready_for_pickup: ['delivered'],
   on_hold: ['inspection', 'awaiting_approval', 'in_progress', 'cancelled'],
@@ -182,7 +183,13 @@ export class RepairJobService {
   async listAssigned(mechanicId: string) {
     const jobs = await this.prisma.repairJob.findMany({
       where: { assigned_mechanic_id: mechanicId },
-      include: { ...mechanicJobInclude, notes: true },
+      include: {
+        ...mechanicJobInclude,
+        notes: {
+          include: { author: { select: { id: true, name: true, role: true } } },
+          orderBy: { created_at: 'asc' },
+        },
+      },
       orderBy: { created_at: 'desc' },
     });
     return jobs.map((job) => {
@@ -853,87 +860,185 @@ export class RepairJobService {
     id: string,
     dto: UpdateRepairStatusDto,
   ) {
-    const job = await this.prisma.repairJob.findUnique({ where: { id } });
-    if (!job) throw new NotFoundException('Repair job not found');
-    if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
-      throw new ForbiddenException('You can only update jobs assigned to you');
-    if (role === 'mechanic' && dto.status === 'delivered')
-      throw new ForbiddenException(
-        'Only an advisor can complete vehicle delivery',
-      );
-    if (dto.status === 'scheduled') {
-      const estimate = await this.prisma.repairEstimate.findUnique({
-        where: { repair_job_id: id },
-        include: {
-          revisions: {
-            orderBy: { revision_number: 'desc' },
-            take: 1,
-            include: { items: true },
+    const result = await this.prisma.$transaction(async (tx) => {
+      const job = await tx.repairJob.findUnique({ where: { id } });
+      if (!job) throw new NotFoundException('Repair job not found');
+      if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
+        throw new ForbiddenException('You can only update jobs assigned to you');
+
+      const returningToWork =
+        ['completed_for_quality_check', 'quality_check'].includes(job.status) &&
+        dto.status === 'in_progress';
+      if (returningToWork && !['admin', 'service_advisor'].includes(role))
+        throw new ForbiddenException(
+          'Only an administrator or service advisor can return submitted work to the mechanic',
+        );
+      if (role === 'mechanic') {
+        const allowedForMechanic =
+          (job.status === 'scheduled' && dto.status === 'in_progress') ||
+          (job.status === 'in_progress' && ['completed_for_quality_check', 'on_hold'].includes(dto.status)) ||
+          (job.status === 'on_hold' && dto.status === 'in_progress');
+        if (!allowedForMechanic)
+          throw new ForbiddenException(
+            'Mechanics may only start, hold, resume, or submit their assigned repair for quality inspection',
+          );
+        if (dto.quality_check_notes !== undefined)
+          throw new ForbiddenException('Mechanics cannot enter independent quality-inspection results');
+      }
+
+      if (dto.status === 'scheduled') {
+        const estimate = await tx.repairEstimate.findUnique({
+          where: { repair_job_id: id },
+          include: {
+            revisions: {
+              orderBy: { revision_number: 'desc' },
+              take: 1,
+              include: { items: true },
+            },
           },
+        });
+        const currentRevision = estimate?.revisions[0];
+        const currentItems = currentRevision?.items ?? [];
+        if (
+          !estimate ||
+          !currentRevision ||
+          currentItems.length === 0 ||
+          currentItems.some((item) => item.decision === 'pending') ||
+          !currentItems.some((item) => item.decision === 'approved')
+        )
+          throw new BadRequestException(
+            'Customer approval is required for the current estimate revision before scheduling this repair',
+          );
+      }
+      if (!transitions[job.status]?.includes(dto.status))
+        throw new BadRequestException(
+          `Cannot move a job from ${job.status} to ${dto.status}`,
+        );
+
+      const now = new Date();
+      const data: any = { status: dto.status, updated_at: now };
+      if (dto.inspection_findings !== undefined)
+        data.inspection_findings = dto.inspection_findings.trim();
+      if (dto.work_performed !== undefined)
+        data.work_performed = dto.work_performed.trim();
+      if (dto.quality_check_notes !== undefined)
+        data.quality_check_notes = dto.quality_check_notes.trim();
+      if (dto.status === 'in_progress' && !job.work_started_at)
+        data.work_started_at = now;
+      if (
+        dto.status === 'completed_for_quality_check' ||
+        dto.status === 'quality_check' ||
+        dto.status === 'ready_for_pickup'
+      )
+        data.completed_at = now;
+      if (dto.status === 'delivered') data.delivered_at = now;
+
+      if (dto.status === 'completed_for_quality_check') {
+        const summary = (dto.work_performed ?? job.work_performed ?? '').trim();
+        if (summary.length < 10)
+          throw new BadRequestException(
+            'Add a meaningful work summary before submitting this repair for quality inspection',
+          );
+        const currentRevision = await tx.estimateRevision.findFirst({
+          where: { estimate: { repair_job_id: id } },
+          orderBy: { revision_number: 'desc' },
+          include: { items: true },
+        });
+        const approvedItems = new Map<string, string>(
+          (currentRevision?.items ?? [])
+            .filter((item) => item.decision === 'approved')
+            .map((item): [string, string] => [item.id, item.item_type]),
+        );
+        if (!approvedItems.size)
+          throw new BadRequestException(
+            'A current customer-approved estimate item is required before quality inspection',
+          );
+        const [parts, labor] = await Promise.all([
+          tx.repairPartUsed.findMany({
+            where: { repair_job_id: id },
+            select: { estimate_revision_item_id: true },
+          }),
+          tx.repairLaborEntry.findMany({
+            where: { repair_job_id: id },
+            select: { estimate_revision_item_id: true },
+          }),
+        ]);
+        const partsAreInCurrentScope = parts.every(
+          (entry) => approvedItems.get(entry.estimate_revision_item_id ?? '') === 'part',
+        );
+        const laborIsInCurrentScope = labor.every(
+          (entry) => approvedItems.get(entry.estimate_revision_item_id ?? '') === 'labor',
+        );
+        if (!partsAreInCurrentScope || !laborIsInCurrentScope)
+          throw new BadRequestException(
+            'Every documented part and labor entry must reference an approved item in the current estimate revision',
+          );
+        const hasCurrentScopeRecord = parts.length > 0 || labor.length > 0;
+        if (!hasCurrentScopeRecord && summary.length < 25)
+          throw new BadRequestException(
+            'If no parts or labor were required, provide a justified completion summary of at least 25 characters',
+          );
+      }
+
+      const updateResult = await tx.repairJob.updateMany({
+        where: {
+          id,
+          status: job.status,
+          ...(role === 'mechanic' ? { assigned_mechanic_id: actorId } : {}),
+        },
+        data,
+      });
+      if (updateResult.count !== 1)
+        throw new BadRequestException(
+          'The repair job changed while processing this update. Refresh and try again.',
+        );
+      const history = await tx.jobStatusHistory.create({
+        data: {
+          repair_job_id: id,
+          old_status: job.status,
+          new_status: dto.status,
+          changed_by: actorId,
+          changed_at: now,
         },
       });
-      const currentRevision = estimate?.revisions[0];
-      const currentItems = currentRevision?.items ?? [];
-      if (
-        !estimate ||
-        !currentRevision ||
-        currentItems.length === 0 ||
-        currentItems.some((item) => item.decision === 'pending') ||
-        !currentItems.some((item) => item.decision === 'approved')
-      )
-        throw new BadRequestException(
-          'Customer approval is required for the current estimate revision before scheduling this repair',
-        );
-    }
-    if (!transitions[job.status]?.includes(dto.status))
-      throw new BadRequestException(
-        `Cannot move a job from ${job.status} to ${dto.status}`,
-      );
-    const now = new Date();
-    const data: any = { status: dto.status };
-    if (dto.inspection_findings !== undefined)
-      data.inspection_findings = dto.inspection_findings;
-    if (dto.work_performed !== undefined)
-      data.work_performed = dto.work_performed;
-    if (dto.quality_check_notes !== undefined)
-      data.quality_check_notes = dto.quality_check_notes;
-    if (dto.status === 'in_progress' && !job.work_started_at)
-      data.work_started_at = now;
-    if (dto.status === 'quality_check' || dto.status === 'ready_for_pickup')
-      data.completed_at = now;
-    if (dto.status === 'delivered') data.delivered_at = now;
-    const updated = await this.prisma.repairJob.update({
-      where: { id },
-      data: {
-        ...data,
-        status_history: {
-          create: {
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: returningToWork ? 'repair_returned_to_work' : 'repair_status_changed',
+          entity_type: 'repair_job',
+          entity_id: id,
+          details: JSON.stringify({
             old_status: job.status,
             new_status: dto.status,
-            changed_by: actorId,
-          },
+            status_history_id: history.id,
+          }),
+          created_at: now,
         },
-      },
-      include: fullJobInclude,
+      });
+      const updated = await tx.repairJob.findUnique({
+        where: { id },
+        include: fullJobInclude,
+      });
+      if (!updated) throw new NotFoundException('Repair job not found');
+      return { job, updated, returningToWork };
     });
-    await this.audit(
-      actorId,
-      'repair_status_changed',
-      'repair_job',
-      id,
-      `${job.status}->${dto.status}`,
-    );
     const customer = await this.prisma.customer.findFirst({
-      where: { vehicles: { some: { id: job.vehicle_id } } },
+      where: { vehicles: { some: { id: result.job.vehicle_id } } },
       select: { user_id: true },
     });
     if (customer)
       await this.notify(
         customer.user_id,
         'repair_status',
-        `Repair job ${job.job_number} is now ${dto.status.replaceAll('_', ' ')}.`,
+        `Repair job ${result.job.job_number} is now ${dto.status.replaceAll('_', ' ')}.`,
       );
-    return updated;
+    if (result.returningToWork && result.job.assigned_mechanic_id)
+      await this.notify(
+        result.job.assigned_mechanic_id,
+        'repair_returned_to_work',
+        `Repair job ${result.job.job_number} was returned to you for additional work.`,
+      );
+    return result.updated;
   }
 
   async updateDocumentation(
@@ -942,66 +1047,115 @@ export class RepairJobService {
     id: string,
     dto: UpdateRepairDocumentationDto,
   ) {
-    const job = await this.prisma.repairJob.findUnique({ where: { id } });
-    if (!job) throw new NotFoundException('Repair job not found');
-    if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
-      throw new ForbiddenException(
-        'You can only document jobs assigned to you',
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const job = await tx.repairJob.findUnique({ where: { id } });
+      if (!job) throw new NotFoundException('Repair job not found');
+      if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
+        throw new ForbiddenException('You can only document jobs assigned to you');
+      if (role === 'mechanic' && job.status !== 'in_progress')
+        throw new ForbiddenException(
+          'Mechanics can edit work documentation only while the repair is in progress; an authorized return-to-work is required after submission',
+        );
+      if (role === 'mechanic' && dto.quality_check_notes !== undefined)
+        throw new ForbiddenException('Only quality-inspection staff may record quality-check results');
+
+      const revision =
+        dto.parts_used?.length || dto.labor_entries?.length
+          ? await tx.estimateRevision.findFirst({
+              where: { estimate: { repair_job_id: id } },
+              orderBy: { revision_number: 'desc' },
+              include: { items: true },
+            })
+          : null;
+      if ((dto.parts_used?.length || dto.labor_entries?.length) && !revision)
+        throw new BadRequestException('An estimate revision is required before documenting work');
+      const approved = new Map(
+        (revision?.items ?? [])
+          .filter((item) => item.decision === 'approved')
+          .map((item) => [item.id, item.item_type]),
       );
-    if (dto.parts_used?.length || dto.labor_entries?.length) {
-      const revision = await this.prisma.estimateRevision.findFirst({
-        where: { estimate: { repair_job_id: id } },
-        orderBy: { revision_number: 'desc' },
-        include: { items: true },
-      });
-      if (!revision) throw new BadRequestException('An estimate revision is required before documenting work');
-      const approved = new Map(revision.items.filter((item) => item.decision === 'approved').map((item) => [item.id, item.item_type]));
       for (const part of dto.parts_used ?? []) {
         if (approved.get(part.estimate_revision_item_id) !== 'part')
           throw new ForbiddenException('Parts can only be documented against approved part items in the current estimate revision');
       }
       for (const labor of dto.labor_entries ?? []) {
+        const description = labor.description.trim();
+        if (
+          description.length < 8 ||
+          ['labor', 'workshop labor', 'general labor'].includes(description.toLowerCase())
+        )
+          throw new BadRequestException(
+            'Provide a meaningful description of the labor performed',
+          );
         if (approved.get(labor.estimate_revision_item_id) !== 'labor')
           throw new ForbiddenException('Labor can only be documented against approved labor items in the current estimate revision');
       }
-    }
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const data: any = {};
+
+      const now = new Date();
+      const data: any = { updated_at: now };
       if (dto.inspection_findings !== undefined)
-        data.inspection_findings = dto.inspection_findings;
+        data.inspection_findings = dto.inspection_findings.trim();
       if (dto.work_performed !== undefined)
-        data.work_performed = dto.work_performed;
+        data.work_performed = dto.work_performed.trim();
       if (dto.quality_check_notes !== undefined)
-        data.quality_check_notes = dto.quality_check_notes;
-      await tx.repairJob.update({ where: { id }, data });
-      if (dto.parts_used !== undefined) {
-        await tx.repairPartUsed.deleteMany({ where: { repair_job_id: id } });
-        if (dto.parts_used.length)
-          await tx.repairPartUsed.createMany({
-            data: dto.parts_used.map((part) => ({
-              ...part,
-              repair_job_id: id,
-              created_by: actorId,
-            })),
-          });
-      }
-      if (dto.labor_entries !== undefined) {
-        await tx.repairLaborEntry.deleteMany({ where: { repair_job_id: id } });
-        if (dto.labor_entries.length)
-          await tx.repairLaborEntry.createMany({
-            data: dto.labor_entries.map((entry) => ({
-              ...entry,
-              repair_job_id: id,
-              created_by: actorId,
-            })),
-          });
-      }
+        data.quality_check_notes = dto.quality_check_notes.trim();
+      const updateResult = await tx.repairJob.updateMany({
+        where: {
+          id,
+          ...(role === 'mechanic'
+            ? { status: 'in_progress', assigned_mechanic_id: actorId }
+            : {}),
+        },
+        data,
+      });
+      if (updateResult.count !== 1)
+        throw new ForbiddenException('The job is no longer available for this documentation update');
+
+      if (dto.parts_used?.length)
+        await tx.repairPartUsed.createMany({
+          data: dto.parts_used.map((part) => ({
+            ...part,
+            repair_job_id: id,
+            created_by: actorId,
+            created_at: now,
+          })),
+        });
+      if (dto.labor_entries?.length)
+        await tx.repairLaborEntry.createMany({
+          data: dto.labor_entries.map((entry) => ({
+            ...entry,
+            repair_job_id: id,
+            created_by: actorId,
+            created_at: now,
+          })),
+        });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'repair_documentation_updated',
+          entity_type: 'repair_job',
+          entity_id: id,
+          details: JSON.stringify({
+            changed_fields: Object.keys(data).filter((field) => field !== 'updated_at'),
+            previous_work_performed:
+              dto.work_performed !== undefined ? job.work_performed : undefined,
+            work_performed:
+              dto.work_performed !== undefined ? dto.work_performed.trim() : undefined,
+            parts_added: dto.parts_used?.length ?? 0,
+            labor_added: dto.labor_entries?.length ?? 0,
+            estimate_item_ids: [
+              ...(dto.parts_used ?? []).map((entry) => entry.estimate_revision_item_id),
+              ...(dto.labor_entries ?? []).map((entry) => entry.estimate_revision_item_id),
+            ],
+          }),
+          created_at: now,
+        },
+      });
       return tx.repairJob.findUnique({
         where: { id },
         include: fullJobInclude,
       });
     });
-    await this.audit(actorId, 'repair_documentation_updated', 'repair_job', id);
     return updated;
   }
 
@@ -1011,31 +1165,36 @@ export class RepairJobService {
     id: string,
     dto: CreateJobNoteDto,
   ) {
-    const job = await this.prisma.repairJob.findUnique({ where: { id } });
-    if (!job) throw new NotFoundException('Repair job not found');
-    if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
-      throw new ForbiddenException(
-        'You can only add notes to jobs assigned to you',
-      );
-    const created = await this.prisma.jobNote.create({
-      data: {
-        repair_job_id: id,
-        author_id: actorId,
-        note: dto.note,
-        visibility:
-          role === 'mechanic'
-            ? (dto.visibility ?? 'customer')
-            : (dto.visibility ?? 'customer'),
-      },
-      include: { author: { select: { name: true, role: true } } },
+    const noteText = dto.note.trim();
+    if (!noteText) throw new BadRequestException('A note cannot be empty');
+    return this.prisma.$transaction(async (tx) => {
+      const job = await tx.repairJob.findUnique({ where: { id } });
+      if (!job) throw new NotFoundException('Repair job not found');
+      if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
+        throw new ForbiddenException('You can only add notes to jobs assigned to you');
+      const now = new Date();
+      const visibility = dto.visibility ?? 'customer';
+      const created = await tx.jobNote.create({
+        data: {
+          repair_job_id: id,
+          author_id: actorId,
+          note: noteText,
+          visibility,
+          created_at: now,
+        },
+        include: { author: { select: { name: true, role: true } } },
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'repair_note_added',
+          entity_type: 'repair_job',
+          entity_id: id,
+          details: JSON.stringify({ note_id: created.id, visibility }),
+          created_at: now,
+        },
+      });
+      return created;
     });
-    await this.audit(
-      actorId,
-      'repair_note_added',
-      'repair_job',
-      id,
-      dto.visibility ?? 'customer',
-    );
-    return created;
   }
 }
