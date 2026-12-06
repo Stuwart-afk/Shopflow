@@ -423,7 +423,7 @@ export default function OperationsPage({
                                   {j.vehicle?.make} {j.vehicle?.model}
                                 </div>
                                 <div className="mt-0.5 text-xs text-slate-500">
-                                  {j.vehicle?.plate_number} Â·{" "}
+                                  {j.vehicle?.plate_number} ·{" "}
                                   {j.appointment?.customer?.user?.name}
                                 </div>
                                 <div className="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-600">
@@ -443,7 +443,7 @@ export default function OperationsPage({
                                     href={`/advisor/repair-jobs/${j.id}`}
                                     className="text-xs font-bold text-blue-600 hover:underline"
                                   >
-                                    Open hub â†’
+                                    Open hub →
                                   </Link>
                                   {j.status === "received" && !j.checked_in_at && (
                                     <button
@@ -463,7 +463,7 @@ export default function OperationsPage({
                                       href={`/advisor/repair-jobs/${j.id}/estimate`}
                                       className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100"
                                     >
-                                      Estimate â†’
+                                      Estimate →
                                     </Link>
                                   )}
                                   {j.status === "awaiting_approval" &&
@@ -613,7 +613,7 @@ export default function OperationsPage({
                       <span>
                         <b>{a.customer?.user?.name || "Customer"}</b>
                         <small className="block text-slate-500">
-                          {a.vehicle?.make} {a.vehicle?.model} Â·{" "}
+                          {a.vehicle?.make} {a.vehicle?.model} ·{" "}
                           {a.vehicle?.plate_number}
                         </small>
                       </span>
@@ -690,7 +690,7 @@ export default function OperationsPage({
                               {j.vehicle?.make} {j.vehicle?.model}
                             </b>
                             <small className="block text-slate-500">
-                              {j.appointment?.customer?.user?.name} Â·{" "}
+                              {j.appointment?.customer?.user?.name} ·{" "}
                               <span className="font-mono">
                                 {j.vehicle?.plate_number}
                               </span>
@@ -702,7 +702,7 @@ export default function OperationsPage({
                               <div className="space-y-1">
                                 <div className="sf-money font-bold text-slate-900">
                                   {j.estimate
-                                    ? `${formatPeso(j.estimate.total_amount)} Â· ${statusLabel(j.estimate.status)}`
+                                    ? `${formatPeso(j.estimate.total_amount)} · ${statusLabel(j.estimate.status)}`
                                     : "No estimate yet"}
                                 </div>
                                 {j.inspection_report?.status === "submitted" && (
@@ -723,7 +723,7 @@ export default function OperationsPage({
                               <div className="space-y-1">
                                 {qc ? (
                                   <div>
-                                    <b>Attempt #{qc.attempt_number}</b> Â·{" "}
+                                    <b>Attempt #{qc.attempt_number}</b> ·{" "}
                                     <span className={statusBadgeClass(qc.outcome || qc.status)}>
                                       {statusLabel(qc.outcome || qc.status)}
                                     </span>
@@ -781,7 +781,7 @@ export default function OperationsPage({
                                 href={`/advisor/repair-jobs/${j.id}/estimate`}
                                 className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                               >
-                                {j.estimate ? "Revise estimate â†’" : "Prepare estimate â†’"}
+                                {j.estimate ? "Revise estimate →" : "Prepare estimate →"}
                               </Link>
                             )}
                             {kind === "quality" &&
@@ -818,7 +818,7 @@ export default function OperationsPage({
                                   }}
                                   className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
                                 >
-                                  Record delivery â†’
+                                  Record delivery →
                                 </button>
                               )}
                             {kind === "jobs" &&
@@ -831,7 +831,7 @@ export default function OperationsPage({
                                   className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                                 >
                                   {schedulingJobId === j.id
-                                    ? "Schedulingâ€¦"
+                                    ? "Scheduling…"
                                     : "Mark scheduled"}
                                 </button>
                               )}
@@ -839,7 +839,7 @@ export default function OperationsPage({
                               href={`/advisor/repair-jobs/${j.id}`}
                               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
                             >
-                              Open hub â†’
+                              Open hub →
                             </Link>
                           </div>
                         </div>
@@ -923,7 +923,7 @@ export default function OperationsPage({
                 estimateFilteredRows.length > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
                     <span>
-                      Showing {(estimatePage - 1) * estimatePageSize + 1}â€“
+                      Showing {(estimatePage - 1) * estimatePageSize + 1}–
                       {Math.min(
                         estimatePage * estimatePageSize,
                         estimateFilteredRows.length,
@@ -982,15 +982,15 @@ export default function OperationsPage({
             <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl lg:p-7">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <div className="sf-kicker">W / mechanic assignment</div>
+                  <div className="sf-kicker">Mechanic assignment</div>
                   <h2 id="assignment-title" className="mt-2 text-2xl font-bold">
                     {assignmentJob.assigned_mechanic
                       ? "Reassign mechanic"
                       : "Assign mechanic"}
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    {assignmentJob.job_number} Â· {assignmentJob.vehicle?.make}{" "}
-                    {assignmentJob.vehicle?.model} Â·{" "}
+                    {assignmentJob.job_number} · {assignmentJob.vehicle?.make}{" "}
+                    {assignmentJob.vehicle?.model} ·{" "}
                     {assignmentJob.vehicle?.plate_number}
                   </p>
                 </div>
@@ -1019,15 +1019,15 @@ export default function OperationsPage({
                         <div className="flex flex-wrap justify-between gap-2">
                           <b>{item.description}</b>
                           <span className="font-semibold text-emerald-800">
-                            Approved Â· {item.item_type}
+                            Approved · {item.item_type}
                           </span>
                         </div>
                         <p className="mt-1 text-xs text-slate-600">
-                          Qty {item.quantity} Â·{" "}
+                          Qty {item.quantity} ·{" "}
                           {formatPeso(
                             Number(item.quantity || 0) * Number(item.unit_price || 0),
                           )}{" "}
-                          Â· Source: {item.source_label || "Documented requirement"}
+                          · Source: {item.source_label || "Documented requirement"}
                         </p>
                       </div>
                     ))}
@@ -1071,7 +1071,7 @@ export default function OperationsPage({
                     <option value="">Choose an active mechanic</option>
                     {(data.mechanics || []).map((mechanic: any) => (
                       <option key={mechanic.id} value={mechanic.id}>
-                        {mechanic.name} Â·{" "}
+                        {mechanic.name} ·{" "}
                         {
                           (data.jobs || []).filter(
                             (job: any) =>
