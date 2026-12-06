@@ -62,7 +62,12 @@ export const staffApi = {
   async updateUser(
     id: string,
     payload: {
-      role?: "admin" | "service_advisor" | "mechanic" | "vehicle_inspector" | "customer";
+      role?:
+        | "admin"
+        | "service_advisor"
+        | "mechanic"
+        | "vehicle_inspector"
+        | "customer";
       is_active?: boolean;
     },
   ) {
@@ -118,7 +123,25 @@ export const staffApi = {
     return (await api.patch(`/repair-jobs/${id}/assign`, { mechanic_id })).data;
   },
   async assignInspector(id: string, inspector_id: string) {
-    return (await api.patch(`/repair-jobs/${id}/assign-inspector`, { inspector_id })).data;
+    return (
+      await api.patch(`/repair-jobs/${id}/assign-inspector`, { inspector_id })
+    ).data;
+  },
+  async getInspectionReport(id: string) {
+    return (await api.get(`/repair-jobs/${id}/inspection-report`)).data;
+  },
+  async createInspectionReport(id: string, findings: any[]) {
+    return (
+      await api.post(`/repair-jobs/${id}/inspection-report`, { findings })
+    ).data;
+  },
+  async updateInspectionReport(id: string, findings: any[]) {
+    return (
+      await api.patch(`/repair-jobs/${id}/inspection-report`, { findings })
+    ).data;
+  },
+  async submitInspectionReport(id: string) {
+    return (await api.post(`/repair-jobs/${id}/inspection-report/submit`)).data;
   },
   async checkInRepairJob(id: string) {
     return (await api.post(`/repair-jobs/${id}/check-in`)).data;
