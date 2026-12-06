@@ -137,12 +137,12 @@ export default function AdminMechanics() {
                     "General service workload"}
                 </p>
                 <span className="sf-status sf-status-success mt-4 inline-flex">
-                  {current ? `Busy · ${labels[current.status]}` : "Available"}
+                  {current ? `Busy Â· ${labels[current.status]}` : "Available"}
                 </span>
                 <div className="mt-4 space-y-2 text-xs">
                   <Detail
                     label="Active load"
-                    value={`${active.length} assigned · ${pending} awaiting approval`}
+                    value={`${active.length} assigned Â· ${pending} awaiting approval`}
                   />
                   <Detail label="Email" value={mechanic.email} />
                 </div>
@@ -155,11 +155,11 @@ export default function AdminMechanics() {
             <div className="p-5">
               <h2 className="text-sm font-bold">Assigned repair jobs</h2>
               <p className="mt-1 text-xs text-slate-500">
-                {assignedJobs.length} assigned open records · job numbers are
+                {assignedJobs.length} assigned open records Â· job numbers are
                 live database records.
               </p>
             </div>
-            <div className="hidden grid-cols-[1.3fr_1fr_1fr_150px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid">
+            <div className="hidden grid-cols-[1.3fr_1fr_1fr_150px] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500 md:grid">
               <span>JOB / VEHICLE</span>
               <span>MECHANIC</span>
               <span>WORK SLOT</span>
@@ -187,7 +187,7 @@ export default function AdminMechanics() {
                   <span className="font-bold text-blue-600">
                     {job.job_number}
                     <small className="mt-1 block text-slate-500">
-                      {job.vehicle?.make} {job.vehicle?.model} ·{" "}
+                      {job.vehicle?.make} {job.vehicle?.model} Â·{" "}
                       {job.vehicle?.plate_number}
                     </small>
                   </span>
@@ -208,7 +208,7 @@ export default function AdminMechanics() {
             )}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
               <span className="text-slate-500">
-                Showing {assignedJobs.length ? (page - 1) * pageSize + 1 : 0}–
+                Showing {assignedJobs.length ? (page - 1) * pageSize + 1 : 0}â€“
                 {Math.min(page * pageSize, assignedJobs.length)} of{" "}
                 {assignedJobs.length}
               </span>
@@ -241,7 +241,7 @@ export default function AdminMechanics() {
             <div className="sf-card p-5">
               <h2 className="text-lg font-bold">Plan selected job</h2>
               <p className="mt-1 text-xs text-slate-500">
-                Draft changes · current assignment is kept until saved.
+                Draft changes Â· current assignment is kept until saved.
               </p>
               {selectedJob ? (
                 <>
@@ -253,7 +253,7 @@ export default function AdminMechanics() {
                     />
                     <Detail
                       label="Vehicle"
-                      value={`${selectedJob.vehicle?.make || ""} ${selectedJob.vehicle?.model || ""} · ${selectedJob.vehicle?.plate_number || ""}`}
+                      value={`${selectedJob.vehicle?.make || ""} ${selectedJob.vehicle?.model || ""} Â· ${selectedJob.vehicle?.plate_number || ""}`}
                     />
                   </div>
                   <label className="mt-5 block text-xs font-bold text-slate-600">
@@ -286,7 +286,7 @@ export default function AdminMechanics() {
                     href="/admin/repair-jobs"
                     className="mt-2 block rounded-lg border border-slate-200 px-3 py-2.5 text-center text-xs font-bold"
                   >
-                    Open repair jobs →
+                    Open repair jobs â†’
                   </a>
                 </>
               ) : (
@@ -304,7 +304,7 @@ export default function AdminMechanics() {
                       !job.assigned_mechanic_id && !closed.includes(job.status),
                   ).length
                 }{" "}
-                additional records · no active mechanic allocation.
+                additional records Â· no active mechanic allocation.
               </p>
               <div className="mt-4 space-y-3">
                 {jobs
