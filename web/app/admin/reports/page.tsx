@@ -16,14 +16,14 @@ const statusLabels: Record<string, string> = {
   cancelled: "Cancelled",
 };
 const formatDate = (value: any) =>
-  value ? new Date(value).toLocaleDateString() : "â€”";
+  value ? new Date(value).toLocaleDateString() : "—";
 const formatTime = (value: any) =>
   value
     ? new Date(value).toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
       })
-    : "â€”";
+    : "—";
 const minutesBetween = (start: any, end: any) =>
   start && end
     ? Math.max(
@@ -35,7 +35,7 @@ const minutesBetween = (start: any, end: any) =>
     : null;
 const duration = (minutes: number | null) =>
   minutes === null
-    ? "â€”"
+    ? "—"
     : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 
 export default function ReportsPage() {
@@ -179,7 +179,7 @@ export default function ReportsPage() {
             disabled={loading || !filtered.length}
             className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-50"
           >
-            â†“ Export CSV
+            ↓ Export CSV
           </button>
         </div>
         {error && (
@@ -264,7 +264,7 @@ export default function ReportsPage() {
             {filtered.length} matching job records
           </span>
           <span className="ml-3 text-slate-500">
-            Live database Â· Filters apply to the report and CSV export
+            Live database · Filters apply to the report and CSV export
           </span>
         </div>
         {loading ? (
@@ -294,7 +294,7 @@ export default function ReportsPage() {
               <div className="sf-card p-5">
                 <h2 className="text-base font-bold">Status distribution</h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  {filtered.length} records Â· Current filtered snapshot
+                  {filtered.length} records · Current filtered snapshot
                 </p>
                 <div className="mt-5 space-y-3">
                   {distribution.length === 0 ? (
@@ -322,7 +322,7 @@ export default function ReportsPage() {
                   )}
                 </div>
                 <p className="mt-5 text-xs text-slate-500">
-                  Open stages: {open.length} Â· Delivered: {delivered.length}.
+                  Open stages: {open.length} · Delivered: {delivered.length}.
                   Cancelled jobs are shown separately when present.
                 </p>
               </div>
@@ -332,7 +332,7 @@ export default function ReportsPage() {
                     Turnaround by delivered job
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">
-                    Elapsed time in hours Â· Includes pauses and closures
+                    Elapsed time in hours · Includes pauses and closures
                   </p>
                   <div className="mt-5 space-y-3">
                     {delivered.slice(0, 5).map((job) => (
@@ -341,7 +341,7 @@ export default function ReportsPage() {
                         key={job.id}
                       >
                         <span className="truncate">
-                          {job.job_number.replace("SF-", "")} Â·{" "}
+                          {job.job_number.replace("SF-", "")} ·{" "}
                           {job.appointment?.service?.name || "Service"}
                         </span>
                         <div className="h-3 rounded-full bg-slate-100">
@@ -375,7 +375,7 @@ export default function ReportsPage() {
                     <p>
                       Turnaround ={" "}
                       <b className="text-slate-800">
-                        DeliveredAt âˆ’ WorkStartedAt
+                        DeliveredAt − WorkStartedAt
                       </b>
                     </p>
                     <p>
@@ -388,14 +388,14 @@ export default function ReportsPage() {
                     <p>
                       Average /{" "}
                       <b className="text-slate-800">
-                        {totalMinutes} Ã· {delivered.length || 1} = {average}{" "}
+                        {totalMinutes} ÷ {delivered.length || 1} = {average}{" "}
                         minutes
                       </b>
                     </p>
                     <p>
                       Excluded from average /{" "}
                       <b className="text-slate-800">
-                        {open.length} open jobs Â· not delivered
+                        {open.length} open jobs · not delivered
                       </b>
                     </p>
                   </div>
@@ -408,7 +408,7 @@ export default function ReportsPage() {
                   Delivered-job underlying records
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  {delivered.length} valid delivered records Â· Times shown in
+                  {delivered.length} valid delivered records · Times shown in
                   your browser locale
                 </p>
               </div>
@@ -457,7 +457,7 @@ export default function ReportsPage() {
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
                 <span className="text-slate-500">
-                  Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}â€“
+                  Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}–
                   {Math.min(page * pageSize, filtered.length)} of{" "}
                   {filtered.length}
                 </span>
