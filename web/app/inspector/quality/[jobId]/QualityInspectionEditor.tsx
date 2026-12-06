@@ -191,7 +191,7 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
 
           <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="sf-kicker">W01 / final quality inspection</div>
+              <div className="sf-kicker">Final quality inspection</div>
               <h1 className="mt-2 text-3xl font-bold tracking-tight">
                 Final inspection
               </h1>
