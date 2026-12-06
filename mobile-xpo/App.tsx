@@ -13,6 +13,7 @@ import RepairTrackingScreen from "./src/screens/RepairTrackingScreen";
 import MechanicDashboardScreen from "./src/screens/MechanicDashboardScreen";
 import InspectorDashboardScreen from "./src/screens/InspectorDashboardScreen";
 import InspectionReportScreen from "./src/screens/InspectionReportScreen";
+import QualityInspectionScreen from "./src/screens/QualityInspectionScreen";
 
 const Stack = createNativeStackNavigator();
 
@@ -43,6 +44,10 @@ export default function App() {
         <Stack.Screen
           name="InspectionReport"
           component={InspectionReportScreen}
+        />
+        <Stack.Screen
+          name="QualityInspection"
+          component={QualityInspectionScreen}
         />
       </Stack.Navigator>
     </NavigationContainer>

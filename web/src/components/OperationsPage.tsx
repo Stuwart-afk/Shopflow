@@ -14,7 +14,7 @@ const labels: Record<string, string> = {
   scheduled: "Scheduled",
   in_progress: "In progress",
   completed_for_quality_check: "Quality inspection pending",
-  quality_check: "Quality check",
+  quality_check: "Final inspection in progress",
   ready_for_pickup: "Ready for pickup",
   delivered: "Delivered",
   on_hold: "On hold",
@@ -38,6 +38,16 @@ type Props = {
 const currentEstimateItems = (job: any) => {
   const revisions = job?.estimate?.revisions || [];
   return revisions[revisions.length - 1]?.items || [];
+};
+
+const scheduleBlockReason = (job: any): string | null => {
+  const items = currentEstimateItems(job);
+  if (!job.assigned_mechanic_id) return "Assign an active mechanic before scheduling.";
+  if (!items.length || !items.some((item: any) => item.decision === "approved"))
+    return "At least one item in the current estimate must be customer-approved.";
+  if (items.some((item: any) => item.decision === "pending"))
+    return "Resolve all pending estimate decisions before scheduling.";
+  return null;
 };
 
 const decisionLabel = (decision?: string) => {
@@ -78,6 +88,7 @@ export default function OperationsPage({
   const [assignmentMechanicId, setAssignmentMechanicId] = useState("");
   const [assignmentError, setAssignmentError] = useState("");
   const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [schedulingJobId, setSchedulingJobId] = useState<string | null>(null);
   const [todayKey, setTodayKey] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
@@ -108,6 +119,11 @@ export default function OperationsPage({
     } catch (e: any) {
       setError(e?.response?.data?.message || "Action failed.");
     }
+  };
+  const markAsScheduled = async (jobId: string) => {
+    setSchedulingJobId(jobId);
+    await action(() => staffApi.updateRepairJobStatus(jobId, "scheduled"));
+    setSchedulingJobId(null);
   };
   const openAssignment = (job: any) => {
     setAssignmentJob(job);
@@ -201,9 +217,8 @@ export default function OperationsPage({
               kind === "estimates"
                   ? true
                   : kind === "quality"
-                  ? ["completed_for_quality_check", "quality_check", "ready_for_pickup", "delivered"].includes(
-                      j.status,
-                    )
+                  ? ["completed_for_quality_check", "quality_check", "ready_for_pickup", "delivered"].includes(j.status) ||
+                    (j.status === "in_progress" && j.quality_inspections?.[0]?.outcome === "failed")
                   : true,
             )
           : kind === "mechanics"
@@ -403,7 +418,9 @@ export default function OperationsPage({
                       </div>
                     </span>
                     <span className="sf-status">
-                      {labels[j.status] || j.status}
+                      {kind === "quality" && j.status === "in_progress" && j.quality_inspections?.[0]?.outcome === "failed"
+                        ? "Corrections in progress"
+                        : labels[j.status] || j.status}
                     </span>
                     <span className="text-slate-500">
                       {j.estimate
@@ -439,6 +456,24 @@ export default function OperationsPage({
                       >
                         Open workflow →
                       </a>
+                      {kind === "jobs" && j.status === "awaiting_approval" && (() => {
+                        const reason = scheduleBlockReason(j);
+                        return (
+                          <div className="mt-2">
+                            <button
+                              type="button"
+                              disabled={Boolean(reason) || schedulingJobId === j.id}
+                              onClick={() => void markAsScheduled(j.id)}
+                              className="block rounded bg-blue-600 px-3 py-2 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                            >
+                              {schedulingJobId === j.id ? "Scheduling…" : "Mark as scheduled"}
+                            </button>
+                            <small className="mt-1 block text-slate-500">
+                              {reason || "Changes the repair-job status only; the appointment date and time stay unchanged."}
+                            </small>
+                          </div>
+                        );
+                      })()}
                       {kind === "quality" && j.status === "completed_for_quality_check" && (
                         <button
                           type="button"
@@ -451,6 +486,19 @@ export default function OperationsPage({
                         >
                           Return to work →
                         </button>
+                      )}
+                      {kind === "quality" && j.quality_inspections?.[0] && (
+                        <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-[11px]">
+                          <b>Attempt {j.quality_inspections[0].attempt_number}</b>
+                          <span className="ml-1 text-slate-600">
+                            · {j.quality_inspections[0].outcome || j.quality_inspections[0].status}
+                          </span>
+                          {j.quality_inspections[0].checklist_items?.filter((check: any) => check.result === "fail").map((check: any) => (
+                            <div key={check.id} className="mt-1 text-red-700">
+                              {check.label}: {check.failure_reason}
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </span>
                   </div>
