@@ -176,29 +176,56 @@ export class AppointmentService {
 
   async listMine(userId: string) {
     const customerId = await this.getCustomerId(userId);
-    return this.prisma.appointment.findMany({
+    const appointments = await this.prisma.appointment.findMany({
       where: { customer_id: customerId },
-      include: { vehicle: true, service: true, services: { include: { service: true }, orderBy: { sort_order: 'asc' } } },
+      include: {
+        vehicle: true,
+        service: true,
+        services: { include: { service: true }, orderBy: { sort_order: 'asc' } },
+        repair_job: { select: { id: true, job_number: true, status: true } },
+      },
       orderBy: { start_at: 'desc' },
     });
+    return appointments.map((appointment) =>
+      appointment.repair_job?.status === 'delivered' &&
+      appointment.status !== 'completed'
+        ? { ...appointment, status: 'completed' }
+        : appointment,
+    );
   }
 
   async getMine(userId: string, appointmentId: string) {
     const customerId = await this.getCustomerId(userId);
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
-      include: { vehicle: true, service: true, services: { include: { service: true }, orderBy: { sort_order: 'asc' } } },
+      include: {
+        vehicle: true,
+        service: true,
+        services: { include: { service: true }, orderBy: { sort_order: 'asc' } },
+        repair_job: { select: { id: true, job_number: true, status: true } },
+      },
     });
     if (!appointment) throw new NotFoundException('Appointment not found');
     if (appointment.customer_id !== customerId)
       throw new ForbiddenException(
         'You do not have access to this appointment',
       );
+    if (
+      appointment.repair_job?.status === 'delivered' &&
+      appointment.status !== 'completed'
+    ) {
+      return { ...appointment, status: 'completed' };
+    }
     return appointment;
   }
 
   async cancel(userId: string, appointmentId: string) {
     const appointment = await this.getMine(userId, appointmentId);
+    if (appointment.repair_job) {
+      throw new BadRequestException(
+        'Checked-in or completed appointments cannot be cancelled',
+      );
+    }
     if (!BOOKABLE_STATUSES.includes(appointment.status)) {
       throw new BadRequestException(
         'Only requested or confirmed appointments can be cancelled',
@@ -344,9 +371,14 @@ export class AppointmentService {
     }
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
-      include: { customer: true },
+      include: { customer: true, repair_job: { select: { id: true } } },
     });
     if (!appointment) throw new NotFoundException('Appointment not found');
+    if (appointment.repair_job) {
+      throw new BadRequestException(
+        'Checked-in or completed appointments cannot be cancelled',
+      );
+    }
     if (!BOOKABLE_STATUSES.includes(appointment.status)) {
       throw new BadRequestException(
         'Only requested or confirmed appointments can be cancelled',
