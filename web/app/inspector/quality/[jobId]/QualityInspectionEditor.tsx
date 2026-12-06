@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { staffApi } from "@/lib/api";
 import {
   currentEstimateItems,
@@ -27,6 +28,7 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
   const [extraLabel, setExtraLabel] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -132,7 +134,7 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
     }
   };
 
-  const submit = async () => {
+  const submit = () => {
     if (!attempt || !canEdit) return;
     if (checks.some((check) => check.is_required && !check.result)) {
       setError("Mark every required check pass or fail before submitting.");
@@ -150,9 +152,12 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
       );
       return;
     }
-    if (!window.confirm("Submit this final inspection? The attempt will be locked.")) {
-      return;
-    }
+    setConfirmOpen(true);
+  };
+
+  const confirmSubmit = async () => {
+    if (!attempt || !canEdit) return;
+    setConfirmOpen(false);
     const saved = await saveDraft();
     if (!saved) return;
     setSaving(true);
@@ -423,6 +428,15 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
           )}
         </div>
       </main>
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Submit final quality inspection?"
+        description="This final inspection attempt will be locked. Passed jobs move to ready for pickup; failed jobs return to the mechanic."
+        confirmLabel="Submit pass / fail"
+        busy={saving}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => void confirmSubmit()}
+      />
     </StaffFrame>
   );
 }
