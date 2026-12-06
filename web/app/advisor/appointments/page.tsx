@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import StaffFrame from "@/components/StaffFrame";
 
@@ -10,6 +10,10 @@ const labels: Record<string, string> = {
   cancelled: "Cancelled",
 };
 type ModalKind = "review" | "reschedule" | "cancel" | "job" | null;
+const dateKey = (value: Date | string) => {
+  const date = typeof value === "string" ? new Date(value) : value;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
 
 export default function AdvisorAppointments() {
   const [appointments, setAppointments] = useState<any[]>([]);
@@ -23,6 +27,13 @@ export default function AdvisorAppointments() {
   const [complaint, setComplaint] = useState("");
   const [odometer, setOdometer] = useState("");
   const [saving, setSaving] = useState(false);
+  const [dateFilter, setDateFilter] = useState(() => dateKey(new Date()));
+  const [statusFilter, setStatusFilter] = useState<string[]>([
+    "requested",
+    "confirmed",
+  ]);
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -120,6 +131,31 @@ export default function AdvisorAppointments() {
   const selectedJob = selected
     ? jobs.find((job) => job.appointment_id === selected.id)
     : null;
+  const filteredAppointments = useMemo(
+    () =>
+      appointments.filter(
+        (appointment) =>
+          (!dateFilter || dateKey(appointment.start_at) === dateFilter) &&
+          statusFilter.includes(appointment.status),
+      ),
+    [appointments, dateFilter, statusFilter],
+  );
+  const pageCount = Math.max(1, Math.ceil(filteredAppointments.length / pageSize));
+  const paginatedAppointments = filteredAppointments.slice(
+    (page - 1) * pageSize,
+    page * pageSize,
+  );
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount));
+  }, [pageCount]);
+  const toggleStatus = (status: string) => {
+    setStatusFilter((current) =>
+      current.includes(status)
+        ? current.filter((item) => item !== status)
+        : [...current, status],
+    );
+    setPage(1);
+  };
 
   return (
     <StaffFrame role="advisor" active="Appointments">
@@ -149,6 +185,50 @@ export default function AdvisorAppointments() {
             </button>
           </div>
         )}
+        <section className="sf-card mt-6 flex flex-wrap items-end gap-4 p-4">
+          <label className="text-xs font-bold text-slate-600">
+            Appointment date
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(event) => {
+                setDateFilter(event.target.value);
+                setPage(1);
+              }}
+              className="sf-input mt-2 block p-2 text-sm"
+            />
+          </label>
+          <div className="text-xs font-bold text-slate-600">
+            <div>Status</div>
+            <div className="mt-2 flex flex-wrap gap-3 font-normal">
+              {(["requested", "confirmed", "cancelled"] as const).map((status) => (
+                <label key={status} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={statusFilter.includes(status)}
+                    onChange={() => toggleStatus(status)}
+                  />
+                  {labels[status]}
+                </label>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDateFilter(dateKey(new Date()));
+              setStatusFilter(["requested", "confirmed"]);
+              setPage(1);
+            }}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"
+          >
+            Reset filters
+          </button>
+          <div className="ml-auto text-xs text-slate-500">
+            Showing {filteredAppointments.length ? (page - 1) * pageSize + 1 : 0}–
+            {Math.min(page * pageSize, filteredAppointments.length)} of {filteredAppointments.length}
+          </div>
+        </section>
         <section className="sf-card mt-8 overflow-x-auto">
           <div className="min-w-[820px]">
             <div className="sf-table-head grid grid-cols-[165px_1.5fr_1fr_130px_150px] gap-3 p-4">
@@ -163,7 +243,7 @@ export default function AdvisorAppointments() {
                 Loading appointment requests...
               </div>
             ) : (
-              appointments.map((a) => (
+              paginatedAppointments.map((a) => (
                 <div
                   key={a.id}
                   className="grid grid-cols-[165px_1.5fr_1fr_130px_150px] items-center gap-3 border-t border-slate-100 p-4 text-xs"
@@ -196,12 +276,24 @@ export default function AdvisorAppointments() {
                 </div>
               ))
             )}
-            {!loading && appointments.length === 0 && (
+            {!loading && filteredAppointments.length === 0 && (
               <div className="p-8 text-sm text-slate-500">
-                No appointment requests found.
+                No appointments match the selected date and status filters.
               </div>
             )}
           </div>
+          {!loading && filteredAppointments.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-4 py-3 text-xs">
+              <span className="text-slate-500">Page {page} of {pageCount}</span>
+              <div className="flex items-center gap-1">
+                <button type="button" onClick={() => setPage(1)} disabled={page === 1} className="rounded border border-slate-200 bg-white px-2 py-1.5 font-bold disabled:opacity-40">First</button>
+                <button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1} className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40">Previous</button>
+                {Array.from({ length: pageCount }, (_, index) => index + 1).slice(Math.max(0, page - 3), page + 2).map((pageNumber) => <button type="button" key={pageNumber} onClick={() => setPage(pageNumber)} className={`rounded px-3 py-1.5 font-bold ${pageNumber === page ? "bg-blue-600 text-white" : "border border-slate-200 bg-white"}`}>{pageNumber}</button>)}
+                <button type="button" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={page === pageCount} className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40">Next</button>
+                <button type="button" onClick={() => setPage(pageCount)} disabled={page === pageCount} className="rounded border border-slate-200 bg-white px-2 py-1.5 font-bold disabled:opacity-40">Last</button>
+              </div>
+            </div>
+          )}
         </section>
       </main>
 
