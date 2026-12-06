@@ -26,7 +26,7 @@ const labels: Record<string, string> = {
   on_hold: "On hold",
 };
 
-type ModalKind = "job" | "estimate" | "reschedule" | null;
+type ModalKind = "job" | "estimate" | "reschedule" | "cancel" | "review" | null;
 
 type ModalState = {
   kind: ModalKind;
@@ -58,6 +58,7 @@ export default function AdvisorDashboard() {
   const [partsQuantity, setPartsQuantity] = useState("1");
   const [partsUnitPrice, setPartsUnitPrice] = useState("1500");
   const [rescheduleDate, setRescheduleDate] = useState("");
+  const [cancellationReason, setCancellationReason] = useState("");
   const router = useRouter();
 
   const load = useCallback(async () => {
@@ -129,6 +130,15 @@ export default function AdvisorDashboard() {
     setModal({ kind: "reschedule", appointment });
   };
 
+  const openCancelModal = (appointment: any) => {
+    setCancellationReason("");
+    setModal({ kind: "cancel", appointment });
+  };
+
+  const openReviewModal = (appointment: any) => {
+    setModal({ kind: "review", appointment });
+  };
+
   const closeModal = () => {
     if (!saving) setModal({ kind: null });
   };
@@ -190,6 +200,14 @@ export default function AdvisorDashboard() {
         await staffApi.rescheduleAppointment(
           modal.appointment.id,
           new Date(rescheduleDate).toISOString(),
+        );
+      }
+      if (modal.kind === "cancel" && modal.appointment) {
+        if (!cancellationReason.trim())
+          throw new Error("Enter a reason for cancelling this appointment.");
+        await staffApi.cancelAppointment(
+          modal.appointment.id,
+          cancellationReason.trim(),
         );
       }
       setModal({ kind: null });
@@ -374,53 +392,44 @@ export default function AdvisorDashboard() {
                               {a.vehicle?.year} {a.vehicle?.make}{" "}
                               {a.vehicle?.model} · {a.vehicle?.plate_number}
                             </div>
+                            {a.notes && (
+                              <div className="mt-1 max-w-[260px] text-[11px] text-slate-600">
+                                Concern: {a.notes}
+                              </div>
+                            )}
+                            {a.cancellation_reason && (
+                              <div className="mt-1 max-w-[260px] text-[11px] text-red-600">
+                                Cancellation: {a.cancellation_reason}
+                              </div>
+                            )}
                           </div>
                           <div>{a.service?.name}</div>
                           <div>
                             <Status label={labels[a.status] || a.status} />
                           </div>
                           <div className="flex flex-wrap gap-2">
-                            {a.status === "requested" && (
-                              <button
-                                onClick={() =>
-                                  action(() =>
-                                    staffApi.confirmAppointment(a.id),
-                                  )
-                                }
-                                className="rounded bg-blue-600 px-2 py-1 text-[11px] font-bold text-white"
-                              >
-                                Confirm
-                              </button>
+                            <button
+                              onClick={() => openReviewModal(a)}
+                              className="rounded bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white"
+                            >
+                              View request
+                            </button>
+                            {a.history?.length > 0 && (
+                              <div className="w-full rounded border border-slate-100 bg-slate-50 p-2 text-[10px] text-slate-500">
+                                <div className="mb-1 font-bold text-slate-600">
+                                  Decision history
+                                </div>
+                                {a.history.slice(-3).map((entry: any) => (
+                                  <div key={entry.id} className="leading-4">
+                                    {new Date(
+                                      entry.created_at,
+                                    ).toLocaleString()}{" "}
+                                    · {entry.action.replaceAll("_", " ")}
+                                    {entry.details ? ` · ${entry.details}` : ""}
+                                  </div>
+                                ))}
+                              </div>
                             )}
-                            {["requested", "confirmed"].includes(a.status) && (
-                              <>
-                                <button
-                                  onClick={() => openRescheduleModal(a)}
-                                  className="rounded border border-slate-200 px-2 py-1 text-[11px]"
-                                >
-                                  Reschedule
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    action(() =>
-                                      staffApi.cancelAppointment(a.id),
-                                    )
-                                  }
-                                  className="rounded border border-slate-200 px-2 py-1 text-[11px]"
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            )}
-                            {a.status === "confirmed" &&
-                              !jobs.some((j) => j.appointment_id === a.id) && (
-                                <button
-                                  onClick={() => openJobModal(a)}
-                                  className="rounded border border-blue-200 px-2 py-1 text-[11px] text-blue-600"
-                                >
-                                  Create job
-                                </button>
-                              )}
                           </div>
                         </div>
                       ))
@@ -532,11 +541,160 @@ export default function AdvisorDashboard() {
               ? "Create repair job"
               : modal.kind === "estimate"
                 ? "Prepare repair estimate"
-                : "Reschedule appointment"
+                : modal.kind === "reschedule"
+                  ? "Reschedule appointment"
+                  : modal.kind === "cancel"
+                    ? "Cancel appointment"
+                    : "Appointment request"
           }
           onClose={closeModal}
         >
           <form onSubmit={submitModal} className="space-y-4">
+            {modal.kind === "review" && (
+              <>
+                <div className="grid gap-3 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Customer
+                    </div>
+                    <b>{modal.appointment?.customer?.user?.name}</b>
+                    <div className="text-slate-500">
+                      {modal.appointment?.customer?.user?.email}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Appointment status
+                    </div>
+                    <Status
+                      label={
+                        labels[modal.appointment?.status] ||
+                        modal.appointment?.status
+                      }
+                    />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Vehicle
+                    </div>
+                    <b>
+                      {modal.appointment?.vehicle?.year}{" "}
+                      {modal.appointment?.vehicle?.make}{" "}
+                      {modal.appointment?.vehicle?.model}
+                    </b>
+                    <div className="text-slate-500">
+                      Plate: {modal.appointment?.vehicle?.plate_number}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Service
+                    </div>
+                    <b>{modal.appointment?.service?.name}</b>
+                    <div className="text-slate-500">
+                      {modal.appointment?.service?.estimated_duration_minutes}{" "}
+                      minutes
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Requested schedule
+                    </div>
+                    <b>
+                      {new Date(modal.appointment?.start_at).toLocaleString()}
+                    </b>
+                    <div className="text-slate-500">
+                      Ends{" "}
+                      {new Date(modal.appointment?.end_at).toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 p-4 text-sm">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">
+                    Customer concern / booking note
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap text-slate-700">
+                    {modal.appointment?.notes || "No concern or note provided."}
+                  </p>
+                  {modal.appointment?.cancellation_reason && (
+                    <p className="mt-3 border-t border-slate-100 pt-3 text-red-600">
+                      <b>Cancellation reason:</b>{" "}
+                      {modal.appointment.cancellation_reason}
+                    </p>
+                  )}
+                </div>
+                {modal.appointment?.history?.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 p-4 text-xs">
+                    <div className="mb-2 text-[10px] font-bold uppercase text-slate-400">
+                      Decision history
+                    </div>
+                    {modal.appointment.history.map((entry: any) => (
+                      <div
+                        key={entry.id}
+                        className="border-t border-slate-100 py-2 first:border-0"
+                      >
+                        <b>{entry.action.replaceAll("_", " ")}</b>
+                        <div className="text-slate-500">
+                          {new Date(entry.created_at).toLocaleString()}
+                          {entry.details ? ` · ${entry.details}` : ""}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                  {modal.appointment?.status === "requested" && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        action(() =>
+                          staffApi.confirmAppointment(modal.appointment.id),
+                        )
+                      }
+                      className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                    >
+                      Confirm appointment
+                    </button>
+                  )}
+                  {["requested", "confirmed"].includes(
+                    modal.appointment?.status,
+                  ) && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => openRescheduleModal(modal.appointment)}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"
+                      >
+                        Reschedule
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => openCancelModal(modal.appointment)}
+                        className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600"
+                      >
+                        Cancel appointment
+                      </button>
+                    </>
+                  )}
+                  {modal.appointment?.status === "confirmed" &&
+                    !jobs.some(
+                      (j) => j.appointment_id === modal.appointment.id,
+                    ) && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => openJobModal(modal.appointment)}
+                        className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-600"
+                      >
+                        Create repair job
+                      </button>
+                    )}
+                </div>
+              </>
+            )}
             {modal.kind === "job" && (
               <>
                 <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
@@ -671,29 +829,77 @@ export default function AdvisorDashboard() {
                 </p>
               </>
             )}
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-              <button
-                type="button"
-                onClick={closeModal}
-                disabled={saving}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
-              >
-                {saving
-                  ? "Saving..."
-                  : modal.kind === "job"
-                    ? "Create repair job"
-                    : modal.kind === "estimate"
-                      ? "Send estimate"
-                      : "Save new schedule"}
-              </button>
-            </div>
+            {modal.kind === "cancel" && (
+              <>
+                <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                  <b>{modal.appointment?.customer?.user?.name}</b>
+                  <div>
+                    {new Date(modal.appointment?.start_at).toLocaleString()} ·{" "}
+                    {modal.appointment?.service?.name}
+                  </div>
+                  <div>
+                    {modal.appointment?.vehicle?.make}{" "}
+                    {modal.appointment?.vehicle?.model} ·{" "}
+                    {modal.appointment?.vehicle?.plate_number}
+                  </div>
+                </div>
+                <Field label="Reason for cancellation">
+                  <textarea
+                    required
+                    autoFocus
+                    value={cancellationReason}
+                    onChange={(e) => setCancellationReason(e.target.value)}
+                    rows={4}
+                    maxLength={1000}
+                    placeholder="Explain why the workshop is cancelling this appointment..."
+                    className="input-style resize-none"
+                  />
+                </Field>
+                <p className="text-[11px] text-slate-500">
+                  The customer will receive this reason in their cancellation
+                  notification and the decision will be recorded in appointment
+                  history.
+                </p>
+              </>
+            )}
+            {modal.kind !== "review" && (
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  disabled={saving}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                >
+                  {saving
+                    ? "Saving..."
+                    : modal.kind === "job"
+                      ? "Create repair job"
+                      : modal.kind === "estimate"
+                        ? "Send estimate"
+                        : modal.kind === "reschedule"
+                          ? "Save new schedule"
+                          : "Cancel appointment"}
+                </button>
+              </div>
+            )}
+            {modal.kind === "review" && (
+              <div className="flex justify-end border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold"
+                >
+                  Close
+                </button>
+              </div>
+            )}
           </form>
         </Modal>
       )}
