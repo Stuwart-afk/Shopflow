@@ -65,6 +65,16 @@ export class RepairJobController {
   ) {
     return this.jobs.assign(req.user.userId, id, dto);
   }
+  @Post(':id/check-in')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  checkIn(@Req() req: any, @Param('id') id: string) {
+    return this.jobs.checkIn(req.user.userId, id);
+  }
+  @Post(':id/complete-delivery')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  completeDelivery(@Req() req: any, @Param('id') id: string) {
+    return this.jobs.completeDelivery(req.user.userId, id);
+  }
   @Post(':id/estimate')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
   createEstimate(
