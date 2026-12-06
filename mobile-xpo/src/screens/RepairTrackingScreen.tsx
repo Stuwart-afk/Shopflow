@@ -21,11 +21,20 @@ import {
   statusMeta,
 } from "../theme";
 
-export default function RepairTrackingScreen({ navigation }: any) {
+export default function RepairTrackingScreen({ navigation, route }: any) {
+  const paramVehicleId: string | undefined = route?.params?.vehicleId;
+  const paramVehicleLabel: string | undefined = route?.params?.vehicleLabel;
+  const [vehicleFilter, setVehicleFilter] = useState<string | null>(
+    paramVehicleId ?? null,
+  );
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
+
+  React.useEffect(() => {
+    setVehicleFilter(paramVehicleId ?? null);
+  }, [paramVehicleId]);
 
   const load = async () => {
     try {
@@ -74,6 +83,13 @@ export default function RepairTrackingScreen({ navigation }: any) {
     );
   }
 
+  const visibleJobs = vehicleFilter
+    ? jobs.filter(
+        (job) =>
+          job.vehicle_id === vehicleFilter || job.vehicle?.id === vehicleFilter,
+      )
+    : jobs;
+
   return (
     <View style={styles.screen}>
       <Header code="REPAIR TRACKING" />
@@ -90,21 +106,49 @@ export default function RepairTrackingScreen({ navigation }: any) {
           />
         }
       >
+        <TouchableOpacity
+          style={styles.backRow}
+          onPress={() => navigation.goBack()}
+        >
+          <Ionicons name="arrow-back" size={18} color={SF_COLORS.blue} />
+          <Text style={styles.backText}>Back</Text>
+        </TouchableOpacity>
         <Text style={styles.title}>Repair tracking</Text>
         <Text style={styles.subtitle}>
           Follow your vehicle step-by-step through the workshop.
         </Text>
 
-        {jobs.length === 0 ? (
+        {vehicleFilter ? (
+          <View style={styles.filterBanner}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.filterTitle}>Filtered by vehicle</Text>
+              <Text style={styles.filterSub}>
+                {paramVehicleLabel || "Selected vehicle"}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.clearFilterBtn}
+              onPress={() => setVehicleFilter(null)}
+            >
+              <Text style={styles.clearFilterText}>Show all</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {visibleJobs.length === 0 ? (
           <View style={styles.empty}>
             <Ionicons name="construct-outline" size={42} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>No active repairs</Text>
+            <Text style={styles.emptyTitle}>
+              {vehicleFilter ? "No repairs for this vehicle" : "No active repairs"}
+            </Text>
             <Text style={styles.muted}>
-              Your repair details will appear here after the shop checks in your vehicle.
+              {vehicleFilter
+                ? "This vehicle does not have any active or recorded repair jobs yet."
+                : "Your repair details will appear here after the shop checks in your vehicle."}
             </Text>
           </View>
         ) : (
-          jobs.map((job) => {
+          visibleJobs.map((job) => {
             const meta = statusMeta(job.status);
             const currentIdx = WORKFLOW_STEPS.findIndex(
               (s) => s.key === job.status,
@@ -279,6 +323,28 @@ const styles = StyleSheet.create({
     backgroundColor: SF_COLORS.bg,
   },
   title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 },
+  backText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  filterBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: SF_COLORS.blueSoft,
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 14,
+  },
+  filterTitle: { ...SF_TYPE.caption, color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
+  filterSub: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.text, marginTop: 2 },
+  clearFilterBtn: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+  clearFilterText: { ...SF_TYPE.buttonSmall, fontSize: 13, color: SF_COLORS.blue },
   subtitle: {
     ...SF_TYPE.secondary,
     color: SF_COLORS.muted,
