@@ -68,6 +68,7 @@ export class SaveInspectionReportDto {
 }
 
 export class RepairPartDto {
+  @IsUUID() estimate_revision_item_id: string;
   @IsString() @MaxLength(200) part_name: string;
   @IsOptional() @IsString() @MaxLength(100) part_number?: string;
   @IsInt() @Min(1) quantity: number;
@@ -75,6 +76,7 @@ export class RepairPartDto {
 }
 
 export class RepairLaborDto {
+  @IsUUID() estimate_revision_item_id: string;
   @IsString() @MaxLength(300) description: string;
   @IsInt() @Min(1) minutes_worked: number;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
