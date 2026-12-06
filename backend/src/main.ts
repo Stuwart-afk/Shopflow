@@ -6,9 +6,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import swaggerUi from 'swagger-ui-express';
 import { parse } from 'yaml';
+import { MetricsService } from './monitoring/metrics.service.js';
+import { createHttpMetricsMiddleware } from './monitoring/monitoring.middleware.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const metricsService = app.get(MetricsService);
+  app.use(createHttpMetricsMiddleware(metricsService));
 
     app.enableCors({
     origin: '*',
