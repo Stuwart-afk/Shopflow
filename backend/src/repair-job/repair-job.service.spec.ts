@@ -27,6 +27,7 @@ function makeAssignmentHarness(options: any = {}) {
     status: 'scheduled',
     assigned_mechanic_id: null,
     assigned_mechanic: null,
+    assigned_inspector_id: null,
     ...options.job,
   };
   const mechanic = {
@@ -129,6 +130,16 @@ describe('mechanic assignment authorization', () => {
 
     await expect(service.assign('advisor-1', 'job-1', { mechanic_id: 'mechanic-new' }))
       .rejects.toThrow('active mechanic');
+    expect(tx.repairJob.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects assigning the currently assigned inspector as the mechanic', async () => {
+    const { service, tx } = makeAssignmentHarness({
+      job: { assigned_inspector_id: 'mechanic-new' },
+    });
+
+    await expect(service.assign('advisor-1', 'job-1', { mechanic_id: 'mechanic-new' }))
+      .rejects.toThrow('different people');
     expect(tx.repairJob.update).not.toHaveBeenCalled();
   });
 
@@ -393,7 +404,7 @@ describe('Phase 9 mechanic execution workflow', () => {
 
     await expect(service.updateStatus('mechanic-new', 'mechanic', 'job-1', {
       status: 'ready_for_pickup',
-    })).rejects.toThrow('Mechanics may only start');
+    })).rejects.toThrow('dedicated final-inspection workflow');
     expect(tx.repairJob.updateMany).not.toHaveBeenCalled();
   });
 
@@ -539,5 +550,322 @@ describe('Phase 9 mechanic notes and customer privacy', () => {
 
     expect(prisma.repairJob.findMany.mock.calls[0][0].include.notes)
       .toMatchObject({ where: { visibility: 'customer' } });
+  });
+});
+
+function makeQualityInspectionHarness(options: any = {}) {
+  const now = new Date('2026-12-06T10:00:00.000Z');
+  const job = {
+    id: 'job-1',
+    job_number: 'SF-2026-0001',
+    vehicle_id: 'vehicle-1',
+    status: 'completed_for_quality_check',
+    checked_in_at: now,
+    assigned_inspector_id: 'inspector-1',
+    assigned_mechanic_id: 'mechanic-1',
+    ...options.job,
+  };
+  const inspector = {
+    id: 'inspector-1',
+    role: 'vehicle_inspector',
+    is_active: true,
+    ...options.inspector,
+  };
+  const revision = options.revision ?? {
+    id: 'revision-current',
+    items: [
+      { id: 'approved-item', description: 'Replace front brake pads', decision: 'approved' },
+      { id: 'pending-item', description: 'Replace air filter', decision: 'pending' },
+    ],
+  };
+  let attempt = {
+    id: 'attempt-1',
+    repair_job_id: 'job-1',
+    estimate_revision_id: 'revision-current',
+    inspector_id: 'inspector-1',
+    attempt_number: 1,
+    status: 'draft',
+    outcome: null,
+    notes: null,
+    updated_at: now,
+    checklist_items: options.checks ?? [
+      {
+        id: 'check-1',
+        estimate_revision_item_id: 'approved-item',
+        label: 'Replace front brake pads',
+        is_required: true,
+        result: 'pass',
+        failure_reason: null,
+      },
+    ],
+    ...options.attempt,
+  };
+  const latest = options.latest === undefined ? null : options.latest;
+  const tx: any = {
+    repairJob: {
+      findUnique: vi.fn().mockResolvedValue(job),
+      updateMany: vi.fn().mockResolvedValue({ count: options.jobUpdateCount ?? 1 }),
+    },
+    user: {
+      findUnique: vi.fn().mockResolvedValue(inspector),
+      findMany: vi.fn().mockResolvedValue([{ id: 'advisor-1' }]),
+    },
+    estimateRevision: { findFirst: vi.fn().mockResolvedValue(revision) },
+    qualityInspectionAttempt: {
+      findFirst: vi.fn().mockResolvedValue(latest),
+      create: vi.fn().mockImplementation(({ data }: any) => {
+        const id = `attempt-${data.attempt_number}`;
+        const created = {
+          ...data,
+          id,
+          checklist_items: (data.checklist_items?.create ?? []).map((check: any, index: number) => ({
+            ...check,
+            id: `generated-check-${index + 1}`,
+            attempt_id: id,
+          })),
+        };
+        attempt = created;
+        return Promise.resolve(created);
+      }),
+      findUnique: vi.fn().mockImplementation(() => Promise.resolve(attempt)),
+      updateMany: vi.fn().mockImplementation(({ data }: any) => {
+        attempt = { ...attempt, ...data };
+        return Promise.resolve({ count: 1 });
+      }),
+      findUniqueOrThrow: vi.fn().mockImplementation(() => Promise.resolve(attempt)),
+    },
+    qualityInspectionCheck: {
+      findMany: vi.fn().mockImplementation(({ where }: any) =>
+        Promise.resolve(attempt.checklist_items.filter((check: any) => where.id.in.includes(check.id))),
+      ),
+      update: vi.fn().mockResolvedValue({}),
+      create: vi.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'extra-check', ...data })),
+    },
+    jobStatusHistory: { create: vi.fn().mockResolvedValue({ id: 'history-1' }) },
+    auditLog: { create: vi.fn().mockResolvedValue({}) },
+    customer: { findFirst: vi.fn().mockResolvedValue({ user_id: 'customer-1' }) },
+    notification: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
+  };
+  const prisma: any = {
+    $transaction: vi.fn((callback: any) => callback(tx)),
+  };
+  return { service: new RepairJobService(prisma), prisma, tx, job, attempt };
+}
+
+describe('Phase 10 final quality inspection and reinspection', () => {
+  it('rejects an inspector who is not assigned to the repair', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { assigned_inspector_id: 'inspector-other' },
+    });
+
+    await expect(service.startQualityInspection('inspector-1', 'job-1'))
+      .rejects.toThrow('Only the assigned inspector');
+    expect(tx.qualityInspectionAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it('prevents the assigned mechanic from approving their own repair quality', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { assigned_mechanic_id: 'inspector-1' },
+    });
+
+    await expect(service.startQualityInspection('inspector-1', 'job-1'))
+      .rejects.toThrow('cannot approve their own repair quality');
+    expect(tx.qualityInspectionAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects assigning the repair mechanic as the inspector', async () => {
+    const repairJob = {
+      id: 'job-1',
+      status: 'scheduled',
+      assigned_mechanic_id: 'inspector-1',
+      assigned_inspector_id: null,
+      checked_in_at: new Date(),
+    };
+    const prisma: any = {
+      repairJob: {
+        findUnique: vi.fn().mockResolvedValue(repairJob),
+        update: vi.fn(),
+      },
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'inspector-1', role: 'vehicle_inspector', is_active: true,
+        }),
+      },
+    };
+
+    await expect(new RepairJobService(prisma).assignInspector(
+      'advisor-1', 'job-1', { inspector_id: 'inspector-1' },
+    )).rejects.toThrow('different people');
+    expect(prisma.repairJob.update).not.toHaveBeenCalled();
+  });
+
+  it('builds a required checklist from only approved items in the current revision and starts quality_check transactionally', async () => {
+    const { service, tx } = makeQualityInspectionHarness();
+
+    const attempt = await service.startQualityInspection('inspector-1', 'job-1');
+
+    const data = tx.qualityInspectionAttempt.create.mock.calls[0][0].data;
+    expect(data.estimate_revision_id).toBe('revision-current');
+    expect(data.checklist_items.create).toEqual([
+      { estimate_revision_item_id: 'approved-item', label: 'Replace front brake pads', is_required: true },
+    ]);
+    expect(attempt.attempt_number).toBe(1);
+    expect(tx.repairJob.updateMany.mock.calls[0][0].data.status).toBe('quality_check');
+    expect(tx.jobStatusHistory.create.mock.calls[0][0].data).toMatchObject({
+      old_status: 'completed_for_quality_check',
+      new_status: 'quality_check',
+      changed_by: 'inspector-1',
+    });
+    expect(tx.auditLog.create.mock.calls[0][0].data.action).toBe('quality_inspection_started');
+    expect(tx.notification.createMany).toHaveBeenCalled();
+  });
+
+  it('allows legacy quality_check jobs with no recorded attempt to start their first inspection', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { status: 'quality_check' },
+      latest: null,
+    });
+
+    await service.startQualityInspection('inspector-1', 'job-1');
+
+    expect(tx.qualityInspectionAttempt.create).toHaveBeenCalledOnce();
+    expect(tx.repairJob.updateMany).not.toHaveBeenCalled();
+    expect(tx.jobStatusHistory.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create.mock.calls[0][0].data.details).toContain('"legacy_quality_check":true');
+  });
+
+  it('does not overwrite a failed attempt when the mechanic resubmits corrected work for reinspection', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { status: 'completed_for_quality_check' },
+      latest: { id: 'attempt-1', attempt_number: 1, status: 'submitted', outcome: 'failed' },
+    });
+
+    const next = await service.startQualityInspection('inspector-1', 'job-1');
+
+    expect(tx.qualityInspectionAttempt.create.mock.calls[0][0].data.attempt_number).toBe(2);
+    expect(next.id).toBe('attempt-2');
+    expect(tx.qualityInspectionAttempt.updateMany).not.toHaveBeenCalled();
+    expect(tx.jobStatusHistory.create.mock.calls[0][0].data).toMatchObject({
+      old_status: 'completed_for_quality_check',
+      new_status: 'quality_check',
+    });
+  });
+
+  it('rejects submission until every required checklist item has a result', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { status: 'quality_check' },
+      latest: { id: 'attempt-1', attempt_number: 1 },
+      checks: [{
+        id: 'check-1', estimate_revision_item_id: 'approved-item',
+        label: 'Replace front brake pads', is_required: true, result: null,
+      }],
+    });
+
+    await expect(service.submitQualityInspection('inspector-1', 'job-1', 'attempt-1'))
+      .rejects.toThrow('Every required checklist item');
+    expect(tx.qualityInspectionAttempt.updateMany).not.toHaveBeenCalled();
+    expect(tx.repairJob.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects failed checks without meaningful documented reasons', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { status: 'quality_check' },
+      latest: { id: 'attempt-1', attempt_number: 1 },
+      checks: [{
+        id: 'check-1', estimate_revision_item_id: 'approved-item',
+        label: 'Replace front brake pads', is_required: true,
+        result: 'fail', failure_reason: 'failed',
+      }],
+    });
+
+    await expect(service.submitQualityInspection('inspector-1', 'job-1', 'attempt-1'))
+      .rejects.toThrow('meaningful failure reason');
+    expect(tx.qualityInspectionAttempt.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('moves a passing inspection to ready_for_pickup and records attempt, status, audit, and notices', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { status: 'quality_check' },
+      latest: { id: 'attempt-1', attempt_number: 1 },
+    });
+
+    const submitted = await service.submitQualityInspection('inspector-1', 'job-1', 'attempt-1');
+
+    expect(tx.qualityInspectionAttempt.updateMany.mock.calls[0][0].data).toMatchObject({
+      status: 'submitted', outcome: 'passed', submitted_by: 'inspector-1',
+    });
+    expect(tx.repairJob.updateMany.mock.calls[0][0].data.status).toBe('ready_for_pickup');
+    expect(tx.jobStatusHistory.create.mock.calls[0][0].data).toMatchObject({
+      old_status: 'quality_check', new_status: 'ready_for_pickup', changed_by: 'inspector-1',
+    });
+    expect(tx.auditLog.create.mock.calls[0][0].data.action).toBe('quality_inspection_passed');
+    expect(tx.notification.createMany).toHaveBeenCalled();
+    expect(submitted.outcome).toBe('passed');
+  });
+
+  it('returns a failed inspection to mechanic correction and includes failed reasons in the mechanic notice', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { status: 'quality_check' },
+      latest: { id: 'attempt-1', attempt_number: 1 },
+      checks: [{
+        id: 'check-1', estimate_revision_item_id: 'approved-item',
+        label: 'Replace front brake pads', is_required: true,
+        result: 'fail', failure_reason: 'Brake pedal travel exceeds the safe limit during the test.',
+      }],
+    });
+
+    const submitted = await service.submitQualityInspection('inspector-1', 'job-1', 'attempt-1');
+
+    expect(tx.qualityInspectionAttempt.updateMany.mock.calls[0][0].data.outcome).toBe('failed');
+    expect(tx.repairJob.updateMany.mock.calls[0][0].data.status).toBe('in_progress');
+    expect(tx.jobStatusHistory.create.mock.calls[0][0].data).toMatchObject({
+      old_status: 'quality_check', new_status: 'in_progress', changed_by: 'inspector-1',
+    });
+    expect(tx.auditLog.create.mock.calls[0][0].data.action).toBe('quality_inspection_failed');
+    const notices = tx.notification.createMany.mock.calls[0][0].data;
+    expect(notices).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        user_id: 'mechanic-1',
+        type: 'quality_inspection_failed',
+        message: expect.stringContaining('Brake pedal travel exceeds the safe limit'),
+      }),
+      expect.objectContaining({ user_id: 'customer-1', type: 'repair_status' }),
+    ]));
+    expect(submitted.outcome).toBe('failed');
+  });
+
+  it('keeps submitted attempts immutable for both draft edits and resubmission', async () => {
+    const { service, tx } = makeQualityInspectionHarness({
+      job: { status: 'quality_check' },
+      attempt: { status: 'submitted', outcome: 'failed' },
+    });
+
+    await expect(service.updateQualityInspection('inspector-1', 'job-1', 'attempt-1', {
+      notes: 'Attempt to change submitted notes',
+    })).rejects.toThrow('immutable');
+    await expect(service.submitQualityInspection('inspector-1', 'job-1', 'attempt-1'))
+      .rejects.toThrow('immutable');
+    expect(tx.qualityInspectionAttempt.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('blocks generic status changes and delivery when no submitted pass exists', async () => {
+    const statusHarness = makeStatusHarness({ job: { status: 'quality_check' } });
+    await expect(statusHarness.service.updateStatus('advisor-1', 'service_advisor', 'job-1', {
+      status: 'ready_for_pickup',
+    })).rejects.toThrow('dedicated final-inspection workflow');
+    expect(statusHarness.tx.repairJob.updateMany).not.toHaveBeenCalled();
+
+    const deliveryStatusHarness = makeStatusHarness({ job: { status: 'ready_for_pickup' } });
+    await expect(deliveryStatusHarness.service.updateStatus('advisor-1', 'service_advisor', 'job-1', {
+      status: 'delivered',
+    })).rejects.toThrow('dedicated delivery action');
+    expect(deliveryStatusHarness.tx.repairJob.updateMany).not.toHaveBeenCalled();
+
+    const deliveryPrisma: any = {
+      repairJob: { findUnique: vi.fn().mockResolvedValue({ id: 'job-1', status: 'ready_for_pickup' }) },
+      qualityInspectionAttempt: { findFirst: vi.fn().mockResolvedValue({ status: 'submitted', outcome: 'failed' }) },
+    };
+    await expect(new RepairJobService(deliveryPrisma).completeDelivery('advisor-1', 'job-1'))
+      .rejects.toThrow('passed final quality inspection');
   });
 });
