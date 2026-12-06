@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { AppointmentService } from './appointment.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -7,6 +16,7 @@ import { Role } from '../auth/enums/role.enum.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
 import { CreateStaffAppointmentDto } from './dto/create-staff-appointment.dto.js';
 import { RescheduleAppointmentDto } from './dto/reschedule-appointment.dto.js';
+import { CancelAppointmentDto } from './dto/cancel-appointment.dto.js';
 
 @Controller('appointments')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -57,13 +67,21 @@ export class AppointmentController {
 
   @Post(':id/staff-cancel')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
-  cancelForStaff(@Req() req: any, @Param('id') id: string) {
-    return this.appointments.cancelForStaff(id, req.user.userId);
+  cancelForStaff(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: CancelAppointmentDto,
+  ) {
+    return this.appointments.cancelForStaff(id, req.user.userId, dto.reason);
   }
 
   @Patch(':id/reschedule')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
-  rescheduleForStaff(@Req() req: any, @Param('id') id: string, @Body() dto: RescheduleAppointmentDto) {
+  rescheduleForStaff(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: RescheduleAppointmentDto,
+  ) {
     return this.appointments.rescheduleForStaff(id, dto, req.user.userId);
   }
 }
