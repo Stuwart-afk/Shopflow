@@ -160,6 +160,12 @@ export const staffApi = {
         quantity: number;
         unit_price: number;
         item_type: "labor" | "part";
+        source_type:
+          | "requested_service"
+          | "inspection_finding"
+          | "documented_requirement";
+        source_id?: string;
+        source_label: string;
       }[];
     },
   ) {
