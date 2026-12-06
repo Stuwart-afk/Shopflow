@@ -31,7 +31,7 @@ export default function BookServiceScreen({ navigation }: any) {
   const toggle = (item: any) => setSelected((old) => old.some((s) => s.id === item.id) ? old.filter((s) => s.id !== item.id) : [...old, item]);
   if (loading) return <View style={styles.center}><ActivityIndicator color="#245FF2" size="large" /></View>;
   return <View style={styles.screen}>
-    <Header code="CUSTOMER / C06" />
+    <Header code="BOOK SERVICE" />
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>What can we help with?</Text><Text style={styles.step}>BOOK A SERVICE / 01 OF 03</Text>
       {error ? <View style={styles.error}><Text style={styles.errorText}>{error}</Text><TouchableOpacity onPress={load}><Text style={styles.retry}>Try again</Text></TouchableOpacity></View> : null}
