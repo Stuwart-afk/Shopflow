@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,6 +12,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
+import { useDialog } from "../components/DialogProvider";
 
 type TabKey = "upcoming" | "past";
 type PastFilter = "all" | "completed" | "cancelled";
@@ -68,6 +68,7 @@ function compareByDate(order: SortOrder) {
 }
 
 export default function BookingsScreen({ navigation }: any) {
+  const dialog = useDialog();
   const [items, setItems] = useState<any[]>([]);
   const [tab, setTab] = useState<TabKey>("upcoming");
   const [pastFilter, setPastFilter] = useState<PastFilter>("all");
@@ -79,7 +80,11 @@ export default function BookingsScreen({ navigation }: any) {
     try {
       setItems(await api.getAppointments());
     } catch {
-      Alert.alert("Could not load", "Please check your connection.");
+      dialog.alert({
+        title: "Could not load bookings",
+        message: "Please check your connection and try again.",
+        tone: "danger",
+      });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -93,21 +98,26 @@ export default function BookingsScreen({ navigation }: any) {
   );
 
   const cancel = (id: string) =>
-    Alert.alert("Cancel booking?", "This appointment slot will be released.", [
-      { text: "Keep booking", style: "cancel" },
-      {
-        text: "Cancel request",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await api.cancelAppointment(id);
-            await load();
-          } catch {
-            Alert.alert("Unable to cancel", "Please try again.");
-          }
-        },
+    dialog.confirm({
+      title: "Cancel booking?",
+      message: "This appointment slot will be released.",
+      confirmLabel: "Cancel booking",
+      cancelLabel: "Keep booking",
+      tone: "danger",
+      onConfirm: async () => {
+        try {
+          await api.cancelAppointment(id);
+          await load();
+        } catch (e: any) {
+          dialog.alert({
+            title: "Unable to cancel",
+            message:
+              e?.response?.data?.message || "Please try again.",
+            tone: "danger",
+          });
+        }
       },
-    ]);
+    });
 
   const upcoming = useMemo(
     () =>
