@@ -1,8 +1,15 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+
+export const ESTIMATE_SOURCE_TYPES = [
+  'requested_service',
+  'inspection_finding',
+  'documented_requirement',
+] as const;
 
 export class EstimateItemDto {
   @IsString()
+  @IsNotEmpty()
   @MaxLength(300)
   description: string;
 
@@ -16,10 +23,23 @@ export class EstimateItemDto {
 
   @IsIn(['labor', 'part'])
   item_type: 'labor' | 'part';
+
+  @IsIn(ESTIMATE_SOURCE_TYPES)
+  source_type: (typeof ESTIMATE_SOURCE_TYPES)[number];
+
+  @IsOptional()
+  @IsUUID()
+  source_id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  source_label: string;
 }
 
 export class CreateEstimateDto {
   @IsString()
+  @IsNotEmpty()
   @MaxLength(2000)
   description: string;
 
