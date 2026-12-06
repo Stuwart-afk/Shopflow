@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../api';
 import { SF_COLORS, SF_TYPE } from '../theme';
+import { useDialog } from '../components/DialogProvider';
 
 export default function EditVehicleScreen({ navigation, route }: any) {
+  const dialog = useDialog();
   const vehicle = route.params?.vehicle;
   const [plate, setPlate] = useState(vehicle?.plate_number || '');
   const [make, setMake] = useState(vehicle?.make || '');
@@ -16,24 +18,24 @@ export default function EditVehicleScreen({ navigation, route }: any) {
     const normalizedPlate = plate.trim().toUpperCase();
     const yearNumber = Number(year);
     if (!/^[A-Z]{3}-\d{4}$/.test(normalizedPlate)) {
-      Alert.alert('Invalid plate', 'Use the format ABC-1234.');
+      dialog.alert({ title: 'Invalid plate', message: 'Use the format ABC-1234.', tone: 'warning' });
       return;
     }
     if (!make.trim() || !model.trim()) {
-      Alert.alert('Missing information', 'Enter the vehicle make and model.');
+      dialog.alert({ title: 'Missing information', message: 'Enter the vehicle make and model.', tone: 'warning' });
       return;
     }
     if (!Number.isInteger(yearNumber) || yearNumber < 1900 || yearNumber > 2030) {
-      Alert.alert('Invalid year', 'Year must be between 1900 and 2030.');
+      dialog.alert({ title: 'Invalid year', message: 'Year must be between 1900 and 2030.', tone: 'warning' });
       return;
     }
     setLoading(true);
     try {
       await api.updateVehicle(vehicle.id, { plate_number: normalizedPlate, make: make.trim(), model: model.trim(), year: yearNumber });
-      Alert.alert('Vehicle updated', 'Your vehicle details were saved.', [{ text: 'OK', onPress: () => navigation.goBack() }]);
+      dialog.alert({ title: 'Vehicle updated', message: 'Your vehicle details were saved.', tone: 'success', onDismiss: () => navigation.goBack() });
     } catch (error: any) {
       const message = error?.response?.data?.message || 'Could not update vehicle.';
-      Alert.alert('Update failed', Array.isArray(message) ? message.join('\n') : message);
+      dialog.alert({ title: 'Update failed', message: Array.isArray(message) ? message.join('\n') : message, tone: 'danger' });
     } finally {
       setLoading(false);
     }
