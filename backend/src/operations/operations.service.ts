@@ -74,6 +74,10 @@ export class OperationsService {
               status: true,
               submitted_at: true,
               submitter: { select: { name: true } },
+              findings: {
+                select: { id: true, component: true, severity: true, result: true },
+                orderBy: { created_at: 'asc' },
+              },
             },
           },
           estimate: {
