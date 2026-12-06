@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +14,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../../theme";
+import { useDialog } from "../../components/DialogProvider";
 import { approvedEstimateItems } from "./mechanicHelpers";
 
 type Props = {
@@ -30,6 +30,7 @@ export default function MechanicNotesModal({
   onClose,
   onSaved,
 }: Props) {
+  const dialog = useDialog();
   const [note, setNote] = useState("");
   const [visibility, setVisibility] = useState<"internal" | "customer">(
     "internal",
@@ -49,10 +50,11 @@ export default function MechanicNotesModal({
       setNote("");
       await onSaved();
     } catch (e: any) {
-      Alert.alert(
-        "Could not save note",
-        e?.response?.data?.message || "Please try again.",
-      );
+      dialog.alert({
+        title: "Could not save note",
+        message: e?.response?.data?.message || "Please try again.",
+        tone: "danger",
+      });
     } finally {
       setSaving(false);
     }
