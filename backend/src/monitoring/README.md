@@ -1,0 +1,1 @@
+Prometheus metrics are provided by the `prom-client` library. The monitoring routes are intentionally restricted to loopback socket addresses; do not remove that check or add personal data as metric labels.
