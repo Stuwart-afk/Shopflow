@@ -13,6 +13,7 @@ const labels: Record<string, string> = {
   awaiting_approval: "Awaiting approval",
   scheduled: "Scheduled",
   in_progress: "In progress",
+  completed_for_quality_check: "Quality inspection pending",
   quality_check: "Quality check",
   ready_for_pickup: "Ready for pickup",
   delivered: "Delivered",
@@ -198,9 +199,9 @@ export default function OperationsPage({
               : kind === "jobs" || kind === "estimates" || kind === "quality"
           ? data.jobs.filter((j: any) =>
               kind === "estimates"
-                ? true
-                : kind === "quality"
-                  ? ["quality_check", "ready_for_pickup", "delivered"].includes(
+                  ? true
+                  : kind === "quality"
+                  ? ["completed_for_quality_check", "quality_check", "ready_for_pickup", "delivered"].includes(
                       j.status,
                     )
                   : true,
@@ -438,6 +439,19 @@ export default function OperationsPage({
                       >
                         Open workflow →
                       </a>
+                      {kind === "quality" && j.status === "completed_for_quality_check" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`Return ${j.job_number} to the assigned mechanic for more work?`)) {
+                              action(() => staffApi.updateRepairJobStatus(j.id, "in_progress"));
+                            }
+                          }}
+                          className="mt-2 block font-bold text-amber-700"
+                        >
+                          Return to work →
+                        </button>
+                      )}
                     </span>
                   </div>
                 ))}
