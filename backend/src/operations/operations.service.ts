@@ -68,6 +68,14 @@ export class OperationsService {
             },
           },
           assigned_mechanic: { select: { id: true, name: true, email: true } },
+          inspection_report: {
+            select: {
+              id: true,
+              status: true,
+              submitted_at: true,
+              submitter: { select: { name: true } },
+            },
+          },
           estimate: {
             include: {
               items: true,
