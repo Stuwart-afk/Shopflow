@@ -76,7 +76,7 @@ export default function InspectorDashboard() {
         <div className="mx-auto max-w-6xl">
           <header className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="sf-kicker">W01 / inspection desk</div>
+              <div className="sf-kicker">Inspection desk</div>
               <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
                 Assigned inspections
               </h1>
@@ -108,7 +108,7 @@ export default function InspectorDashboard() {
                 Initial inspections
               </p>
               <p className="mt-2 text-3xl font-extrabold text-blue-600">
-                {loading ? "â€”" : initialJobs.length}
+                {loading ? "—" : initialJobs.length}
               </p>
             </div>
             <div className="sf-card p-5">
@@ -116,7 +116,7 @@ export default function InspectorDashboard() {
                 Final quality checks
               </p>
               <p className="mt-2 text-3xl font-extrabold text-amber-700">
-                {loading ? "â€”" : qualityJobs.length}
+                {loading ? "—" : qualityJobs.length}
               </p>
             </div>
             <div className="sf-card p-5">
@@ -124,7 +124,7 @@ export default function InspectorDashboard() {
                 Completed & passed
               </p>
               <p className="mt-2 text-3xl font-extrabold text-emerald-700">
-                {loading ? "â€”" : completedJobs.length}
+                {loading ? "—" : completedJobs.length}
               </p>
             </div>
           </section>
@@ -218,7 +218,7 @@ export default function InspectorDashboard() {
                           >
                             {job.inspection_report?.status === "submitted"
                               ? "View initial report"
-                              : "Initial inspection â†’"}
+                              : "Initial inspection →"}
                           </Link>
                           {canDoQuality && (
                             <Link
@@ -226,8 +226,8 @@ export default function InspectorDashboard() {
                               className="sf-primary rounded-lg px-3 py-2 text-xs font-bold"
                             >
                               {job.status === "quality_check"
-                                ? "Continue final QC â†’"
-                                : "Start final QC â†’"}
+                                ? "Continue final QC →"
+                                : "Start final QC →"}
                             </Link>
                           )}
                         </div>
