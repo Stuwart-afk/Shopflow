@@ -3,7 +3,7 @@ import { CustomerController } from './customer.controller.js';
 import { CustomerService } from './customer.service.js';
 
 @Module({
-    controllers: [CustomerController],
-    providers: [CustomerService],
+  controllers: [CustomerController],
+  providers: [CustomerService],
 })
 export class CustomerModule {}

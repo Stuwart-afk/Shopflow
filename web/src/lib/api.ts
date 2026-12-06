@@ -1,36 +1,141 @@
-import axios from 'axios';
+import axios from "axios";
 
-const api = axios.create({ baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001', timeout: 10000 });
-api.interceptors.request.use((config) => { const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null; if (token) config.headers.Authorization = `Bearer ${token}`; return config; });
+const api = axios.create({
+  baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001",
+  timeout: 10000,
+});
+api.interceptors.request.use((config) => {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
 
 export const staffApi = {
-  async appointments() { return (await api.get('/appointments')).data; },
-  async createStaffAppointment(payload: { customer_id: string; vehicle_id: string; service_id: string; start_at: string; notes?: string }) { return (await api.post('/appointments/staff', payload)).data; },
-  async repairJobs() { return (await api.get('/repair-jobs')).data; },
-  async mechanics() { return (await api.get('/repair-jobs/mechanics')).data; },
-  async customers() { return (await api.get('/customers')).data.data; },
-  async reportSummary() { return (await api.get('/reports/summary')).data; },
-  async staffWorkspace() { return (await api.get('/staff/workspace')).data; },
-  async notifications() { return (await api.get('/notifications/me')).data; },
-  async users() { return (await api.get('/admin/users')).data; },
-  async createStaff(payload: { name: string; email: string; password: string; role: 'admin' | 'service_advisor' | 'mechanic' }) { return (await api.post('/admin/users', payload)).data; },
-  async auditLogs() { return (await api.get('/audit-logs')).data; },
-  async updateUser(id: string, payload: { role?: 'admin' | 'service_advisor' | 'mechanic' | 'customer'; is_active?: boolean }) { return (await api.patch(`/admin/users/${id}`, payload)).data; },
-  async servicesAll() { return (await api.get('/services/all')).data; },
-  async createService(payload: any) { return (await api.post('/services', payload)).data; },
-  async updateService(id: string, payload: any) { return (await api.patch(`/services/${id}`, payload)).data; },
-  async deactivateService(id: string) { return (await api.patch(`/services/${id}/deactivate`)).data; },
-  async operatingHours() { return (await api.get('/admin/operating-hours')).data; },
-  async saveOperatingHour(payload: any) { return (await api.put('/admin/operating-hours', payload)).data; },
-  async closedDays() { return (await api.get('/admin/closed-days')).data; },
-  async addClosedDay(payload: any) { return (await api.post('/admin/closed-days', payload)).data; },
-  async removeClosedDay(id: string) { return (await api.delete(`/admin/closed-days/${id}`)).data; },
-  async confirmAppointment(id: string) { return (await api.post(`/appointments/${id}/confirm`)).data; },
-  async cancelAppointment(id: string) { return (await api.post(`/appointments/${id}/staff-cancel`)).data; },
-  async rescheduleAppointment(id: string, start_at: string) { return (await api.patch(`/appointments/${id}/reschedule`, { start_at })).data; },
-  async createRepairJob(payload: { appointment_id: string; complaint: string; odometer_reading?: number; assigned_mechanic_id?: string }) { return (await api.post('/repair-jobs', payload)).data; },
-  async assignRepairJob(id: string, mechanic_id: string) { return (await api.patch(`/repair-jobs/${id}/assign`, { mechanic_id })).data; },
-  async createEstimate(id: string, payload: { description: string; labor_amount: number; parts_amount: number; items?: { description: string; quantity: number; unit_price: number; item_type: 'labor' | 'part' }[] }) { return (await api.post(`/repair-jobs/${id}/estimate`, payload)).data; },
+  async appointments() {
+    return (await api.get("/appointments")).data;
+  },
+  async createStaffAppointment(payload: {
+    customer_id: string;
+    vehicle_id: string;
+    service_id: string;
+    start_at: string;
+    notes?: string;
+  }) {
+    return (await api.post("/appointments/staff", payload)).data;
+  },
+  async repairJobs() {
+    return (await api.get("/repair-jobs")).data;
+  },
+  async mechanics() {
+    return (await api.get("/repair-jobs/mechanics")).data;
+  },
+  async customers() {
+    return (await api.get("/customers")).data.data;
+  },
+  async reportSummary() {
+    return (await api.get("/reports/summary")).data;
+  },
+  async staffWorkspace() {
+    return (await api.get("/staff/workspace")).data;
+  },
+  async notifications() {
+    return (await api.get("/notifications/me")).data;
+  },
+  async users() {
+    return (await api.get("/admin/users")).data;
+  },
+  async createStaff(payload: {
+    name: string;
+    email: string;
+    password: string;
+    role: "admin" | "service_advisor" | "mechanic";
+  }) {
+    return (await api.post("/admin/users", payload)).data;
+  },
+  async auditLogs() {
+    return (await api.get("/audit-logs")).data;
+  },
+  async updateUser(
+    id: string,
+    payload: {
+      role?: "admin" | "service_advisor" | "mechanic" | "customer";
+      is_active?: boolean;
+    },
+  ) {
+    return (await api.patch(`/admin/users/${id}`, payload)).data;
+  },
+  async servicesAll() {
+    return (await api.get("/services/all")).data;
+  },
+  async createService(payload: any) {
+    return (await api.post("/services", payload)).data;
+  },
+  async updateService(id: string, payload: any) {
+    return (await api.patch(`/services/${id}`, payload)).data;
+  },
+  async deactivateService(id: string) {
+    return (await api.patch(`/services/${id}/deactivate`)).data;
+  },
+  async operatingHours() {
+    return (await api.get("/admin/operating-hours")).data;
+  },
+  async saveOperatingHour(payload: any) {
+    return (await api.put("/admin/operating-hours", payload)).data;
+  },
+  async closedDays() {
+    return (await api.get("/admin/closed-days")).data;
+  },
+  async addClosedDay(payload: any) {
+    return (await api.post("/admin/closed-days", payload)).data;
+  },
+  async removeClosedDay(id: string) {
+    return (await api.delete(`/admin/closed-days/${id}`)).data;
+  },
+  async confirmAppointment(id: string) {
+    return (await api.post(`/appointments/${id}/confirm`)).data;
+  },
+  async cancelAppointment(id: string, reason = "Cancelled by staff") {
+    return (await api.post(`/appointments/${id}/staff-cancel`, { reason }))
+      .data;
+  },
+  async rescheduleAppointment(id: string, start_at: string) {
+    return (await api.patch(`/appointments/${id}/reschedule`, { start_at }))
+      .data;
+  },
+  async createRepairJob(payload: {
+    appointment_id: string;
+    complaint: string;
+    odometer_reading?: number;
+    assigned_mechanic_id?: string;
+  }) {
+    return (await api.post("/repair-jobs", payload)).data;
+  },
+  async assignRepairJob(id: string, mechanic_id: string) {
+    return (await api.patch(`/repair-jobs/${id}/assign`, { mechanic_id })).data;
+  },
+  async checkInRepairJob(id: string) {
+    return (await api.post(`/repair-jobs/${id}/check-in`)).data;
+  },
+  async completeDelivery(id: string) {
+    return (await api.post(`/repair-jobs/${id}/complete-delivery`)).data;
+  },
+  async createEstimate(
+    id: string,
+    payload: {
+      description: string;
+      labor_amount: number;
+      parts_amount: number;
+      items?: {
+        description: string;
+        quantity: number;
+        unit_price: number;
+        item_type: "labor" | "part";
+      }[];
+    },
+  ) {
+    return (await api.post(`/repair-jobs/${id}/estimate`, payload)).data;
+  },
 };
 
 export default api;

@@ -1,11 +1,33 @@
-import { IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
-export const REPAIR_STATUSES = ['received', 'inspection', 'awaiting_approval', 'scheduled', 'in_progress', 'quality_check', 'ready_for_pickup', 'delivered', 'on_hold', 'cancelled'];
+export const REPAIR_STATUSES = [
+  'received',
+  'inspection',
+  'awaiting_approval',
+  'scheduled',
+  'in_progress',
+  'quality_check',
+  'ready_for_pickup',
+  'delivered',
+  'on_hold',
+  'cancelled',
+];
 
 export class CreateRepairJobDto {
   @IsUUID() appointment_id: string;
-  @IsString() @MaxLength(2000) complaint: string;
+  @IsString() @IsNotEmpty() @MaxLength(2000) complaint: string;
   @IsOptional() @IsInt() @Min(0) odometer_reading?: number;
   @IsOptional() @IsUUID() assigned_mechanic_id?: string;
 }
@@ -38,8 +60,16 @@ export class UpdateRepairDocumentationDto {
   @IsOptional() @IsString() @MaxLength(5000) inspection_findings?: string;
   @IsOptional() @IsString() @MaxLength(5000) work_performed?: string;
   @IsOptional() @IsString() @MaxLength(5000) quality_check_notes?: string;
-  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => RepairPartDto) parts_used?: RepairPartDto[];
-  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => RepairLaborDto) labor_entries?: RepairLaborDto[];
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RepairPartDto)
+  parts_used?: RepairPartDto[];
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RepairLaborDto)
+  labor_entries?: RepairLaborDto[];
 }
 
 export class CreateJobNoteDto {
