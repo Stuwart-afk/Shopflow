@@ -172,7 +172,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   if (!job || !estimate) {
     return (
       <View style={styles.screen}>
-        <Header code="CUSTOMER / C11" />
+        <Header code="ESTIMATE REVIEW" />
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>Estimate unavailable</Text>
           <Text style={styles.muted}>
@@ -193,7 +193,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
 
   return (
     <View style={styles.screen}>
-      <Header code="CUSTOMER / C11" />
+      <Header code="ESTIMATE REVIEW" />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
