@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../../theme";
+import { useDialog } from "../../components/DialogProvider";
 import { approvedEstimateItems } from "./mechanicHelpers";
 
 type Props = {
@@ -29,6 +29,7 @@ export default function MechanicQcHandoffModal({
   onSubmitted,
   onDoneToToday,
 }: Props) {
+  const dialog = useDialog();
   const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState(false);
 
@@ -49,10 +50,12 @@ export default function MechanicQcHandoffModal({
 
   const submit = async () => {
     if (!hasSummary) {
-      Alert.alert(
-        "Completion summary required",
-        "Record your work summary first before handing off for quality check.",
-      );
+      dialog.alert({
+        title: "Completion summary required",
+        message:
+          "Record your work summary first before handing off for quality check.",
+        tone: "warning",
+      });
       return;
     }
     try {
@@ -61,10 +64,13 @@ export default function MechanicQcHandoffModal({
       await onSubmitted();
       setCompleted(true);
     } catch (e: any) {
-      Alert.alert(
-        "Handoff failed",
-        e?.response?.data?.message || "Unable to submit for quality inspection.",
-      );
+      dialog.alert({
+        title: "Handoff failed",
+        message:
+          e?.response?.data?.message ||
+          "Unable to submit for quality inspection.",
+        tone: "danger",
+      });
     } finally {
       setSubmitting(false);
     }
