@@ -12,7 +12,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
-import { SF_COLORS, statusMeta } from "../theme";
+import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 
 type TabKey = "upcoming" | "past";
 
@@ -220,8 +220,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 16,
   },
-  title: { fontSize: 26, fontWeight: "700", color: SF_COLORS.text },
-  subtitle: { fontSize: 12, color: SF_COLORS.muted, marginTop: 3 },
+  title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 3 },
   tabs: {
     flexDirection: "row",
     backgroundColor: "#E2E8F0",
@@ -231,19 +231,19 @@ const styles = StyleSheet.create({
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 9,
     alignItems: "center",
     borderRadius: 8,
   },
   tabBtnActive: { backgroundColor: "#FFFFFF" },
-  tabText: { fontSize: 12, fontWeight: "700", color: SF_COLORS.muted },
+  tabText: { ...SF_TYPE.label, color: SF_COLORS.muted },
   tabTextActive: { color: SF_COLORS.blue },
   card: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: SF_COLORS.border,
-    padding: 15,
+    padding: 16,
     marginBottom: 12,
   },
   top: {
@@ -251,30 +251,29 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  date: { fontSize: 15, fontWeight: "700", color: SF_COLORS.text },
+  date: { ...SF_TYPE.cardTitle, color: SF_COLORS.text },
   badge: {
     borderRadius: 999,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
   },
-  badgeText: { fontSize: 11, fontWeight: "700" },
+  badgeText: { ...SF_TYPE.badge },
   service: {
-    fontSize: 14,
-    fontWeight: "700",
+    ...SF_TYPE.bodySemiBold,
     color: SF_COLORS.text,
     marginTop: 10,
   },
-  muted: { fontSize: 11, color: SF_COLORS.muted, marginTop: 4 },
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
   notes: {
-    fontSize: 11,
+    ...SF_TYPE.secondary,
     color: SF_COLORS.text,
     backgroundColor: "#F8FAFC",
     borderRadius: 8,
-    padding: 8,
+    padding: 10,
     marginTop: 8,
   },
   cancelNote: {
-    fontSize: 11,
+    ...SF_TYPE.secondaryMedium,
     color: SF_COLORS.danger,
     marginTop: 6,
   },
@@ -287,8 +286,8 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: "#F1F5F9",
   },
-  ref: { fontFamily: "monospace", fontSize: 10, color: SF_COLORS.muted },
-  cancel: { fontSize: 12, color: SF_COLORS.danger, fontWeight: "700" },
+  ref: { ...SF_TYPE.mono, color: SF_COLORS.muted },
+  cancel: { ...SF_TYPE.buttonSmall, color: SF_COLORS.danger },
   empty: {
     alignItems: "center",
     backgroundColor: SF_COLORS.card,
@@ -299,18 +298,17 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   emptyTitle: {
-    fontSize: 17,
-    fontWeight: "700",
+    ...SF_TYPE.sectionTitle,
     color: SF_COLORS.text,
     marginTop: 12,
   },
   primary: {
-    height: 48,
+    height: 50,
     borderRadius: 10,
     backgroundColor: SF_COLORS.blue,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 4,
   },
-  primaryText: { color: "#fff", fontWeight: "700", fontSize: 14 },
+  primaryText: { color: "#fff", ...SF_TYPE.button },
 });
