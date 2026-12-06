@@ -47,6 +47,26 @@ export class AssignInspectorDto {
   @IsUUID() inspector_id: string;
 }
 
+export const INSPECTION_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+export const INSPECTION_SOURCES = ['requested_service', 'discovered_issue'];
+
+export class InspectionFindingDto {
+  @IsOptional() @IsUUID() id?: string;
+  @IsString() @IsNotEmpty() @MaxLength(200) component: string;
+  @IsString() @IsNotEmpty() @MaxLength(3000) description: string;
+  @IsString() @IsNotEmpty() @MaxLength(1000) result: string;
+  @IsIn(INSPECTION_SEVERITIES) severity: string;
+  @IsString() @IsNotEmpty() @MaxLength(2000) recommendation: string;
+  @IsIn(INSPECTION_SOURCES) source: string;
+}
+
+export class SaveInspectionReportDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InspectionFindingDto)
+  findings: InspectionFindingDto[];
+}
+
 export class RepairPartDto {
   @IsString() @MaxLength(200) part_name: string;
   @IsOptional() @IsString() @MaxLength(100) part_number?: string;
