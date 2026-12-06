@@ -6,7 +6,7 @@ import { api } from '../api';
 
 const labels: Record<string, string> = {
   received: 'Received', inspection: 'Inspection', awaiting_approval: 'Awaiting approval',
-  scheduled: 'Scheduled', in_progress: 'In progress', quality_check: 'Quality check',
+  scheduled: 'Scheduled', in_progress: 'In progress', completed_for_quality_check: 'Completed · quality inspection pending', quality_check: 'Quality check',
   ready_for_pickup: 'Ready for pickup', delivered: 'Delivered', on_hold: 'On hold',
 };
 
