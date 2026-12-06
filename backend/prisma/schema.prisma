@@ -27,6 +27,7 @@ model User {
   quality_inspections          QualityInspectionAttempt[] @relation("QualityInspectionInspector")
   submitted_quality_inspections QualityInspectionAttempt[] @relation("QualityInspectionSubmitter")
   estimate_item_decisions     EstimateItemDecision[] @relation("EstimateDecisionActor")
+  delivery_records            VehicleDelivery[] @relation("DeliveryAdvisor")
 
   @@map("users")
 }
@@ -144,11 +145,31 @@ model RepairJob {
   labor_entries      RepairLaborEntry[]
   inspection_report  InspectionReport?
   quality_inspections QualityInspectionAttempt[]
+  delivery           VehicleDelivery?
 
   @@index([vehicle_id, status])
   @@index([assigned_mechanic_id, status])
   @@index([assigned_inspector_id, status])
   @@map("repair_jobs")
+}
+
+model VehicleDelivery {
+  id                            String   @id @default(uuid())
+  repair_job_id                 String   @unique @map("repair_job_id")
+  recipient_type                String   @map("recipient_type")
+  recipient_name                String   @map("recipient_name")
+  recipient_relationship        String?  @map("recipient_relationship")
+  identity_verification_method  String   @map("identity_verification_method")
+  identity_verified             Boolean  @map("identity_verified")
+  delivered_by_id               String   @map("delivered_by_id")
+  delivered_at                  DateTime @default(now()) @map("delivered_at")
+  created_at                    DateTime @default(now()) @map("created_at")
+
+  repair_job RepairJob @relation(fields: [repair_job_id], references: [id])
+  advisor    User      @relation("DeliveryAdvisor", fields: [delivered_by_id], references: [id])
+
+  @@index([delivered_by_id, delivered_at])
+  @@map("vehicle_deliveries")
 }
 
 model InspectionReport {

@@ -16,6 +16,7 @@ import {
   AssignInspectorDto,
   AssignRepairJobDto,
   AddQualityInspectionCheckDto,
+  CompleteDeliveryDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
   UpdateQualityInspectionDto,
@@ -162,8 +163,12 @@ export class RepairJobController {
   }
   @Post(':id/complete-delivery')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
-  completeDelivery(@Req() req: any, @Param('id') id: string) {
-    return this.jobs.completeDelivery(req.user.userId, id);
+  completeDelivery(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: CompleteDeliveryDto,
+  ) {
+    return this.jobs.completeDelivery(req.user.userId, id, dto);
   }
   @Post(':id/estimate')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)

@@ -49,6 +49,25 @@ export class AssignInspectorDto {
   @IsUUID() inspector_id: string;
 }
 
+export const DELIVERY_RECIPIENT_TYPES = [
+  'registered_customer',
+  'authorized_representative',
+];
+export const DELIVERY_VERIFICATION_METHODS = [
+  'government_id_sighted',
+  'customer_account_match',
+  'pickup_authorization',
+  'other',
+];
+
+export class CompleteDeliveryDto {
+  @IsIn(DELIVERY_RECIPIENT_TYPES) recipient_type: string;
+  @IsString() @IsNotEmpty() @MaxLength(200) recipient_name: string;
+  @IsOptional() @IsString() @MaxLength(120) recipient_relationship?: string;
+  @IsIn(DELIVERY_VERIFICATION_METHODS) identity_verification_method: string;
+  @IsBoolean() advisor_confirmed_identity: boolean;
+}
+
 export const INSPECTION_SEVERITIES = ['low', 'medium', 'high', 'critical'];
 export const INSPECTION_SOURCES = ['requested_service', 'discovered_issue'];
 

@@ -496,14 +496,9 @@ export default function AdvisorDashboard() {
                             </button>
                           )}
                           {job.status === "ready_for_pickup" && (
-                            <button
-                              onClick={() =>
-                                action(() => staffApi.completeDelivery(job.id))
-                              }
-                              className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white"
-                            >
-                              Complete delivery
-                            </button>
+                            <span className="text-[11px] text-slate-500">
+                              Complete delivery from Quality &amp; release
+                            </span>
                           )}
                         </div>
                         <span className="text-[11px] text-slate-500">

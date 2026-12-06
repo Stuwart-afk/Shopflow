@@ -149,8 +149,14 @@ export const staffApi = {
   async checkInRepairJob(id: string) {
     return (await api.post(`/repair-jobs/${id}/check-in`)).data;
   },
-  async completeDelivery(id: string) {
-    return (await api.post(`/repair-jobs/${id}/complete-delivery`)).data;
+  async completeDelivery(id: string, payload: {
+    recipient_type: "registered_customer" | "authorized_representative";
+    recipient_name: string;
+    recipient_relationship?: string;
+    identity_verification_method: "government_id_sighted" | "customer_account_match" | "pickup_authorization" | "other";
+    advisor_confirmed_identity: boolean;
+  }) {
+    return (await api.post(`/repair-jobs/${id}/complete-delivery`, payload)).data;
   },
   async createEstimate(
     id: string,
