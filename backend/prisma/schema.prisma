@@ -18,6 +18,7 @@ model User {
 
   customer              Customer?
   assigned_jobs         RepairJob[]          @relation("AssignedMechanic")
+  assigned_inspection_jobs RepairJob[]       @relation("AssignedInspector")
   authored_notes        JobNote[]            @relation("NoteAuthor")
   notifications         Notification[]
   audit_logs            AuditLog[]           @relation("AuditActor")
@@ -112,7 +113,8 @@ model RepairJob {
   job_number           String    @unique @map("job_number")
   appointment_id       String    @unique @map("appointment_id")
   vehicle_id           String    @map("vehicle_id")
-  assigned_mechanic_id String?   @map("assigned_mechanic_id")
+  assigned_mechanic_id  String?   @map("assigned_mechanic_id")
+  assigned_inspector_id String?   @map("assigned_inspector_id")
   status               String    @default("received")
   complaint            String
   odometer_reading     Int?      @map("odometer_reading")
@@ -130,6 +132,7 @@ model RepairJob {
   appointment       Appointment        @relation(fields: [appointment_id], references: [id])
   vehicle           Vehicle            @relation(fields: [vehicle_id], references: [id])
   assigned_mechanic User?              @relation("AssignedMechanic", fields: [assigned_mechanic_id], references: [id])
+  assigned_inspector User?             @relation("AssignedInspector", fields: [assigned_inspector_id], references: [id])
   notes             JobNote[]
   status_history    JobStatusHistory[]
   estimate          RepairEstimate?
@@ -138,6 +141,7 @@ model RepairJob {
 
   @@index([vehicle_id, status])
   @@index([assigned_mechanic_id, status])
+  @@index([assigned_inspector_id, status])
   @@map("repair_jobs")
 }
 
