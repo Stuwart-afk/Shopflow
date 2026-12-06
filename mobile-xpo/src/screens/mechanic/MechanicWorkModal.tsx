@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +14,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../../theme";
+import { useDialog } from "../../components/DialogProvider";
 import { approvedEstimateItems } from "./mechanicHelpers";
 
 type Props = {
@@ -30,6 +30,7 @@ export default function MechanicWorkModal({
   onClose,
   onSaved,
 }: Props) {
+  const dialog = useDialog();
   const [inspection, setInspection] = useState("");
   const [workPerformed, setWorkPerformed] = useState("");
   const [partDrafts, setPartDrafts] = useState<
@@ -141,12 +142,14 @@ export default function MechanicWorkModal({
       await onSaved();
       onClose();
     } catch (e: any) {
-      Alert.alert(
-        "Could not save documentation",
-        e?.response?.data?.message ||
+      dialog.alert({
+        title: "Could not save documentation",
+        message:
+          e?.response?.data?.message ||
           e?.message ||
           "Please check your parts, labor, and summary details.",
-      );
+        tone: "danger",
+      });
     } finally {
       setSaving(false);
     }
