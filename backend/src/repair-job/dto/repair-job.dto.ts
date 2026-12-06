@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -66,6 +67,27 @@ export class SaveInspectionReportDto {
   @ValidateNested({ each: true })
   @Type(() => InspectionFindingDto)
   findings: InspectionFindingDto[];
+}
+
+export class QualityInspectionCheckResultDto {
+  @IsUUID() id: string;
+  @IsOptional() @IsIn(['pass', 'fail']) result?: string;
+  @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+  @IsOptional() @IsString() @MaxLength(2000) failure_reason?: string | null;
+}
+
+export class UpdateQualityInspectionDto {
+  @IsOptional() @IsString() @MaxLength(5000) notes?: string;
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => QualityInspectionCheckResultDto)
+  checklist_items?: QualityInspectionCheckResultDto[];
+}
+
+export class AddQualityInspectionCheckDto {
+  @IsString() @IsNotEmpty() @MaxLength(200) label: string;
+  @IsOptional() @IsBoolean() is_required?: boolean;
 }
 
 export class RepairPartDto {
