@@ -1,12 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../api';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
+import { useDialog } from '../components/DialogProvider';
 
 export default function ProfileScreen({ navigation }: any) {
+  const dialog = useDialog();
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -23,7 +25,7 @@ export default function ProfileScreen({ navigation }: any) {
       setEmail(result?.email || '');
       setPhone(result?.phone || '');
     } catch {
-      Alert.alert('Unable to load profile', 'Please try again.');
+      dialog.alert({ title: 'Unable to load profile', message: 'Please try again.', tone: 'danger' });
     } finally {
       setLoading(false);
     }
@@ -32,8 +34,8 @@ export default function ProfileScreen({ navigation }: any) {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const save = async () => {
-    if (name.trim().length < 2) { Alert.alert('Invalid name', 'Enter your full name.'); return; }
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { Alert.alert('Invalid email', 'Enter a valid email address.'); return; }
+    if (name.trim().length < 2) { dialog.alert({ title: 'Invalid name', message: 'Enter your full name.', tone: 'warning' }); return; }
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { dialog.alert({ title: 'Invalid email', message: 'Enter a valid email address.', tone: 'warning' }); return; }
     setSaving(true);
     try {
       const result = await api.updateProfile({ name: name.trim(), email: email.trim(), phone: phone.trim() || undefined });
@@ -41,10 +43,10 @@ export default function ProfileScreen({ navigation }: any) {
       setProfile(updated);
       await AsyncStorage.setItem('user', JSON.stringify({ id: updated.id, name: updated.name, email: updated.email, role: updated.role }));
       setEditing(false);
-      Alert.alert('Profile updated', 'Your account details were saved.');
+      dialog.alert({ title: 'Profile updated', message: 'Your account details were saved.', tone: 'success' });
     } catch (error: any) {
       const message = error?.response?.data?.message || 'Could not update your profile.';
-      Alert.alert('Update failed', Array.isArray(message) ? message.join('\n') : message);
+      dialog.alert({ title: 'Update failed', message: Array.isArray(message) ? message.join('\n') : message, tone: 'danger' });
     } finally {
       setSaving(false);
     }

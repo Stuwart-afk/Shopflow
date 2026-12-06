@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,8 +13,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { Header } from "./BookServiceScreen";
 import { SF_COLORS, SF_FONTS, SF_TYPE, formatPeso, statusMeta } from "../theme";
+import { useDialog } from "../components/DialogProvider";
 
 export default function EstimateReviewScreen({ route, navigation }: any) {
+  const dialog = useDialog();
   const jobId = route.params?.jobId;
   const [job, setJob] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -101,64 +102,62 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
           ? "Deferred items will not be performed now and stay saved as recommendations."
           : "Rejected items will not be performed.";
 
-    Alert.alert(title, body, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text:
-          decision === "approved"
-            ? "Approve"
-            : decision === "deferred"
-              ? "Defer"
-              : "Reject",
-        style: decision === "rejected" ? "destructive" : "default",
-        onPress: async () => {
-          setSavingId(item.id);
-          try {
-            await api.decideEstimateItem(job.id, item.id, decision);
-            await load();
-          } catch (e: any) {
-            Alert.alert(
-              "Decision failed",
-              e?.response?.data?.message || "Please try again.",
-            );
-          } finally {
-            setSavingId(null);
-          }
-        },
+    dialog.confirm({
+      title,
+      message: body,
+      confirmLabel:
+        decision === "approved"
+          ? "Approve"
+          : decision === "deferred"
+            ? "Defer"
+            : "Reject",
+      tone: decision === "rejected" ? "danger" : "info",
+      onConfirm: async () => {
+        setSavingId(item.id);
+        try {
+          await api.decideEstimateItem(job.id, item.id, decision);
+          await load();
+        } catch (e: any) {
+          dialog.alert({
+            title: "Decision failed",
+            message: e?.response?.data?.message || "Please try again.",
+            tone: "danger",
+          });
+        } finally {
+          setSavingId(null);
+        }
       },
-    ]);
+    });
   };
 
   const decideAll = (decision: "approved" | "rejected") => {
-    Alert.alert(
-      decision === "approved"
-        ? "Approve entire estimate?"
-        : "Reject entire estimate?",
-      decision === "approved"
-        ? "This approves all items in the current revision so repair scheduling can proceed."
-        : "The workshop will not perform any work until a revised estimate is discussed.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: decision === "approved" ? "Approve all" : "Reject all",
-          style: decision === "rejected" ? "destructive" : "default",
-          onPress: async () => {
-            setSavingId("all");
-            try {
-              await api.decideEstimate(job.id, decision);
-              await load();
-            } catch (e: any) {
-              Alert.alert(
-                "Update failed",
-                e?.response?.data?.message || "Please try again.",
-              );
-            } finally {
-              setSavingId(null);
-            }
-          },
-        },
-      ],
-    );
+    dialog.confirm({
+      title:
+        decision === "approved"
+          ? "Approve entire estimate?"
+          : "Reject entire estimate?",
+      message:
+        decision === "approved"
+          ? "This approves all items in the current revision so repair scheduling can proceed."
+          : "The workshop will not perform any work until a revised estimate is discussed.",
+      confirmLabel: decision === "approved" ? "Approve all" : "Reject all",
+      tone: decision === "rejected" ? "danger" : "info",
+      onConfirm: async () => {
+        setSavingId("all");
+        try {
+          await api.decideEstimate(job.id, decision);
+          await load();
+        } catch (e: any) {
+          dialog.alert({
+            title: "Update failed",
+            message: e?.response?.data?.message || "Please try again.",
+            tone: "danger",
+          });
+        } finally {
+          setSavingId(null);
+        }
+      },
+    });
   };
 
   if (loading) {

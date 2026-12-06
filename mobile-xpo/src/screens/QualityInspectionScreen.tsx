@@ -1,7 +1,6 @@
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +11,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { api } from "../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
+import { useDialog } from "../components/DialogProvider";
 
 type Check = {
   id: string;
@@ -23,6 +23,7 @@ type Check = {
 };
 
 export default function QualityInspectionScreen({ route, navigation }: any) {
+  const dialog = useDialog();
   const jobId = route.params?.jobId;
   const [job, setJob] = useState<any>(null);
   const [attempt, setAttempt] = useState<any>(null);
@@ -151,38 +152,40 @@ export default function QualityInspectionScreen({ route, navigation }: any) {
       setError("Each failed item needs a meaningful reason of at least 15 characters.");
       return;
     }
-    Alert.alert(
-      "Submit final inspection?",
-      "Submitted attempts are locked. A failed result returns the repair to the mechanic; a passing result makes it ready for pickup.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Submit",
-          onPress: async () => {
-            const saved = await saveDraft();
-            if (!saved) return;
-            try {
-              setSaving(true);
-              const submitted = await api.submitQualityInspection(jobId, saved.id);
-              await load();
-              Alert.alert(
-                submitted.outcome === "passed" ? "Inspection passed" : "Corrections required",
-                submitted.outcome === "passed"
-                  ? "The repair is now ready for pickup."
-                  : "The repair has been returned to the mechanic. A new inspection attempt is required after corrections.",
-              );
-            } catch (requestError: any) {
-              setError(
-                requestError.response?.data?.message ||
-                  "Unable to submit the final inspection.",
-              );
-            } finally {
-              setSaving(false);
-            }
-          },
-        },
-      ],
-    );
+    dialog.confirm({
+      title: "Submit final inspection?",
+      message:
+        "Submitted attempts are locked. A failed result returns the repair to the mechanic; a passing result makes it ready for pickup.",
+      confirmLabel: "Submit pass / fail",
+      tone: "warning",
+      onConfirm: async () => {
+        const saved = await saveDraft();
+        if (!saved) return;
+        try {
+          setSaving(true);
+          const submitted = await api.submitQualityInspection(jobId, saved.id);
+          await load();
+          dialog.alert({
+            title:
+              submitted.outcome === "passed"
+                ? "Inspection passed"
+                : "Corrections required",
+            message:
+              submitted.outcome === "passed"
+                ? "The repair is now ready for pickup."
+                : "The repair has been returned to the mechanic. A new inspection attempt is required after corrections.",
+            tone: submitted.outcome === "passed" ? "success" : "warning",
+          });
+        } catch (requestError: any) {
+          setError(
+            requestError.response?.data?.message ||
+              "Unable to submit the final inspection.",
+          );
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const updateCheck = (index: number, key: keyof Check, value: string | null) =>

@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,12 +17,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
 import { api } from '../api';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
+import { useDialog } from '../components/DialogProvider';
 
 // ── Your computer's IP + backend port ──────────────────────────
 // iPhone is a real device, so we use the actual Wi-Fi IP.
 // (Android emulator would use 10.0.2.2)
 
 export default function LoginScreen({ navigation }: any) {
+  const dialog = useDialog();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [obscurePassword, setObscurePassword] = useState(true);
@@ -94,7 +95,7 @@ export default function LoginScreen({ navigation }: any) {
     try {
       await api.resetPassword(resetToken, newPassword);
       setForgotMode(false); setResetStep('email'); setResetToken(''); setNewPassword('');
-      Alert.alert('Password updated', 'Your password was reset successfully. You can now sign in.');
+      dialog.alert({ title: 'Password updated', message: 'Your password was reset successfully. You can now sign in.', tone: 'success' });
     } catch (error: any) {
       const msg = error.response?.data?.message || 'Unable to reset the password.';
       setResetMessage(Array.isArray(msg) ? msg.join(', ') : msg);

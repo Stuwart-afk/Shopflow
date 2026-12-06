@@ -1,3 +1,5 @@
+# after npm run start:dev in backend open http://localhost:3001/docs
+
 openapi: 3.0.3
 info:
   title: ShopFlow Automotive Service Management API
@@ -44,6 +46,16 @@ paths:
       security: []
       summary: Health greeting
       responses: { '200': { description: API is running } }
+  /health:
+    get:
+      tags: [System]
+      security: []
+      summary: Check API and database readiness
+      description: Local loopback clients only. Returns 200 when the database is ready, 503 when it is unavailable, and 404 to non-local clients.
+      responses:
+        '200': { description: API and database are healthy }
+        '404': { description: Endpoint is not exposed to non-local clients }
+        '503': { description: Database is unavailable }
   /auth/register:
     post:
       tags: [Authentication]

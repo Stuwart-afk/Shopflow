@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
+import { useDialog } from '../components/DialogProvider';
 
 export default function RegisterScreen({ navigation }: any) {
+  const dialog = useDialog();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -15,9 +17,9 @@ export default function RegisterScreen({ navigation }: any) {
   const [loading, setLoading] = useState(false);
 
   const submit = async () => {
-    if (!name.trim() || !email.trim() || !password) return Alert.alert('Missing details', 'Please complete the required fields.');
-    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) return Alert.alert('Password', 'Use at least 8 characters with a letter and a number.');
-    if (password !== confirm) return Alert.alert('Password', 'Passwords do not match.');
+    if (!name.trim() || !email.trim() || !password) return dialog.alert({ title: 'Missing details', message: 'Please complete the required fields.', tone: 'warning' });
+    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) return dialog.alert({ title: 'Invalid password', message: 'Use at least 8 characters with a letter and a number.', tone: 'warning' });
+    if (password !== confirm) return dialog.alert({ title: 'Password mismatch', message: 'Passwords do not match.', tone: 'warning' });
     setLoading(true);
     try {
       await axios.post(`${API_URL}/auth/register`, { name: name.trim(), email: email.trim(), password });
@@ -28,7 +30,7 @@ export default function RegisterScreen({ navigation }: any) {
       navigation.replace('CustomerShell');
     } catch (error: any) {
       const message = error.response?.data?.message ?? 'Could not create your account.';
-      Alert.alert('Registration failed', Array.isArray(message) ? message.join('\n') : message);
+      dialog.alert({ title: 'Registration failed', message: Array.isArray(message) ? message.join('\n') : message, tone: 'danger' });
     } finally { setLoading(false); }
   };
 

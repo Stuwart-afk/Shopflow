@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import StaffFrame from "@/components/StaffFrame";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
 import {
   currentEstimateItems,
@@ -81,6 +82,7 @@ export default function OperationsPage({
   const [deliveryJob, setDeliveryJob] = useState<any>(null);
   const [deliverySaving, setDeliverySaving] = useState(false);
   const [deliveryError, setDeliveryError] = useState("");
+  const [returnJob, setReturnJob] = useState<any>(null);
   const [todayKey, setTodayKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -788,20 +790,7 @@ export default function OperationsPage({
                               j.status === "completed_for_quality_check" && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        `Return ${j.job_number} to the mechanic?`,
-                                      )
-                                    ) {
-                                      void action(() =>
-                                        staffApi.updateRepairJobStatus(
-                                          j.id,
-                                          "in_progress",
-                                        ),
-                                      );
-                                    }
-                                  }}
+                                  onClick={() => setReturnJob(j)}
                                   className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800"
                                 >
                                   Return to work
@@ -1145,6 +1134,23 @@ export default function OperationsPage({
           />
         )}
       </main>
+      <ConfirmDialog
+        open={Boolean(returnJob)}
+        title={returnJob ? `Return ${returnJob.job_number} to mechanic?` : "Return job?"}
+        description="This job will move back to In Progress so the mechanic can update the repair before quality inspection."
+        confirmLabel="Return to work"
+        tone="warning"
+        onCancel={() => setReturnJob(null)}
+        onConfirm={() => {
+          const target = returnJob;
+          setReturnJob(null);
+          if (target) {
+            void action(() =>
+              staffApi.updateRepairJobStatus(target.id, "in_progress"),
+            );
+          }
+        }}
+      />
     </StaffFrame>
   );
 }

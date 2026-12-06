@@ -1,0 +1,586 @@
+import React, { useState } from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { api } from "../../api";
+import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../../theme";
+import { useDialog } from "../../components/DialogProvider";
+import {
+  approvedEstimateItems,
+  decisionLabel,
+  excludedEstimateItems,
+  isQcReturnedJob,
+  MECHANIC_STATUS_LABELS,
+} from "./mechanicHelpers";
+import MechanicWorkModal from "./MechanicWorkModal";
+import MechanicNotesModal from "./MechanicNotesModal";
+import MechanicQcHandoffModal from "./MechanicQcHandoffModal";
+
+type Props = {
+  visible: boolean;
+  job: any;
+  onClose: () => void;
+  onRefresh: () => Promise<void>;
+  onDoneToToday: () => void;
+};
+
+export default function MechanicJobDetailModal({
+  visible,
+  job,
+  onClose,
+  onRefresh,
+  onDoneToToday,
+}: Props) {
+  const dialog = useDialog();
+  const [showFindings, setShowFindings] = useState(false);
+  const [showExcluded, setShowExcluded] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [workOpen, setWorkOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [qcOpen, setQcOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  if (!job) return null;
+
+  const meta = statusMeta(job.status);
+  const approved = approvedEstimateItems(job);
+  const excluded = excludedEstimateItems(job);
+  const qcReturned = isQcReturnedJob(job);
+  const findings = job.inspection_report?.findings ?? [];
+  const history = job.status_history ?? [];
+  const hasSummary = Boolean(job.work_performed?.trim());
+
+  const startWork = async () => {
+    try {
+      setStarting(true);
+      await api.updateRepairStatus(job.id, "in_progress");
+      await onRefresh();
+    } catch (e: any) {
+      dialog.alert({
+        title: "Unable to start work",
+        message: e?.response?.data?.message || "Please try again.",
+        tone: "danger",
+      });
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={styles.screen}>
+        <View style={styles.topBar}>
+          <TouchableOpacity onPress={onClose} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.topKicker}>{job.job_number}</Text>
+            <Text style={styles.topTitle}>Assigned job detail</Text>
+          </View>
+          <View style={[styles.badge, { backgroundColor: meta.bg }]}>
+            <Text style={[styles.badgeText, { color: meta.color }]}>
+              {meta.label}
+            </Text>
+          </View>
+        </View>
+
+        <ScrollView contentContainerStyle={styles.content}>
+          {/* Vehicle card */}
+          <View style={styles.card}>
+            <View style={styles.vehicleRow}>
+              <View style={styles.vehicleIcon}>
+                <Ionicons name="car-sport" size={24} color={SF_COLORS.blue} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.vehicleName}>
+                  {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
+                </Text>
+                <Text style={styles.plateText}>
+                  {job.vehicle?.plate_number || "No plate recorded"}
+                </Text>
+              </View>
+            </View>
+            {job.appointment?.customer?.user?.name ? (
+              <Text style={styles.metaLine}>
+                Customer:{" "}
+                <Text style={styles.metaStrong}>
+                  {job.appointment.customer.user.name}
+                </Text>
+              </Text>
+            ) : null}
+            {job.appointment?.service?.name ? (
+              <Text style={styles.metaLine}>
+                Booked service:{" "}
+                <Text style={styles.metaStrong}>
+                  {job.appointment.service.name}
+                </Text>
+              </Text>
+            ) : null}
+          </View>
+
+          {/* Returned for correction alert */}
+          {qcReturned ? (
+            <View style={styles.failBox}>
+              <View style={styles.failHeader}>
+                <Ionicons
+                  name="alert-circle"
+                  size={20}
+                  color={SF_COLORS.danger}
+                />
+                <Text style={styles.failTitle}>
+                  Returned for correction · Attempt{" "}
+                  {job.quality_inspections[0].attempt_number}
+                </Text>
+              </View>
+              <Text style={styles.failDesc}>
+                Fix these failed checks, update your work documentation, and
+                resubmit for quality inspection.
+              </Text>
+              {job.quality_inspections[0].checklist_items
+                ?.filter((check: any) => check.result === "fail")
+                .map((check: any) => (
+                  <View style={styles.failItem} key={check.id}>
+                    <Text style={styles.failItemLabel}>{check.label}</Text>
+                    <Text style={styles.failItemReason}>
+                      {check.failure_reason}
+                    </Text>
+                  </View>
+                ))}
+            </View>
+          ) : null}
+
+          {/* Complaint & findings */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Customer concern</Text>
+            <Text style={styles.body}>
+              {job.complaint || "No customer concern recorded."}
+            </Text>
+
+            {job.inspection_report?.status === "submitted" &&
+            findings.length > 0 ? (
+              <View style={styles.collapseBlock}>
+                <TouchableOpacity
+                  style={styles.collapseHeader}
+                  onPress={() => setShowFindings((v) => !v)}
+                >
+                  <Text style={styles.collapseTitle}>
+                    Initial inspection findings ({findings.length})
+                  </Text>
+                  <Ionicons
+                    name={showFindings ? "chevron-up" : "chevron-down"}
+                    size={18}
+                    color={SF_COLORS.blue}
+                  />
+                </TouchableOpacity>
+                {showFindings ? (
+                  <View style={styles.collapseBody}>
+                    <Text style={styles.contextHint}>
+                      Context only · findings do not authorize extra repairs.
+                    </Text>
+                    {findings.map((finding: any) => (
+                      <View style={styles.subItem} key={finding.id}>
+                        <Text style={styles.subItemTitle}>
+                          {finding.component} · {finding.severity}
+                        </Text>
+                        <Text style={styles.muted}>{finding.description}</Text>
+                        {finding.recommendation ? (
+                          <Text style={styles.muted}>
+                            Recommendation: {finding.recommendation}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+
+          {/* Authorized repair scope */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              Authorized repair scope ({approved.length})
+            </Text>
+            <Text style={styles.contextHint}>
+              Perform only customer-approved items from the current estimate.
+            </Text>
+            {approved.length === 0 ? (
+              <Text style={styles.muted}>
+                No approved work items in the current estimate revision.
+              </Text>
+            ) : (
+              approved.map((item: any) => (
+                <View style={styles.approvedItem} key={item.id}>
+                  <View style={styles.approvedTop}>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={18}
+                      color={SF_COLORS.success}
+                    />
+                    <Text style={styles.approvedName}>{item.description}</Text>
+                  </View>
+                  <Text style={styles.approvedMeta}>
+                    {item.item_type} · Qty {item.quantity}
+                  </Text>
+                </View>
+              ))
+            )}
+
+            {excluded.length > 0 ? (
+              <View style={styles.collapseBlock}>
+                <TouchableOpacity
+                  style={styles.collapseHeader}
+                  onPress={() => setShowExcluded((v) => !v)}
+                >
+                  <Text style={styles.collapseTitleMuted}>
+                    Excluded / not authorized ({excluded.length})
+                  </Text>
+                  <Ionicons
+                    name={showExcluded ? "chevron-up" : "chevron-down"}
+                    size={18}
+                    color={SF_COLORS.muted}
+                  />
+                </TouchableOpacity>
+                {showExcluded ? (
+                  <View style={styles.collapseBody}>
+                    {excluded.map((item: any) => (
+                      <View style={styles.subItem} key={item.id}>
+                        <Text style={styles.subItemTitle}>
+                          {item.description} · {item.item_type}
+                        </Text>
+                        <Text style={styles.warningText}>
+                          {decisionLabel(item.decision)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+
+          {/* Work status summary */}
+          {job.status === "in_progress" ? (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Work summary & records</Text>
+              <Text style={styles.body}>
+                {job.work_performed?.trim()
+                  ? job.work_performed
+                  : "No completion summary saved yet. Tap 'Record work, parts & labor' below."}
+              </Text>
+              <Text style={styles.metaLine}>
+                Recorded: {job.parts_used?.length ?? 0} parts ·{" "}
+                {job.labor_entries?.length ?? 0} labor ·{" "}
+                {job.notes?.length ?? 0} notes
+              </Text>
+            </View>
+          ) : null}
+
+          {/* Collapsible progress history */}
+          {history.length > 0 ? (
+            <View style={styles.card}>
+              <TouchableOpacity
+                style={styles.collapseHeader}
+                onPress={() => setShowHistory((v) => !v)}
+              >
+                <Text style={styles.cardTitle}>
+                  Progress history ({history.length})
+                </Text>
+                <Ionicons
+                  name={showHistory ? "chevron-up" : "chevron-down"}
+                  size={18}
+                  color={SF_COLORS.muted}
+                />
+              </TouchableOpacity>
+              {showHistory ? (
+                <View style={styles.collapseBody}>
+                  {history.map((item: any) => (
+                    <Text style={styles.historyLine} key={item.id}>
+                      • {MECHANIC_STATUS_LABELS[item.new_status] ?? item.new_status}{" "}
+                      · {new Date(item.changed_at).toLocaleString()}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+        </ScrollView>
+
+        {/* Bottom action bar */}
+        <View style={styles.footer}>
+          {job.status === "scheduled" ? (
+            <TouchableOpacity
+              disabled={starting}
+              style={[styles.primaryBtn, starting && styles.disabled]}
+              onPress={startWork}
+            >
+              {starting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryBtnText}>Start work →</Text>
+              )}
+            </TouchableOpacity>
+          ) : job.status === "in_progress" ? (
+            <View style={styles.actionStack}>
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={styles.secondaryBtn}
+                  onPress={() => setWorkOpen(true)}
+                >
+                  <Ionicons
+                    name="construct-outline"
+                    size={18}
+                    color={SF_COLORS.blue}
+                  />
+                  <Text style={styles.secondaryBtnText}>
+                    Work, parts & labor
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.secondaryBtn}
+                  onPress={() => setNotesOpen(true)}
+                >
+                  <Ionicons
+                    name="chatbubble-outline"
+                    size={18}
+                    color={SF_COLORS.blue}
+                  />
+                  <Text style={styles.secondaryBtnText}>
+                    Notes ({job.notes?.length ?? 0})
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity
+                style={[
+                  styles.primaryBtn,
+                  !hasSummary && styles.primaryBtnMuted,
+                ]}
+                onPress={() => {
+                  if (!hasSummary) {
+                    dialog.confirm({
+                      title: "Completion summary needed",
+                      message:
+                        "Save your completion summary in 'Work, parts & labor' before submitting for quality inspection.",
+                      confirmLabel: "Open work form",
+                      tone: "info",
+                      onConfirm: () => setWorkOpen(true),
+                    });
+                    return;
+                  }
+                  setQcOpen(true);
+                }}
+              >
+                <Text style={styles.primaryBtnText}>
+                  Continue to QC handoff →
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.lockedBanner}>
+              <Ionicons
+                name="lock-closed-outline"
+                size={18}
+                color={SF_COLORS.muted}
+              />
+              <Text style={styles.lockedText}>
+                {job.status === "completed_for_quality_check" ||
+                job.status === "quality_check"
+                  ? "Submitted for independent final inspection. Editing is locked."
+                  : `Status: ${MECHANIC_STATUS_LABELS[job.status] ?? job.status}. No mechanic actions available.`}
+              </Text>
+            </View>
+          )}
+        </View>
+      </View>
+
+      <MechanicWorkModal
+        visible={workOpen}
+        job={job}
+        onClose={() => setWorkOpen(false)}
+        onSaved={onRefresh}
+      />
+      <MechanicNotesModal
+        visible={notesOpen}
+        job={job}
+        onClose={() => setNotesOpen(false)}
+        onSaved={onRefresh}
+      />
+      <MechanicQcHandoffModal
+        visible={qcOpen}
+        job={job}
+        onClose={() => setQcOpen(false)}
+        onSubmitted={onRefresh}
+        onDoneToToday={() => {
+          setQcOpen(false);
+          onDoneToToday();
+        }}
+      />
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: SF_COLORS.bg },
+  topBar: {
+    backgroundColor: SF_COLORS.navy,
+    paddingTop: 52,
+    paddingBottom: 16,
+    paddingHorizontal: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  topKicker: { ...SF_TYPE.kicker, color: "#93B4F8" },
+  topTitle: { ...SF_TYPE.sectionTitle, color: "#FFFFFF", marginTop: 2 },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  badgeText: { ...SF_TYPE.badge },
+  content: { padding: 20, paddingBottom: 32 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 16,
+    marginBottom: 14,
+  },
+  vehicleRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  vehicleIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: SF_COLORS.blueSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  vehicleName: { ...SF_TYPE.sectionTitle, color: SF_COLORS.text },
+  plateText: { ...SF_TYPE.mono, color: SF_COLORS.muted, marginTop: 2 },
+  metaLine: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 10 },
+  metaStrong: { fontFamily: SF_FONTS.semibold, color: SF_COLORS.text },
+  cardTitle: { ...SF_TYPE.cardTitle, color: SF_COLORS.text, marginBottom: 6 },
+  body: { ...SF_TYPE.body, fontSize: 15, lineHeight: 22, color: SF_COLORS.text },
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 3 },
+  contextHint: {
+    ...SF_TYPE.caption,
+    color: SF_COLORS.muted,
+    marginBottom: 8,
+  },
+  failBox: {
+    backgroundColor: SF_COLORS.dangerSoft,
+    borderColor: "#FECACA",
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 14,
+  },
+  failHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  failTitle: {
+    ...SF_TYPE.cardTitle,
+    color: SF_COLORS.danger,
+    flex: 1,
+  },
+  failDesc: { ...SF_TYPE.secondary, color: "#7F1D1D", marginTop: 6 },
+  failItem: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    padding: 11,
+    marginTop: 10,
+  },
+  failItemLabel: { ...SF_TYPE.label, color: SF_COLORS.text },
+  failItemReason: { ...SF_TYPE.secondary, color: SF_COLORS.danger, marginTop: 3 },
+  approvedItem: {
+    backgroundColor: "#F5FAF7",
+    borderColor: "#CBEAD9",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 8,
+  },
+  approvedTop: { flexDirection: "row", alignItems: "center", gap: 8 },
+  approvedName: { ...SF_TYPE.bodySemiBold, color: SF_COLORS.text, flex: 1 },
+  approvedMeta: {
+    ...SF_TYPE.caption,
+    color: SF_COLORS.success,
+    marginTop: 4,
+    marginLeft: 26,
+  },
+  collapseBlock: {
+    borderTopWidth: 1,
+    borderTopColor: SF_COLORS.border,
+    marginTop: 14,
+    paddingTop: 12,
+  },
+  collapseHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  collapseTitle: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  collapseTitleMuted: { ...SF_TYPE.buttonSmall, color: SF_COLORS.muted },
+  collapseBody: { marginTop: 10 },
+  subItem: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 10,
+    padding: 11,
+    marginTop: 8,
+  },
+  subItemTitle: { ...SF_TYPE.label, color: SF_COLORS.text },
+  warningText: { ...SF_TYPE.caption, color: SF_COLORS.warning, marginTop: 4 },
+  historyLine: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 6 },
+  footer: {
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1,
+    borderTopColor: SF_COLORS.border,
+    padding: 16,
+    paddingBottom: 26,
+  },
+  actionStack: { gap: 10 },
+  actionRow: { flexDirection: "row", gap: 10 },
+  secondaryBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    backgroundColor: SF_COLORS.blueSoft,
+    height: 46,
+    paddingHorizontal: 10,
+  },
+  secondaryBtnText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  primaryBtn: {
+    backgroundColor: SF_COLORS.blue,
+    borderRadius: 12,
+    height: 50,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryBtnMuted: { backgroundColor: "#64748B" },
+  primaryBtnText: { color: "#FFFFFF", ...SF_TYPE.button },
+  disabled: { opacity: 0.55 },
+  lockedBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F1F5F9",
+    borderRadius: 12,
+    padding: 12,
+  },
+  lockedText: { flex: 1, ...SF_TYPE.secondary, color: SF_COLORS.muted },
+});

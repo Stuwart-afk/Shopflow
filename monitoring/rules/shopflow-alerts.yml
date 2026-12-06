@@ -1,0 +1,37 @@
+groups:
+  - name: shopflow-api
+    rules:
+      - alert: ShopFlowAPIDown
+        expr: up{job="shopflow-api"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: ShopFlow API metrics endpoint is unavailable
+          description: Prometheus cannot scrape the ShopFlow API at its configured local target.
+
+      - alert: ShopFlowHighServerErrorRate
+        expr: |
+          sum(rate(shopflow_http_requests_total{status_code=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(shopflow_http_requests_total[5m])), 0.001)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: ShopFlow API has an elevated 5xx response rate
+          description: More than 5% of observed API responses were server errors for five minutes.
+
+      - alert: ShopFlowHighP95Latency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(shopflow_http_request_duration_seconds_bucket[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: ShopFlow API p95 response time is above one second
+          description: The 95th percentile of observed API response latency exceeded one second for five minutes.

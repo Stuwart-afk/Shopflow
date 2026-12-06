@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { Header } from "./BookServiceScreen";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
+import { useDialog } from "../components/DialogProvider";
 
 const dayNames = [
   "Sunday",
@@ -26,6 +26,7 @@ const formatTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 export default function PickTimeScreen({ route, navigation }: any) {
+  const dialog = useDialog();
   const { vehicle, service, services = [service], service_ids = [service.id], notes } = route.params;
   const [settings, setSettings] = useState<any>({
     operating_hours: [],
@@ -109,10 +110,11 @@ export default function PickTimeScreen({ route, navigation }: any) {
       const msg =
         error.response?.data?.message ??
         "That slot is unavailable. Please choose another time.";
-      Alert.alert(
-        "Booking unavailable",
-        Array.isArray(msg) ? msg.join("\n") : msg,
-      );
+      dialog.alert({
+        title: "Booking unavailable",
+        message: Array.isArray(msg) ? msg.join("\n") : msg,
+        tone: "warning",
+      });
     } finally {
       setSaving(false);
     }

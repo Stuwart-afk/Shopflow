@@ -1,7 +1,6 @@
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +11,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { api } from "../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
+import { useDialog } from "../components/DialogProvider";
 
 type Finding = {
   id?: string;
@@ -32,6 +32,7 @@ const emptyFinding = (): Finding => ({
 });
 
 export default function InspectionReportScreen({ route, navigation }: any) {
+  const dialog = useDialog();
   const jobId = route.params?.jobId;
   const [report, setReport] = useState<any>(null);
   const [findings, setFindings] = useState<Finding[]>([emptyFinding()]);
@@ -84,7 +85,11 @@ export default function InspectionReportScreen({ route, navigation }: any) {
         : await api.createInspectionReport(jobId, findings);
       setReport(saved);
       setFindings(saved.findings);
-      Alert.alert("Draft saved", "Your inspection draft is saved.");
+      dialog.alert({
+        title: "Draft saved",
+        message: "Your inspection draft is saved.",
+        tone: "success",
+      });
     } catch (requestError: any) {
       setError(requestError.response?.data?.message || "Unable to save draft.");
     } finally {
@@ -93,32 +98,32 @@ export default function InspectionReportScreen({ route, navigation }: any) {
   };
   const submit = () => {
     if (!report) return setError("Save the draft before submitting.");
-    Alert.alert("Submit report?", "Submitted findings cannot be edited.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Submit",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            setSaving(true);
-            const submitted = await api.submitInspectionReport(jobId);
-            setReport(submitted);
-            setFindings(submitted.findings);
-            Alert.alert(
-              "Report submitted",
-              "The advisor can now review the structured findings.",
-            );
-          } catch (requestError: any) {
-            setError(
-              requestError.response?.data?.message ||
-                "Unable to submit report.",
-            );
-          } finally {
-            setSaving(false);
-          }
-        },
+    dialog.confirm({
+      title: "Submit inspection report?",
+      message: "Submitted findings are locked and sent directly to the Service Advisor.",
+      confirmLabel: "Submit report",
+      tone: "warning",
+      onConfirm: async () => {
+        try {
+          setSaving(true);
+          const submitted = await api.submitInspectionReport(jobId);
+          setReport(submitted);
+          setFindings(submitted.findings);
+          dialog.alert({
+            title: "Report submitted",
+            message: "The advisor can now review the structured findings.",
+            tone: "success",
+          });
+        } catch (requestError: any) {
+          setError(
+            requestError.response?.data?.message ||
+              "Unable to submit report.",
+          );
+        } finally {
+          setSaving(false);
+        }
       },
-    ]);
+    });
   };
   if (loading)
     return (

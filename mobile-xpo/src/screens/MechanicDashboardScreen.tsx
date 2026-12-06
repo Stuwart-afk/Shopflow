@@ -1,7 +1,6 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,61 +13,45 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "../api";
-import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
+import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
+import ProfileScreen from "./ProfileScreen";
+import MechanicJobDetailModal from "./mechanic/MechanicJobDetailModal";
+import {
+  approvedEstimateItems,
+  isQcReturnedJob,
+  sortMechanicJobs,
+} from "./mechanic/mechanicHelpers";
 
-const labels: Record<string, string> = {
-  received: "Received",
-  inspection: "Inspection",
-  awaiting_approval: "Awaiting approval",
-  scheduled: "Scheduled",
-  in_progress: "In progress",
-  completed_for_quality_check: "Final inspection pending",
-  quality_check: "Final inspection in progress",
-  ready_for_pickup: "Ready for pickup",
-  delivered: "Delivered",
-  on_hold: "On hold",
-  cancelled: "Cancelled",
-};
-const nextStatuses: Record<string, string[]> = {
-  scheduled: ["in_progress"],
-  in_progress: ["completed_for_quality_check"],
-};
+type MechanicTab = "today" | "jobs" | "updates" | "profile";
+type JobFilterTab = "active" | "scheduled" | "submitted";
 
-const currentEstimateItems = (job: any) =>
-  job.estimate?.revisions?.[job.estimate.revisions.length - 1]?.items ?? [];
-const decisionLabel = (decision?: string) =>
-  decision === "approved"
-    ? "Approved work"
-    : decision === "rejected"
-      ? "Rejected · not authorized"
-      : decision === "deferred"
-        ? "Deferred · not authorized"
-        : "Pending · not authorized";
+const PAGE_SIZE = 6;
 
 export default function MechanicDashboardScreen({ navigation }: any) {
+  const [tab, setTab] = useState<MechanicTab>("today");
+  const [jobFilter, setJobFilter] = useState<JobFilterTab>("active");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  const [userName, setUserName] = useState("Mechanic");
   const [jobs, setJobs] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [noteJob, setNoteJob] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [structuredJob, setStructuredJob] = useState<string | null>(null);
-  const [inspection, setInspection] = useState("");
-  const [workPerformed, setWorkPerformed] = useState("");
-  const [partDrafts, setPartDrafts] = useState<
-    Record<string, { part_name: string; quantity: string }>
-  >({});
-  const [laborDrafts, setLaborDrafts] = useState<
-    Record<string, { description: string; minutes: string }>
-  >({});
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [noteVisibility, setNoteVisibility] = useState<"internal" | "customer">(
-    "customer",
-  );
-  const load = async () => {
+
+  const load = useCallback(async () => {
     try {
       setError("");
-      setJobs(await api.getAssignedRepairJobs());
+      const storedName = await AsyncStorage.getItem("user_name");
+      if (storedName) setUserName(storedName);
+      const [assignedJobs, notifs] = await Promise.all([
+        api.getAssignedRepairJobs(),
+        api.getNotifications().catch(() => []),
+      ]);
+      setJobs(Array.isArray(assignedJobs) ? assignedJobs : []);
+      setNotifications(Array.isArray(notifs) ? notifs : []);
     } catch (e: any) {
       setError(
         e?.response?.data?.message ||
@@ -78,146 +61,95 @@ export default function MechanicDashboardScreen({ navigation }: any) {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
-      load();
-    }, []),
+      void load();
+    }, [load]),
   );
-  const changeStatus = async (job: any, status: string) => {
-    if (
-      status === "completed_for_quality_check" &&
-      !job.work_performed?.trim()
-    ) {
-      Alert.alert(
-        "Work summary required",
-        "Save a meaningful work summary before submitting this job for quality inspection.",
-      );
-      return;
-    }
-    try {
-      setSaving(true);
-      await api.updateRepairStatus(job.id, status);
-      await load();
-    } catch (e: any) {
-      Alert.alert(
-        "Status update failed",
-        e?.response?.data?.message || "Please try again.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-  const openStructured = (job: any) => {
-    setStructuredJob(structuredJob === job.id ? null : job.id);
-    setInspection(job.inspection_findings || "");
-    setWorkPerformed(job.work_performed || "");
-    setPartDrafts({});
-    setLaborDrafts({});
-  };
-  const togglePart = (item: any) =>
-    setPartDrafts((current) => {
-      if (current[item.id]) {
-        const next = { ...current };
-        delete next[item.id];
-        return next;
-      }
-      return {
-        ...current,
-        [item.id]: {
-          part_name: item.description,
-          quantity: String(item.quantity || 1),
-        },
-      };
+
+  const sortedJobs = useMemo(() => sortMechanicJobs(jobs), [jobs]);
+  const activeJobs = useMemo(
+    () => sortedJobs.filter((j) => j.status === "in_progress"),
+    [sortedJobs],
+  );
+  const scheduledJobs = useMemo(
+    () => sortedJobs.filter((j) => j.status === "scheduled"),
+    [sortedJobs],
+  );
+  const submittedJobs = useMemo(
+    () =>
+      sortedJobs.filter((j) =>
+        [
+          "completed_for_quality_check",
+          "quality_check",
+          "ready_for_pickup",
+          "delivered",
+        ].includes(j.status),
+      ),
+    [sortedJobs],
+  );
+  const qcReturnedJobs = useMemo(
+    () => sortedJobs.filter(isQcReturnedJob),
+    [sortedJobs],
+  );
+  const unreadNotifs = useMemo(
+    () => notifications.filter((n) => !n.read_at).length,
+    [notifications],
+  );
+
+  const currentJob = activeJobs[0] || scheduledJobs[0] || null;
+  const nextJob =
+    (currentJob
+      ? [...activeJobs, ...scheduledJobs].find((j) => j.id !== currentJob.id)
+      : null) || null;
+
+  const filteredJobs = useMemo(() => {
+    const base =
+      jobFilter === "active"
+        ? activeJobs
+        : jobFilter === "scheduled"
+          ? scheduledJobs
+          : submittedJobs;
+    const q = search.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((j) => {
+      const text = [
+        j.job_number,
+        j.vehicle?.make,
+        j.vehicle?.model,
+        j.vehicle?.plate_number,
+        j.complaint,
+        j.appointment?.customer?.user?.name,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return text.includes(q);
     });
-  const toggleLabor = (item: any) =>
-    setLaborDrafts((current) => {
-      if (current[item.id]) {
-        const next = { ...current };
-        delete next[item.id];
-        return next;
-      }
-      return {
-        ...current,
-        [item.id]: { description: item.description, minutes: "30" },
-      };
-    });
-  const saveStructured = async (jobId: string) => {
-    try {
-      setSaving(true);
-      const parts_used = Object.entries(partDrafts).map(
-        ([estimate_revision_item_id, draft]) => {
-          const quantity = Number(draft.quantity);
-          if (
-            !draft.part_name.trim() ||
-            !Number.isInteger(quantity) ||
-            quantity < 1
-          )
-            throw new Error(
-              "Enter a part name and a positive quantity for every selected part.",
-            );
-          return {
-            estimate_revision_item_id,
-            part_name: draft.part_name.trim(),
-            quantity,
-          };
-        },
-      );
-      const labor_entries = Object.entries(laborDrafts).map(
-        ([estimate_revision_item_id, draft]) => {
-          const minutes_worked = Number(draft.minutes);
-          if (
-            draft.description.trim().length < 8 ||
-            !Number.isInteger(minutes_worked) ||
-            minutes_worked < 1
-          )
-            throw new Error(
-              "Enter a meaningful labor description and positive minutes for every selected labor item.",
-            );
-          return {
-            estimate_revision_item_id,
-            description: draft.description.trim(),
-            minutes_worked,
-          };
-        },
-      );
-      const payload: any = {
-        inspection_findings: inspection.trim() || undefined,
-        work_performed: workPerformed.trim() || undefined,
-      };
-      if (parts_used.length) payload.parts_used = parts_used;
-      if (labor_entries.length) payload.labor_entries = labor_entries;
-      await api.updateRepairDocumentation(jobId, payload);
-      setStructuredJob(null);
-      await load();
-    } catch (e: any) {
-      Alert.alert(
-        "Documentation failed",
-        e?.response?.data?.message ||
-          e?.message ||
-          "Please check the approved item IDs and parts/labor values.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-  const saveNote = async (jobId: string) => {
-    if (!note.trim()) return;
-    try {
-      setSaving(true);
-      await api.addRepairNote(jobId, note.trim(), noteVisibility);
-      setNote("");
-      setNoteJob(null);
-      await load();
-    } catch (e: any) {
-      Alert.alert(
-        "Note failed",
-        e?.response?.data?.message || "Please try again.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
+  }, [activeJobs, scheduledJobs, submittedJobs, jobFilter, search]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredJobs.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pagedJobs = filteredJobs.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
+
+  const selectedJob = useMemo(
+    () => jobs.find((j) => j.id === selectedJobId) || null,
+    [jobs, selectedJobId],
+  );
+
+  const firstName = userName.trim().split(" ")[0] || "Mechanic";
+  const todayFormatted = new Date().toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
   const logout = async () => {
     await AsyncStorage.multiRemove([
       "access_token",
@@ -227,654 +159,868 @@ export default function MechanicDashboardScreen({ navigation }: any) {
     ]);
     navigation.replace("Login");
   };
-  if (loading)
+
+  const markRead = async (item: any) => {
+    if (item.read_at) return;
+    try {
+      await api.markNotificationRead(item.id);
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.id === item.id ? { ...n, read_at: new Date().toISOString() } : n,
+        ),
+      );
+    } catch {
+      // Ignore transient mark-read failure
+    }
+  };
+
+  if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#245FF2" />
+        <ActivityIndicator size="large" color={SF_COLORS.blue} />
+        <Text style={styles.loadingText}>Loading workshop queue...</Text>
       </View>
     );
+  }
+
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            load();
-          }}
-          tintColor="#245FF2"
-        />
-      }
-    >
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.kicker}>WORKSHOP / MECHANIC</Text>
-          <Text style={styles.title}>Assigned jobs</Text>
-          <Text style={styles.subtitle}>
-            Update the repair record as you work.
-          </Text>
-        </View>
-        <TouchableOpacity accessibilityLabel="Sign out" onPress={logout}>
-          <Ionicons name="log-out-outline" size={23} color="#FFFFFF" />
-        </TouchableOpacity>
-      </View>
-      {error ? (
-        <View style={styles.error}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Text
-            style={styles.retry}
-            onPress={() => {
-              setLoading(true);
-              load();
-            }}
-          >
-            Retry
-          </Text>
+    <View style={styles.shell}>
+      {tab !== "profile" ? (
+        <View style={styles.appBar}>
+          <View style={styles.appBarLeft}>
+            <Ionicons name="construct" size={22} color={SF_COLORS.blue} />
+            <Text style={styles.appBarTitle}>ShopFlow.</Text>
+          </View>
+          <View style={styles.appBarRight}>
+            <View style={styles.roleBadge}>
+              <Text style={styles.roleBadgeText}>MECHANIC</Text>
+            </View>
+            <TouchableOpacity
+              accessibilityLabel="Sign out"
+              onPress={logout}
+              style={styles.logoutBtn}
+            >
+              <Ionicons
+                name="log-out-outline"
+                size={22}
+                color={SF_COLORS.text}
+              />
+            </TouchableOpacity>
+          </View>
         </View>
       ) : null}
-      {jobs.length === 0 && !error ? (
-        <View style={styles.empty}>
-          <Ionicons name="construct-outline" size={42} color="#94A3B8" />
-          <Text style={styles.emptyTitle}>No assigned jobs</Text>
-          <Text style={styles.muted}>
-            New jobs assigned to you will appear here.
-          </Text>
+
+      {tab === "profile" ? (
+        <View style={{ flex: 1 }}>
+          <ProfileScreen navigation={navigation} />
         </View>
       ) : (
-        jobs.map((job) => (
-          <View style={styles.card} key={job.id}>
-            <View style={styles.row}>
-              <Text style={styles.job}>{job.job_number}</Text>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>
-                  {labels[job.status] ?? job.status}
-                </Text>
-              </View>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={styles.content}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void load();
+              }}
+              tintColor={SF_COLORS.blue}
+            />
+          }
+        >
+          {error ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{error}</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setLoading(true);
+                  void load();
+                }}
+              >
+                <Text style={styles.retryText}>Tap to retry</Text>
+              </TouchableOpacity>
             </View>
-            <Text style={styles.vehicle}>
-              {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
-            </Text>
-            <Text style={styles.muted}>{job.vehicle?.plate_number}</Text>
-            <Text style={styles.label}>Customer concern</Text>
-            <Text style={styles.complaint}>{job.complaint}</Text>
-            <View style={styles.docBox}>
-              <Text style={styles.fieldLabel}>Authorized repair scope</Text>
-              <Text style={styles.muted}>
-                Only approved estimate items are authorized. Inspection findings
-                are context only and never authorize repairs.
-              </Text>
-              {currentEstimateItems(job).filter(
-                (item: any) => item.decision === "approved",
-              ).length === 0 ? (
-                <Text style={styles.muted}>
-                  No approved work items in the current estimate revision.
-                </Text>
-              ) : (
-                currentEstimateItems(job)
-                  .filter((item: any) => item.decision === "approved")
-                  .map((item: any) => (
-                    <View style={styles.note} key={item.id}>
-                      <Text style={styles.noteText}>
-                        {item.description} · {item.item_type} · Qty{" "}
-                        {item.quantity}
-                      </Text>
-                      <Text style={styles.noteButtonText}>
-                        {decisionLabel(item.decision)} · Reference {item.id}
+          ) : null}
+
+          {tab === "today" ? (
+            <>
+              <Text style={styles.greeting}>Let's get to work, {firstName}.</Text>
+              <Text style={styles.dateSubtitle}>{todayFormatted}</Text>
+
+              {/* 3 KPI Summary Cards */}
+              <View style={styles.kpiRow}>
+                <View style={styles.kpiCard}>
+                  <Text style={styles.kpiNum}>{jobs.length}</Text>
+                  <Text style={styles.kpiLabel}>Assigned</Text>
+                </View>
+                <View style={styles.kpiCard}>
+                  <Text style={[styles.kpiNum, { color: SF_COLORS.blue }]}>
+                    {activeJobs.length}
+                  </Text>
+                  <Text style={styles.kpiLabel}>In progress</Text>
+                </View>
+                <View style={styles.kpiCard}>
+                  <Text style={[styles.kpiNum, { color: SF_COLORS.success }]}>
+                    {submittedJobs.length}
+                  </Text>
+                  <Text style={styles.kpiLabel}>Handed off</Text>
+                </View>
+              </View>
+
+              {/* Current Job Dark Hero Card */}
+              {currentJob ? (
+                <View style={styles.heroCard}>
+                  <View style={styles.heroTop}>
+                    <Text style={styles.heroKicker}>
+                      {isQcReturnedJob(currentJob)
+                        ? "QC RETURNED · PRIORITY"
+                        : currentJob.status === "in_progress"
+                          ? "CURRENT JOB"
+                          : "NEXT SCHEDULED JOB"}
+                    </Text>
+                    <View style={styles.heroBadge}>
+                      <Text style={styles.heroBadgeText}>
+                        {statusMeta(currentJob.status).label}
                       </Text>
                     </View>
-                  ))
-              )}
-              {currentEstimateItems(job).filter(
-                (item: any) => item.decision !== "approved",
-              ).length > 0 && (
-                <>
-                  <Text style={styles.fieldLabel}>
-                    Excluded · not authorized
+                  </View>
+                  <Text style={styles.heroVehicle}>
+                    {currentJob.vehicle?.make} {currentJob.vehicle?.model}
                   </Text>
-                  {currentEstimateItems(job)
-                    .filter((item: any) => item.decision !== "approved")
-                    .map((item: any) => (
-                      <View style={styles.note} key={item.id}>
-                        <Text style={styles.noteText}>
-                          {item.description} · {item.item_type}
-                        </Text>
-                        <Text
-                          style={[styles.noteButtonText, { color: "#B45309" }]}
-                        >
-                          {decisionLabel(item.decision)}
-                        </Text>
-                      </View>
-                    ))}
-                </>
-              )}
-            </View>
-            {job.inspection_report?.status === "submitted" && (
-              <View style={styles.docBox}>
-                <Text style={styles.fieldLabel}>
-                  Submitted inspection findings · context only
-                </Text>
-                {(job.inspection_report.findings || []).map((finding: any) => (
-                  <View style={styles.note} key={finding.id}>
-                    <Text style={styles.noteText}>
-                      {finding.component} · {finding.severity}
-                    </Text>
-                    <Text style={styles.muted}>{finding.description}</Text>
-                    <Text style={styles.muted}>{finding.result}</Text>
-                    <Text style={styles.muted}>
-                      Recommendation: {finding.recommendation}
+                  <Text style={styles.heroMeta}>
+                    {currentJob.vehicle?.plate_number || "No plate"} ·{" "}
+                    {currentJob.job_number}
+                  </Text>
+                  <Text style={styles.heroComplaint} numberOfLines={2}>
+                    {currentJob.appointment?.service?.name ||
+                      currentJob.complaint}
+                  </Text>
+                  <View style={styles.heroScopePill}>
+                    <Text style={styles.heroScopeText}>
+                      {approvedEstimateItems(currentJob).length} approved scope
+                      item
+                      {approvedEstimateItems(currentJob).length === 1
+                        ? ""
+                        : "s"}
                     </Text>
                   </View>
-                ))}
-                <Text style={styles.muted}>
-                  These findings do not authorize additional repair work.
-                </Text>
-              </View>
-            )}
-            {job.status === "in_progress" &&
-              job.quality_inspections?.[0]?.outcome === "failed" && (
-                <View style={styles.failBox}>
-                  <Text style={styles.failTitle}>
-                    Returned for correction · attempt{" "}
-                    {job.quality_inspections[0].attempt_number}
-                  </Text>
+                  <TouchableOpacity
+                    style={styles.heroBtn}
+                    onPress={() => setSelectedJobId(currentJob.id)}
+                  >
+                    <Text style={styles.heroBtnText}>
+                      {currentJob.status === "in_progress"
+                        ? "Continue job →"
+                        : "Open & start job →"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.emptyCard}>
+                  <Ionicons
+                    name="construct-outline"
+                    size={40}
+                    color="#94A3B8"
+                  />
+                  <Text style={styles.emptyTitle}>No active jobs right now</Text>
                   <Text style={styles.muted}>
-                    Correct these failed checks, update the work record, then
-                    submit again for independent reinspection.
+                    New jobs assigned by your service advisor will appear here.
                   </Text>
-                  {job.quality_inspections[0].checklist_items
-                    ?.filter((check: any) => check.result === "fail")
-                    .map((check: any) => (
-                      <View style={styles.note} key={check.id}>
-                        <Text style={styles.noteText}>{check.label}</Text>
-                        <Text style={styles.failText}>
-                          {check.failure_reason}
-                        </Text>
-                      </View>
-                    ))}
                 </View>
               )}
-            {job.status_history?.length > 0 && (
-              <View style={styles.docBox}>
-                <Text style={styles.fieldLabel}>Progress history</Text>
-                {job.status_history.map((item: any) => (
-                  <Text style={styles.muted} key={item.id}>
-                    {labels[item.new_status] ?? item.new_status} ·{" "}
-                    {new Date(item.changed_at).toLocaleString()} · Staff{" "}
-                    {item.changed_by}
+
+              {/* Today's workload card */}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Today's workload</Text>
+                <View style={styles.workloadRow}>
+                  <Text style={styles.muted}>Scheduled queue</Text>
+                  <Text style={styles.workloadVal}>
+                    {scheduledJobs.length} job
+                    {scheduledJobs.length === 1 ? "" : "s"}
                   </Text>
-                ))}
-              </View>
-            )}
-            <Text style={styles.label}>Work documentation</Text>
-            <TouchableOpacity
-              disabled={job.status !== "in_progress"}
-              onPress={() => openStructured(job)}
-            >
-              <Text
-                style={[
-                  styles.docToggle,
-                  job.status !== "in_progress" && styles.muted,
-                ]}
-              >
-                {structuredJob === job.id
-                  ? "Hide documentation form"
-                  : "Open work, parts & labor form"}
-              </Text>
-            </TouchableOpacity>
-            {job.status === "completed_for_quality_check" && (
-              <Text style={styles.muted}>
-                Submitted for independent final inspection. Work is locked while
-                inspection is active.
-              </Text>
-            )}
-            {structuredJob === job.id && job.status === "in_progress" && (
-              <View style={styles.docBox}>
-                <Text style={styles.fieldLabel}>
-                  Select approved parts used
-                </Text>
-                {currentEstimateItems(job)
-                  .filter(
-                    (item: any) =>
-                      item.decision === "approved" && item.item_type === "part",
-                  )
-                  .map((item: any) => {
-                    const draft = partDrafts[item.id];
-                    return (
-                      <View key={item.id} style={styles.selectionCard}>
-                        <TouchableOpacity onPress={() => togglePart(item)}>
-                          <Text style={styles.noteButtonText}>
-                            {draft ? "✓ Selected" : "Select part"}
-                          </Text>
-                          <Text style={styles.noteText}>
-                            {item.description} · approved quantity{" "}
-                            {item.quantity}
-                          </Text>
-                        </TouchableOpacity>
-                        {draft ? (
-                          <TextInput
-                            value={draft.quantity}
-                            onChangeText={(quantity) =>
-                              setPartDrafts((current) => ({
-                                ...current,
-                                [item.id]: { ...current[item.id], quantity },
-                              }))
-                            }
-                            keyboardType="number-pad"
-                            style={styles.compactInput}
-                            placeholder="Quantity used"
-                            placeholderTextColor="#94A3B8"
-                          />
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                <Text style={styles.fieldLabel}>
-                  Select approved labor performed
-                </Text>
-                {currentEstimateItems(job)
-                  .filter(
-                    (item: any) =>
-                      item.decision === "approved" &&
-                      item.item_type === "labor",
-                  )
-                  .map((item: any) => {
-                    const draft = laborDrafts[item.id];
-                    return (
-                      <View key={item.id} style={styles.selectionCard}>
-                        <TouchableOpacity onPress={() => toggleLabor(item)}>
-                          <Text style={styles.noteButtonText}>
-                            {draft ? "✓ Selected" : "Select labor"}
-                          </Text>
-                          <Text style={styles.noteText}>
-                            {item.description}
-                          </Text>
-                        </TouchableOpacity>
-                        {draft ? (
-                          <>
-                            <TextInput
-                              value={draft.description}
-                              onChangeText={(description) =>
-                                setLaborDrafts((current) => ({
-                                  ...current,
-                                  [item.id]: {
-                                    ...current[item.id],
-                                    description,
-                                  },
-                                }))
-                              }
-                              style={styles.compactInput}
-                              placeholder="Describe work performed"
-                              placeholderTextColor="#94A3B8"
-                            />
-                            <TextInput
-                              value={draft.minutes}
-                              onChangeText={(minutes) =>
-                                setLaborDrafts((current) => ({
-                                  ...current,
-                                  [item.id]: { ...current[item.id], minutes },
-                                }))
-                              }
-                              keyboardType="number-pad"
-                              style={styles.compactInput}
-                              placeholder="Minutes worked"
-                              placeholderTextColor="#94A3B8"
-                            />
-                          </>
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                <Text style={styles.fieldLabel}>Previously recorded parts</Text>
-                {(job.parts_used || []).map((part: any) => (
-                  <Text style={styles.muted} key={part.id}>
-                    {part.part_name} × {part.quantity} · Estimate item{" "}
-                    {part.estimate_revision_item_id}
-                  </Text>
-                ))}
-                <Text style={styles.fieldLabel}>Previously recorded labor</Text>
-                {(job.labor_entries || []).map((entry: any) => (
-                  <Text style={styles.muted} key={entry.id}>
-                    {entry.description} · {entry.minutes_worked} min · Estimate
-                    item {entry.estimate_revision_item_id}
-                  </Text>
-                ))}
-                <Text style={styles.fieldLabel}>Inspection findings</Text>
-                <TextInput
-                  value={inspection}
-                  onChangeText={setInspection}
-                  multiline
-                  style={styles.noteInput}
-                  placeholder="What did you find?"
-                  placeholderTextColor="#94A3B8"
-                />
-                <Text style={styles.fieldLabel}>Completion summary</Text>
-                <TextInput
-                  value={workPerformed}
-                  onChangeText={setWorkPerformed}
-                  multiline
-                  style={styles.noteInput}
-                  placeholder="Describe the completed repair; explain if no parts or labor were required"
-                  placeholderTextColor="#94A3B8"
-                />
-                <Text style={styles.muted}>
-                  New rows are appended; existing work records are preserved.
-                  Select only approved items from the current estimate revision.
-                </Text>
-                <TouchableOpacity
-                  disabled={saving}
-                  style={[styles.saveButton, saving && styles.disabled]}
-                  onPress={() => saveStructured(job.id)}
-                >
-                  <Text style={styles.saveText}>
-                    {saving ? "Saving..." : "Save work documentation"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-            <Text style={styles.label}>Repair progress</Text>
-            {job.status === "in_progress" && !job.work_performed?.trim() && (
-              <Text style={styles.muted}>
-                Save a meaningful work summary before quality-inspection
-                handoff.
-              </Text>
-            )}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.statusRow}
-            >
-              {(nextStatuses[job.status] ?? []).map((status) => (
-                <TouchableOpacity
-                  disabled={
-                    saving ||
-                    (status === "completed_for_quality_check" &&
-                      !job.work_performed?.trim())
-                  }
-                  key={status}
-                  style={[
-                    styles.statusButton,
-                    (saving ||
-                      (status === "completed_for_quality_check" &&
-                        !job.work_performed?.trim())) &&
-                      styles.disabled,
-                  ]}
-                  onPress={() => changeStatus(job, status)}
-                >
-                  <Text style={styles.statusButtonText}>
-                    {status === "in_progress"
-                      ? "Start work"
-                      : status === "completed_for_quality_check"
-                        ? "Submit for quality inspection"
-                        : labels[status]}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            <TouchableOpacity
-              style={styles.noteButton}
-              onPress={() => setNoteJob(noteJob === job.id ? null : job.id)}
-            >
-              <Ionicons name="chatbubble-outline" size={16} color="#245FF2" />
-              <Text style={styles.noteButtonText}>Add note</Text>
-            </TouchableOpacity>
-            {noteJob === job.id && (
-              <View style={styles.noteComposer}>
-                <View style={styles.statusRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.statusButton,
-                      noteVisibility !== "internal" && {
-                        backgroundColor: "#E2E8F0",
-                      },
-                    ]}
-                    onPress={() => setNoteVisibility("internal")}
-                  >
-                    <Text
-                      style={[
-                        styles.statusButtonText,
-                        noteVisibility !== "internal" && { color: "#475569" },
-                      ]}
-                    >
-                      Internal
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.statusButton,
-                      noteVisibility !== "customer" && {
-                        backgroundColor: "#E2E8F0",
-                      },
-                    ]}
-                    onPress={() => setNoteVisibility("customer")}
-                  >
-                    <Text
-                      style={[
-                        styles.statusButtonText,
-                        noteVisibility !== "customer" && { color: "#475569" },
-                      ]}
-                    >
-                      Customer-visible
-                    </Text>
-                  </TouchableOpacity>
                 </View>
-                <TextInput
-                  value={note}
-                  onChangeText={setNote}
-                  placeholder={
-                    noteVisibility === "internal"
-                      ? "Internal workshop note (not shown to customers)"
-                      : "Describe the latest customer update"
-                  }
-                  placeholderTextColor="#94A3B8"
-                  multiline
-                  style={styles.noteInput}
-                />
+                <View style={styles.workloadRow}>
+                  <Text style={styles.muted}>QC returned for fix</Text>
+                  <Text
+                    style={[
+                      styles.workloadVal,
+                      qcReturnedJobs.length > 0 && { color: SF_COLORS.danger },
+                    ]}
+                  >
+                    {qcReturnedJobs.length}
+                  </Text>
+                </View>
+                <View style={styles.workloadRow}>
+                  <Text style={styles.muted}>Submitted for final QC</Text>
+                  <Text style={styles.workloadVal}>{submittedJobs.length}</Text>
+                </View>
+              </View>
+
+              {/* Next assigned work */}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Next assigned work</Text>
+                {nextJob ? (
+                  <>
+                    <Text style={styles.nextVehicle}>
+                      {nextJob.vehicle?.make} {nextJob.vehicle?.model} ·{" "}
+                      {nextJob.job_number}
+                    </Text>
+                    <Text style={styles.muted} numberOfLines={2}>
+                      {nextJob.complaint}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={styles.muted}>
+                    Your advisor will notify you when another job is assigned.
+                  </Text>
+                )}
                 <TouchableOpacity
-                  disabled={saving || !note.trim()}
-                  style={[
-                    styles.saveButton,
-                    (!note.trim() || saving) && styles.disabled,
-                  ]}
-                  onPress={() => saveNote(job.id)}
+                  style={styles.secondaryBtn}
+                  onPress={() => setTab("jobs")}
                 >
-                  <Text style={styles.saveText}>
-                    {saving ? "Saving..." : "Save note"}
+                  <Text style={styles.secondaryBtnText}>
+                    View assigned jobs ({jobs.length})
                   </Text>
                 </TouchableOpacity>
               </View>
-            )}
-            {job.notes?.map((item: any) => (
-              <View style={styles.note} key={item.id}>
-                <Text style={styles.noteButtonText}>
-                  {item.visibility === "internal"
-                    ? "Internal note"
-                    : "Customer-visible update"}
-                </Text>
-                <Text style={styles.noteText}>{item.note}</Text>
-                <Text style={styles.muted}>
-                  {item.author?.name || item.author?.email || "Workshop staff"}{" "}
-                  · {new Date(item.created_at).toLocaleString()}
-                </Text>
+            </>
+          ) : null}
+
+          {tab === "jobs" ? (
+            <>
+              <Text style={styles.screenTitle}>Assigned jobs</Text>
+              <Text style={styles.dateSubtitle}>
+                Tap a job to view scope, record parts & labor, or submit for QC.
+              </Text>
+
+              <View style={styles.searchBox}>
+                <Ionicons name="search" size={18} color={SF_COLORS.muted} />
+                <TextInput
+                  value={search}
+                  onChangeText={(value) => {
+                    setSearch(value);
+                    setPage(1);
+                  }}
+                  placeholder="Search job ID, vehicle, or plate..."
+                  placeholderTextColor="#94A3B8"
+                  style={styles.searchInput}
+                />
+                {search ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSearch("");
+                      setPage(1);
+                    }}
+                  >
+                    <Ionicons
+                      name="close-circle"
+                      size={18}
+                      color={SF_COLORS.muted}
+                    />
+                  </TouchableOpacity>
+                ) : null}
               </View>
-            ))}
-          </View>
-        ))
+
+              <View style={styles.segmentWrap}>
+                {(
+                  [
+                    ["active", `Active (${activeJobs.length})`],
+                    ["scheduled", `Scheduled (${scheduledJobs.length})`],
+                    ["submitted", `Submitted (${submittedJobs.length})`],
+                  ] as const
+                ).map(([key, label]) => (
+                  <TouchableOpacity
+                    key={key}
+                    style={[
+                      styles.segmentBtn,
+                      jobFilter === key && styles.segmentBtnActive,
+                    ]}
+                    onPress={() => {
+                      setJobFilter(key);
+                      setPage(1);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        jobFilter === key && styles.segmentTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {pagedJobs.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Ionicons
+                    name="clipboard-outline"
+                    size={40}
+                    color="#94A3B8"
+                  />
+                  <Text style={styles.emptyTitle}>No matching jobs</Text>
+                  <Text style={styles.muted}>
+                    Try switching the status tab or clearing your search.
+                  </Text>
+                </View>
+              ) : (
+                pagedJobs.map((job) => {
+                  const meta = statusMeta(job.status);
+                  const qcReturned = isQcReturnedJob(job);
+                  return (
+                    <TouchableOpacity
+                      key={job.id}
+                      style={[
+                        styles.jobCard,
+                        qcReturned && styles.jobCardReturned,
+                      ]}
+                      activeOpacity={0.85}
+                      onPress={() => setSelectedJobId(job.id)}
+                    >
+                      <View style={styles.jobCardTop}>
+                        <Text style={styles.jobCode}>
+                          {job.job_number} ·{" "}
+                          {job.vehicle?.plate_number || "No plate"}
+                        </Text>
+                        <View
+                          style={[styles.badge, { backgroundColor: meta.bg }]}
+                        >
+                          <Text
+                            style={[styles.badgeText, { color: meta.color }]}
+                          >
+                            {meta.label}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.jobVehicle}>
+                        {job.vehicle?.year} {job.vehicle?.make}{" "}
+                        {job.vehicle?.model}
+                      </Text>
+                      <Text style={styles.muted} numberOfLines={2}>
+                        {job.complaint || "No concern noted."}
+                      </Text>
+                      {qcReturned ? (
+                        <View style={styles.qcAlertPill}>
+                          <Ionicons
+                            name="alert-circle"
+                            size={15}
+                            color={SF_COLORS.danger}
+                          />
+                          <Text style={styles.qcAlertText}>
+                            Returned from QC · corrections required
+                          </Text>
+                        </View>
+                      ) : null}
+                      <View style={styles.jobCardFooter}>
+                        <Text style={styles.scopeCount}>
+                          {approvedEstimateItems(job).length} approved items
+                        </Text>
+                        <Text style={styles.openLink}>Open assigned job →</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+
+              {filteredJobs.length > PAGE_SIZE ? (
+                <View style={styles.paginationBar}>
+                  <Text style={styles.muted}>
+                    Showing {(safePage - 1) * PAGE_SIZE + 1}–
+                    {Math.min(safePage * PAGE_SIZE, filteredJobs.length)} of{" "}
+                    {filteredJobs.length}
+                  </Text>
+                  <View style={styles.pageBtns}>
+                    <TouchableOpacity
+                      disabled={safePage <= 1}
+                      style={[
+                        styles.pageBtn,
+                        safePage <= 1 && styles.disabled,
+                      ]}
+                      onPress={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      <Text style={styles.pageBtnText}>Prev</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      disabled={safePage >= pageCount}
+                      style={[
+                        styles.pageBtn,
+                        safePage >= pageCount && styles.disabled,
+                      ]}
+                      onPress={() => setPage((p) => Math.min(pageCount, p + 1))}
+                    >
+                      <Text style={styles.pageBtnText}>Next</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : null}
+            </>
+          ) : null}
+
+          {tab === "updates" ? (
+            <>
+              <Text style={styles.screenTitle}>Workshop updates</Text>
+              <Text style={styles.dateSubtitle}>
+                QC feedback and assignment alerts.
+              </Text>
+
+              {qcReturnedJobs.length > 0 ? (
+                <>
+                  <Text style={styles.sectionHeading}>
+                    Action required · QC returned
+                  </Text>
+                  {qcReturnedJobs.map((job) => (
+                    <TouchableOpacity
+                      key={job.id}
+                      style={styles.returnedAlertCard}
+                      onPress={() => setSelectedJobId(job.id)}
+                    >
+                      <Text style={styles.returnedTitle}>
+                        {job.job_number} · {job.vehicle?.make}{" "}
+                        {job.vehicle?.model}
+                      </Text>
+                      <Text style={styles.returnedDesc}>
+                        Failed QC Attempt #
+                        {job.quality_inspections?.[0]?.attempt_number}. Tap to
+                        review failed checks.
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </>
+              ) : null}
+
+              <Text style={styles.sectionHeading}>
+                Notifications ({unreadNotifs} unread)
+              </Text>
+              {notifications.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Ionicons
+                    name="notifications-outline"
+                    size={38}
+                    color="#94A3B8"
+                  />
+                  <Text style={styles.emptyTitle}>No alerts yet</Text>
+                  <Text style={styles.muted}>
+                    New job assignments and QC updates will appear here.
+                  </Text>
+                </View>
+              ) : (
+                notifications.map((item) => (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={[
+                      styles.notifCard,
+                      !item.read_at && styles.notifUnread,
+                    ]}
+                    onPress={() => void markRead(item)}
+                  >
+                    <View style={styles.notifIconBox}>
+                      <Ionicons
+                        name={
+                          item.read_at
+                            ? "notifications-outline"
+                            : "notifications"
+                        }
+                        size={19}
+                        color={SF_COLORS.blue}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.notifMessage}>{item.message}</Text>
+                      <Text style={styles.muted}>
+                        {new Date(item.created_at).toLocaleString()}
+                      </Text>
+                    </View>
+                    {!item.read_at ? <View style={styles.unreadDot} /> : null}
+                  </TouchableOpacity>
+                ))
+              )}
+            </>
+          ) : null}
+        </ScrollView>
       )}
-    </ScrollView>
+
+      {/* Bottom Tab Bar */}
+      <View style={styles.bottomBar}>
+        {(
+          [
+            ["today", "Today", "today", "today-outline"],
+            ["jobs", "Jobs", "clipboard", "clipboard-outline"],
+            ["updates", "Updates", "notifications", "notifications-outline"],
+            ["profile", "Profile", "person", "person-outline"],
+          ] as const
+        ).map(([key, label, activeIcon, idleIcon]) => {
+          const active = tab === key;
+          const badgeCount =
+            key === "updates" ? unreadNotifs + qcReturnedJobs.length : 0;
+          return (
+            <TouchableOpacity
+              key={key}
+              style={styles.bottomTab}
+              onPress={() => setTab(key)}
+            >
+              <View>
+                <Ionicons
+                  name={(active ? activeIcon : idleIcon) as any}
+                  size={22}
+                  color={active ? SF_COLORS.blue : SF_COLORS.muted}
+                />
+                {badgeCount > 0 ? <View style={styles.tabDot} /> : null}
+              </View>
+              <Text
+                style={[styles.bottomLabel, active && styles.bottomLabelActive]}
+              >
+                {label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <MechanicJobDetailModal
+        visible={Boolean(selectedJob)}
+        job={selectedJob}
+        onClose={() => setSelectedJobId(null)}
+        onRefresh={load}
+        onDoneToToday={() => {
+          setSelectedJobId(null);
+          setTab("today");
+        }}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#EEF4F8" },
-  content: { padding: 22, paddingBottom: 44 },
+  shell: { flex: 1, backgroundColor: SF_COLORS.bg },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F3F8FC",
+    backgroundColor: SF_COLORS.bg,
   },
-  header: {
+  loadingText: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 12 },
+  appBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#FFFFFF",
+    paddingTop: 48,
+    paddingBottom: 12,
+    paddingHorizontal: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: SF_COLORS.border,
+  },
+  appBarLeft: { flexDirection: "row", alignItems: "center", gap: 8 },
+  appBarTitle: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 21,
+    lineHeight: 28,
+    color: SF_COLORS.navy,
+  },
+  appBarRight: { flexDirection: "row", alignItems: "center", gap: 10 },
+  roleBadge: {
+    backgroundColor: SF_COLORS.bg,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  roleBadgeText: { ...SF_TYPE.kicker, color: SF_COLORS.muted },
+  logoutBtn: { padding: 4 },
+  screen: { flex: 1 },
+  content: { padding: 20, paddingBottom: 32 },
+  greeting: { ...SF_TYPE.heroTitle, color: SF_COLORS.text },
+  screenTitle: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  dateSubtitle: {
+    ...SF_TYPE.secondary,
+    color: SF_COLORS.muted,
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  errorBox: {
+    backgroundColor: SF_COLORS.dangerSoft,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16,
+  },
+  errorText: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.danger },
+  retryText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue, marginTop: 8 },
+  kpiRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 14,
+  },
+  kpiNum: {
+    fontFamily: SF_FONTS.extrabold,
+    fontSize: 24,
+    lineHeight: 30,
+    color: SF_COLORS.text,
+  },
+  kpiLabel: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 2 },
+  heroCard: {
+    backgroundColor: SF_COLORS.navy,
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 14,
+  },
+  heroTop: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 18,
-    backgroundColor: "#101D32",
-    marginHorizontal: -22,
-    marginTop: -22,
-    paddingHorizontal: 22,
-    paddingTop: 24,
-    paddingBottom: 20,
+    alignItems: "center",
+    gap: 8,
   },
-  kicker: {
-    color: "#8FB2FF",
-    ...SF_TYPE.kicker,
+  heroKicker: { ...SF_TYPE.kicker, color: "#93B4F8" },
+  heroBadge: {
+    backgroundColor: SF_COLORS.blueSoft,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  title: { color: "#FFFFFF", ...SF_TYPE.heroTitle, marginTop: 4 },
-  subtitle: { color: "#C8D5E8", ...SF_TYPE.secondary, marginTop: 4 },
+  heroBadgeText: { ...SF_TYPE.badge, color: SF_COLORS.blue },
+  heroVehicle: { ...SF_TYPE.screenTitle, color: "#FFFFFF", marginTop: 10 },
+  heroMeta: { ...SF_TYPE.mono, color: "#B8C7DE", marginTop: 3 },
+  heroComplaint: { ...SF_TYPE.secondary, color: "#D7E3F2", marginTop: 10 },
+  heroScopePill: {
+    alignSelf: "flex-start",
+    backgroundColor: "rgba(255,255,255,0.1)",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginTop: 12,
+  },
+  heroScopeText: { ...SF_TYPE.caption, color: "#FFFFFF" },
+  heroBtn: {
+    backgroundColor: SF_COLORS.blue,
+    borderRadius: 10,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 14,
+  },
+  heroBtnText: { ...SF_TYPE.button, color: "#FFFFFF" },
   card: {
-    backgroundColor: "#fff",
-    borderColor: SF_COLORS.border,
-    borderWidth: 1,
+    backgroundColor: "#FFFFFF",
     borderRadius: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
     padding: 16,
     marginBottom: 14,
   },
-  row: {
+  cardTitle: { ...SF_TYPE.cardTitle, color: SF_COLORS.text, marginBottom: 8 },
+  workloadRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    paddingVertical: 5,
   },
-  job: { color: SF_COLORS.muted, ...SF_TYPE.monoBold },
-  badge: {
-    backgroundColor: "#EAF0FF",
-    borderRadius: 20,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-  },
-  badgeText: { color: "#245FF2", ...SF_TYPE.badge },
-  vehicle: { color: SF_COLORS.text, ...SF_TYPE.sectionTitle, marginTop: 15 },
-  muted: { color: SF_COLORS.muted, ...SF_TYPE.secondary, marginTop: 4 },
-  label: { color: SF_COLORS.muted, ...SF_TYPE.kicker, marginTop: 16 },
-  fieldLabel: {
-    color: SF_COLORS.muted,
+  workloadVal: {
     ...SF_TYPE.label,
-    marginTop: 10,
+    fontFamily: SF_FONTS.bold,
+    color: SF_COLORS.text,
   },
-  complaint: { color: SF_COLORS.text, ...SF_TYPE.body, fontSize: 15, lineHeight: 22, marginTop: 5 },
-  docToggle: {
-    color: "#245FF2",
-    ...SF_TYPE.buttonSmall,
-    marginTop: 8,
+  nextVehicle: {
+    ...SF_TYPE.bodySemiBold,
+    color: SF_COLORS.text,
+    marginBottom: 4,
   },
-  docBox: {
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted },
+  secondaryBtn: {
+    marginTop: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
     backgroundColor: "#F8FAFC",
-    borderRadius: 10,
-    marginTop: 10,
-    padding: 12,
-  },
-  selectionCard: {
-    backgroundColor: "#FFFFFF",
-    borderColor: "#D8E2EF",
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 8,
-    padding: 12,
-  },
-  compactInput: {
-    backgroundColor: "#FFFFFF",
-    borderColor: "#D8E2EF",
-    borderRadius: 8,
-    borderWidth: 1,
-    color: SF_COLORS.text,
-    ...SF_TYPE.input,
-    fontSize: 15,
-    marginTop: 8,
-    padding: 10,
-  },
-  failBox: {
-    backgroundColor: "#FEF2F2",
-    borderColor: "#FECACA",
-    borderWidth: 1,
-    borderRadius: 10,
-    marginTop: 10,
-    padding: 12,
-  },
-  failTitle: { color: "#991B1B", ...SF_TYPE.label, fontFamily: SF_FONTS.extrabold },
-  failText: { color: "#7F1D1D", ...SF_TYPE.secondary, marginTop: 5 },
-  statusRow: { gap: 8, paddingTop: 8 },
-  statusButton: {
-    backgroundColor: "#245FF2",
-    borderRadius: 8,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-  },
-  statusButtonText: { color: "#fff", ...SF_TYPE.buttonSmall, fontSize: 13 },
-  noteButton: {
+    height: 44,
     alignItems: "center",
-    flexDirection: "row",
-    gap: 7,
-    marginTop: 17,
+    justifyContent: "center",
   },
-  noteButtonText: { color: "#245FF2", ...SF_TYPE.buttonSmall },
-  noteComposer: { marginTop: 10 },
-  noteInput: {
-    backgroundColor: "#FFF",
-    borderColor: SF_COLORS.border,
-    borderRadius: 8,
-    borderWidth: 1,
-    color: SF_COLORS.text,
-    ...SF_TYPE.input,
-    minHeight: 68,
-    padding: 11,
-    textAlignVertical: "top",
-  },
-  singleInput: {
-    backgroundColor: "#FFF",
-    borderColor: SF_COLORS.border,
-    borderRadius: 8,
-    borderWidth: 1,
-    color: SF_COLORS.text,
-    ...SF_TYPE.input,
-    padding: 11,
-  },
-  saveButton: {
-    alignSelf: "flex-end",
-    backgroundColor: SF_COLORS.text,
-    borderRadius: 8,
-    marginTop: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  saveText: { color: "#fff", ...SF_TYPE.buttonSmall, fontSize: 13 },
-  disabled: { opacity: 0.5 },
-  note: {
-    backgroundColor: "#F3F6FA",
-    borderRadius: 8,
-    marginTop: 9,
-    padding: 11,
-  },
-  noteText: { color: SF_COLORS.text, ...SF_TYPE.secondary },
-  empty: {
-    alignItems: "center",
-    backgroundColor: "#fff",
-    borderColor: SF_COLORS.border,
+  secondaryBtnText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.text },
+  emptyCard: {
+    backgroundColor: "#FFFFFF",
     borderRadius: 14,
     borderWidth: 1,
-    padding: 38,
+    borderColor: SF_COLORS.border,
+    padding: 32,
+    alignItems: "center",
+    marginBottom: 14,
   },
   emptyTitle: {
-    color: SF_COLORS.text,
     ...SF_TYPE.sectionTitle,
-    marginTop: 13,
+    color: SF_COLORS.text,
+    marginTop: 12,
+    marginBottom: 4,
   },
-  error: {
-    backgroundColor: "#FEF2F2",
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 48,
+    marginBottom: 12,
+  },
+  searchInput: { flex: 1, ...SF_TYPE.input, color: SF_COLORS.text },
+  segmentWrap: {
+    flexDirection: "row",
+    backgroundColor: "#E2E8F0",
     borderRadius: 10,
+    padding: 3,
     marginBottom: 14,
-    padding: 12,
   },
-  errorText: { color: "#B91C1C", ...SF_TYPE.secondaryMedium },
-  retry: { color: "#245FF2", ...SF_TYPE.buttonSmall, marginTop: 8 },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    alignItems: "center",
+    borderRadius: 8,
+  },
+  segmentBtnActive: { backgroundColor: "#FFFFFF" },
+  segmentText: { ...SF_TYPE.caption, color: SF_COLORS.muted },
+  segmentTextActive: { color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
+  jobCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 16,
+    marginBottom: 12,
+  },
+  jobCardReturned: { borderColor: "#FCA5A5" },
+  jobCardTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  jobCode: { ...SF_TYPE.monoBold, color: SF_COLORS.muted, flex: 1 },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeText: { ...SF_TYPE.badge },
+  jobVehicle: {
+    ...SF_TYPE.sectionTitle,
+    color: SF_COLORS.text,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  qcAlertPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: SF_COLORS.dangerSoft,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginTop: 10,
+  },
+  qcAlertText: {
+    ...SF_TYPE.caption,
+    fontFamily: SF_FONTS.bold,
+    color: SF_COLORS.danger,
+  },
+  jobCardFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+  },
+  scopeCount: { ...SF_TYPE.caption, color: SF_COLORS.muted },
+  openLink: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  paginationBar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 6,
+  },
+  pageBtns: { flexDirection: "row", gap: 8 },
+  pageBtn: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  pageBtnText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.text },
+  disabled: { opacity: 0.45 },
+  sectionHeading: {
+    ...SF_TYPE.cardTitle,
+    color: SF_COLORS.text,
+    marginTop: 6,
+    marginBottom: 10,
+  },
+  returnedAlertCard: {
+    backgroundColor: SF_COLORS.dangerSoft,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 12,
+  },
+  returnedTitle: {
+    ...SF_TYPE.bodySemiBold,
+    fontFamily: SF_FONTS.bold,
+    color: SF_COLORS.danger,
+  },
+  returnedDesc: { ...SF_TYPE.secondary, color: "#7F1D1D", marginTop: 4 },
+  notifCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 10,
+  },
+  notifUnread: { borderColor: "#93C5FD", backgroundColor: "#F8FBFF" },
+  notifIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: SF_COLORS.blueSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  notifMessage: {
+    ...SF_TYPE.secondaryMedium,
+    fontFamily: SF_FONTS.semibold,
+    color: SF_COLORS.text,
+  },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: SF_COLORS.blue,
+  },
+  bottomBar: {
+    flexDirection: "row",
+    height: 68,
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1,
+    borderTopColor: SF_COLORS.border,
+    paddingTop: 8,
+    paddingBottom: 8,
+  },
+  bottomTab: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3 },
+  bottomLabel: { ...SF_TYPE.caption, fontSize: 12, color: SF_COLORS.muted },
+  bottomLabelActive: { color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
+  tabDot: {
+    position: "absolute",
+    top: -2,
+    right: -4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: SF_COLORS.danger,
+  },
 });
