@@ -541,9 +541,18 @@ export default function AdminAppointments() {
                       </button>
                       <button
                         disabled={saving}
-                        onClick={() =>
-                          action(() => staffApi.cancelAppointment(selected.id))
-                        }
+                        onClick={() => {
+                          const reason = window.prompt(
+                            "Reason for cancelling this appointment:",
+                          );
+                          if (reason?.trim())
+                            action(() =>
+                              staffApi.cancelAppointment(
+                                selected.id,
+                                reason.trim(),
+                              ),
+                            );
+                        }}
                         className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600"
                       >
                         Cancel
