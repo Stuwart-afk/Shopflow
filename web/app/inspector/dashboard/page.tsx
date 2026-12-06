@@ -131,6 +131,14 @@ export default function InspectorDashboard() {
                   >
                     Open inspection report
                   </Link>
+                  {["completed_for_quality_check", "quality_check"].includes(job.status) && (
+                    <Link
+                      href={`/inspector/quality/${job.id}`}
+                      className="mt-4 ml-2 inline-block rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white"
+                    >
+                      {job.status === "quality_check" ? "Continue final inspection" : "Start final inspection"}
+                    </Link>
+                  )}
                 </article>
               ))}
             </div>
