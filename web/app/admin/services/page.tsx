@@ -1,408 +1,126 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { staffApi } from "@/lib/api";
 import StaffFrame from "@/components/StaffFrame";
 
-const emptyForm = {
-  name: "",
-  description: "",
-  estimated_duration_minutes: 60,
-  is_active: true,
-};
-const categoryFor = (name: string) =>
-  /brake|wheel|tire/i.test(name)
-    ? "Brakes / wheels"
-    : /oil|maintenance|service/i.test(name)
-      ? "Maintenance"
-      : /ac|diagnos/i.test(name)
-        ? "Diagnostics"
-        : "General";
+type Tab = "services" | "parts" | "categories";
+type RecordMap = Record<string, any>;
+
+const blankService = { name: "", category_id: "", description: "", labor_price: "0.00", estimated_duration_minutes: 60, is_active: true, image_url: "" };
+const blankPart = { name: "", description: "", part_number: "", unit_price: "0.00", is_active: true, image_url: "" };
+const blankCategory = { name: "", description: "", is_active: true };
 
 export default function ServicesPage() {
-  const [rows, setRows] = useState<any[]>([]);
+  const [tab, setTab] = useState<Tab>("services");
+  const [services, setServices] = useState<RecordMap[]>([]);
+  const [parts, setParts] = useState<RecordMap[]>([]);
+  const [categories, setCategories] = useState<RecordMap[]>([]);
   const [selectedId, setSelectedId] = useState("");
-  const [form, setForm] = useState<any>(emptyForm);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [form, setForm] = useState<RecordMap>(blankService);
   const [creating, setCreating] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
-  const [availability, setAvailability] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [sort, setSort] = useState("name");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const pageSize = 5;
+  const [history, setHistory] = useState<RecordMap[] | null>(null);
+  const [historyTitle, setHistoryTitle] = useState("");
+  const [priceDialog, setPriceDialog] = useState<RecordMap | null>(null);
+  const [priceReason, setPriceReason] = useState("");
 
   const load = async () => {
     setLoading(true);
     try {
       setError("");
-      const data = await staffApi.servicesAll();
-      setRows(data);
-      setSelectedId((current) => current || data[0]?.id || "");
+      const [serviceData, partData, categoryData] = await Promise.all([
+        staffApi.servicesAll(), staffApi.partsAll(), staffApi.serviceCategoriesAll(),
+      ]);
+      setServices(serviceData); setParts(partData); setCategories(categoryData);
     } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to load services.");
-    } finally {
-      setLoading(false);
-    }
+      setError(e?.response?.data?.message || "Unable to load catalog data.");
+    } finally { setLoading(false); }
   };
-  useEffect(() => {
-    load();
-  }, []);
-  const filtered = useMemo(
-    () =>
-      rows.filter((row) => {
-        const haystack = `${row.name} ${row.description || ""}`.toLowerCase();
-        return (
-          haystack.includes(search.toLowerCase()) &&
-          (availability === "all" ||
-            availability === (row.is_active ? "active" : "inactive"))
-        );
-      }),
-    [rows, search, availability],
-  );
+  useEffect(() => { load(); }, []);
+  useEffect(() => { setPage(1); setSelectedIds([]); }, [tab, search, status, categoryFilter, pageSize]);
+
+  const source = tab === "services" ? services : tab === "parts" ? parts : categories;
+  const filtered = useMemo(() => source.filter((row) => {
+    const haystack = `${row.name} ${row.description || ""} ${row.part_number || ""}`.toLowerCase();
+    const matchesSearch = haystack.includes(search.toLowerCase());
+    const matchesStatus = status === "all" || (row.is_active ? "active" : "inactive") === status;
+    const matchesCategory = tab !== "services" || categoryFilter === "all" || row.category_id === categoryFilter;
+    return matchesSearch && matchesStatus && matchesCategory;
+  }).sort((a, b) => sort === "status" ? Number(b.is_active) - Number(a.is_active) : String(a.name).localeCompare(String(b.name))), [source, search, status, categoryFilter, sort, tab]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const selected = creating
-    ? form
-    : rows.find((row) => row.id === selectedId) || filtered[0];
-  useEffect(() => {
-    setPage((current) => Math.min(current, pageCount));
-  }, [pageCount]);
-  useEffect(() => {
-    if (!creating && selected)
-      setForm({
-        name: selected.name,
-        description: selected.description || "",
-        estimated_duration_minutes: selected.estimated_duration_minutes,
-        is_active: selected.is_active,
-      });
-  }, [selectedId, rows, creating]);
+  const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const selected = source.find((row) => row.id === selectedId) as RecordMap;
 
   const beginCreate = () => {
-    setCreating(true);
-    setForm(emptyForm);
-    setError("");
-    setSuccess("");
+    setCreating(true); setSelectedId(""); setError(""); setSuccess("");
+    setForm(tab === "services" ? { ...blankService, category_id: categories[0]?.id || "" } : tab === "parts" ? { ...blankPart } : { ...blankCategory });
   };
+  const selectRow = (row: RecordMap) => {
+    setCreating(false); setSelectedId(row.id); setError("");
+    setForm(tab === "services" ? { ...blankService, ...row, labor_price: String(row.labor_price || "0.00") } : tab === "parts" ? { ...blankPart, ...row, unit_price: String(row.unit_price || "0.00") } : { ...blankCategory, ...row });
+  };
+  const validMoney = (value: unknown) => /^\d+(\.\d{1,2})?$/.test(String(value));
   const save = async () => {
-    if (!form.name.trim() || Number(form.estimated_duration_minutes) < 15) {
-      setError("Enter a service name and a duration of at least 15 minutes.");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    setSuccess("");
+    if (!form.name?.trim()) return setError("Name is required.");
+    if (tab === "services" && (!form.category_id || !validMoney(form.labor_price) || Number(form.estimated_duration_minutes) < 15)) return setError("Choose a category, enter a valid price, and use at least 15 minutes.");
+    if (tab === "parts" && !validMoney(form.unit_price)) return setError("Enter a valid unit price with up to two decimals.");
+    setSaving(true); setError(""); setSuccess("");
     try {
-      if (creating) {
-        const created = await staffApi.createService({
-          ...form,
-          name: form.name.trim(),
-          estimated_duration_minutes: Number(form.estimated_duration_minutes),
-        });
-        setCreating(false);
-        setSelectedId(created.id);
-        setSuccess("Service created.");
-      } else {
-        await staffApi.updateService(selected.id, {
-          ...form,
-          name: form.name.trim(),
-          estimated_duration_minutes: Number(form.estimated_duration_minutes),
-        });
-        setSuccess(`${form.name} saved.`);
+      const payload = { ...form, name: form.name.trim(), ...(tab === "services" ? { labor_price: String(form.labor_price), estimated_duration_minutes: Number(form.estimated_duration_minutes) } : tab === "parts" ? { unit_price: String(form.unit_price) } : {}) };
+      if (tab === "services") creating ? await staffApi.createService(payload) : await staffApi.updateService(selectedId, payload);
+      if (tab === "parts") creating ? await staffApi.createPart(payload) : await staffApi.updatePart(selectedId, payload);
+      if (tab === "categories") creating ? await staffApi.createServiceCategory(payload) : await staffApi.updateServiceCategory(selectedId, payload);
+      setCreating(false); setSuccess(`${tab.slice(0, -1)} ${creating ? "created" : "saved"}.`); await load();
+    } catch (e: any) { setError(e?.response?.data?.message || "Unable to save catalog record."); } finally { setSaving(false); }
+  };
+  const bulkStatus = async (is_active: boolean) => {
+    if (!selectedIds.length) return;
+    setSaving(true); setError("");
+    try {
+      for (const id of selectedIds) {
+        const row = source.find((item) => item.id === id); if (!row) continue;
+        if (tab === "services") await staffApi.updateService(id, { name: row.name, category_id: row.category_id, description: row.description || undefined, labor_price: String(row.labor_price), estimated_duration_minutes: row.estimated_duration_minutes, image_url: row.image_url || undefined, is_active });
+        if (tab === "parts") await staffApi.updatePart(id, { name: row.name, description: row.description || undefined, part_number: row.part_number || undefined, unit_price: String(row.unit_price), image_url: row.image_url || undefined, is_active });
+        if (tab === "categories") await staffApi.updateServiceCategory(id, { name: row.name, description: row.description || undefined, is_active });
       }
-      await load();
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to save service.");
-    } finally {
-      setSaving(false);
-    }
+      setSelectedIds([]); setSuccess(`${selectedIds.length} record(s) updated.`); await load();
+    } catch (e: any) { setError(e?.response?.data?.message || "Bulk update failed."); } finally { setSaving(false); }
+  };
+  const showHistory = async (row: RecordMap) => {
+    try { const data = tab === "services" ? await staffApi.servicePriceHistory(row.id) : await staffApi.partPriceHistory(row.id); setHistory(data); setHistoryTitle(`${row.name} price history`); } catch (e: any) { setError(e?.response?.data?.message || "Unable to load price history."); }
+  };
+  const changePrice = async () => {
+    const newPrice = tab === "services" ? form.labor_price : form.unit_price;
+    if (!priceDialog || !priceReason.trim() || !validMoney(newPrice)) return setError("A valid new price and reason are required.");
+    try { if (tab === "services") await staffApi.changeServicePrice(priceDialog.id, { price: String(newPrice), reason: priceReason.trim() }); else await staffApi.changePartPrice(priceDialog.id, { price: String(newPrice), reason: priceReason.trim() }); setPriceDialog(null); setPriceReason(""); setSuccess("Price changed and recorded in immutable history."); await load(); } catch (e: any) { setError(e?.response?.data?.message || "Unable to change price."); }
   };
 
-  return (
-    <StaffFrame role="admin" active="Services">
-      <main className="sf-page min-h-full bg-[#f3f8fc] p-5 lg:p-8 xl:p-10">
-        <div className="flex flex-wrap items-end justify-between gap-5">
-          <div>
-            <div className="sf-kicker">A04 / owner operations</div>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight">
-              Service catalog
-            </h1>
-            <p className="mt-2 text-sm text-slate-500">
-              Manage bookable services and duration rules. Historical jobs keep
-              their original service details.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={beginCreate}
-            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
-          >
-            + Add service
-          </button>
-        </div>
-        {error && (
-          <div className="mt-5 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-        {success && (
-          <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-700">
-            {success}
-          </div>
-        )}
-        <section className="mt-7 grid gap-3 md:grid-cols-2">
-          <label className="text-[11px] font-bold text-slate-500">
-            Search services
-            <input
-              aria-label="Search services"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              className="sf-input mt-2 w-full p-3 text-sm"
-              placeholder="Search service name or description"
-            />
-          </label>
-          <label className="text-[11px] font-bold text-slate-500">
-            Availability
-            <select
-              aria-label="Filter service availability"
-              value={availability}
-              onChange={(e) => {
-                setAvailability(e.target.value);
-                setPage(1);
-              }}
-              className="sf-input mt-2 w-full p-3 text-sm"
-            >
-              <option value="all">Active & inactive</option>
-              <option value="active">Active only</option>
-              <option value="inactive">Inactive only</option>
-            </select>
-          </label>
-        </section>
-        <section className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,.75fr)]">
-          <div className="sf-card overflow-hidden">
-            <div className="p-5">
-              <h2 className="text-sm font-bold">Services</h2>
-              <p className="mt-1 text-xs text-slate-500">
-                {rows.length} services ·{" "}
-                {rows.filter((row) => row.is_active).length} active ·{" "}
-                {rows.filter((row) => !row.is_active).length} inactive
-              </p>
-            </div>
-            <div className="hidden grid-cols-[1.4fr_1fr_120px_100px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid">
-              <span>SERVICE</span>
-              <span>CATEGORY</span>
-              <span>DURATION</span>
-              <span>STATE</span>
-            </div>
-            {loading ? (
-              <div className="p-8 text-sm text-slate-500">
-                Loading services...
-              </div>
-            ) : paginated.length === 0 ? (
-              <div className="p-8 text-sm text-slate-500">
-                No services match the selected filters.
-              </div>
-            ) : (
-              paginated.map((row) => (
-                <button
-                  type="button"
-                  key={row.id}
-                  onClick={() => {
-                    setCreating(false);
-                    setSelectedId(row.id);
-                  }}
-                  className={`grid w-full grid-cols-1 gap-2 border-t border-slate-100 px-5 py-4 text-left text-xs md:grid-cols-[1.4fr_1fr_120px_100px] md:items-center ${selected?.id === row.id && !creating ? "bg-blue-50" : "bg-white"} hover:bg-blue-50`}
-                >
-                  <span className="font-bold text-blue-600">
-                    {row.name}
-                    <small className="mt-1 block font-normal text-slate-500">
-                      {row.description || "No description recorded"}
-                    </small>
-                  </span>
-                  <span>{categoryFor(row.name)}</span>
-                  <span>{row.estimated_duration_minutes} min</span>
-                  <span
-                    className={
-                      row.is_active
-                        ? "sf-status sf-status-success"
-                        : "sf-status"
-                    }
-                  >
-                    {row.is_active ? "Active" : "Inactive"}
-                  </span>
-                </button>
-              ))
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
-              <span className="text-slate-500">
-                Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}–
-                {Math.min(page * pageSize, filtered.length)} of{" "}
-                {filtered.length}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((value) => Math.max(1, value - 1))}
-                  className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
-                >
-                  Previous
-                </button>
-                <span className="rounded bg-blue-600 px-3 py-1.5 font-bold text-white">
-                  Page {page} of {pageCount}
-                </span>
-                <button
-                  type="button"
-                  disabled={page >= pageCount}
-                  onClick={() =>
-                    setPage((value) => Math.min(pageCount, value + 1))
-                  }
-                  className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          </div>
-          <aside className="sf-card p-5">
-            <h2 className="text-lg font-bold">
-              {creating ? "Add service" : "Edit service"}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              {creating
-                ? "New bookable service"
-                : selected
-                  ? `Selected · ${selected.name}`
-                  : "Select a service to edit its details."}
-            </p>
-            {(creating || selected) && (
-              <>
-                <span
-                  className={`mt-4 inline-flex ${form.is_active ? "sf-status sf-status-success" : "sf-status"}`}
-                >
-                  {form.is_active
-                    ? "Active · Bookable"
-                    : "Inactive · Hidden from bookings"}
-                </span>
-                <label className="mt-5 block text-xs font-bold text-slate-600">
-                  Service name *
-                  <input
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    className="sf-input mt-2 w-full p-3 text-sm"
-                  />
-                </label>
-                <label className="mt-4 block text-xs font-bold text-slate-600">
-                  Category
-                  <div className="sf-input mt-2 w-full p-3 text-sm text-slate-600">
-                    {categoryFor(form.name)}
-                  </div>
-                </label>
-                <label className="mt-4 block text-xs font-bold text-slate-600">
-                  Description
-                  <textarea
-                    rows={4}
-                    value={form.description}
-                    onChange={(e) =>
-                      setForm({ ...form, description: e.target.value })
-                    }
-                    className="sf-input mt-2 w-full p-3 text-sm"
-                  />
-                </label>
-                <label className="mt-4 block text-xs font-bold text-slate-600">
-                  Estimated duration *
-                  <input
-                    type="number"
-                    min={15}
-                    value={form.estimated_duration_minutes}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        estimated_duration_minutes: Number(e.target.value),
-                      })
-                    }
-                    className="sf-input mt-2 w-full p-3 text-sm"
-                  />
-                </label>
-                <p className="mt-2 text-[11px] text-slate-500">
-                  Used for appointment availability and capacity checks.
-                </p>
-                <label className="mt-4 flex items-center justify-between text-xs font-bold text-slate-600">
-                  Available for new bookings
-                  <input
-                    type="checkbox"
-                    checked={form.is_active}
-                    onChange={(e) =>
-                      setForm({ ...form, is_active: e.target.checked })
-                    }
-                    className="h-5 w-5 accent-blue-600"
-                  />
-                </label>
-                <div className="mt-5 rounded-lg bg-blue-50 p-3 text-xs text-blue-700">
-                  Service descriptions are customer-visible. Repair estimates
-                  and approvals are handled on the job record.
-                </div>
-                <div className="mt-5 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={save}
-                    disabled={saving}
-                    className="sf-primary flex-1 rounded-lg px-3 py-2.5 text-xs font-bold"
-                  >
-                    {saving ? "Saving..." : "Save service"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCreating(false);
-                      setSuccess("");
-                    }}
-                    className="rounded-lg border border-slate-200 px-4 py-2.5 text-xs font-bold"
-                  >
-                    Cancel
-                  </button>
-                </div>
-                <p className="mt-4 text-[11px] leading-5 text-slate-500">
-                  Inactive services preserve appointment and repair history but
-                  are hidden from new customer bookings.
-                </p>
-              </>
-            )}
-          </aside>
-        </section>
-        <section className="sf-card mt-5 p-5">
-          <h2 className="text-sm font-bold">Booking validation</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            How service settings are applied
-          </p>
-          <div className="mt-4 space-y-3 text-xs">
-            <Detail
-              label="Duration"
-              value="Reserves service capacity for the full estimated time"
-            />
-            <Detail
-              label="Working hours"
-              value="Must fit before lunch closure or end of day"
-            />
-            <Detail
-              label="Approval"
-              value="A bookable service does not authorize extra repair work"
-            />
-          </div>
-        </section>
-      </main>
-    </StaffFrame>
-  );
+  const money = (row: RecordMap) => tab === "services" ? `₱${Number(row.labor_price || 0).toFixed(2)}` : `₱${Number(row.unit_price || 0).toFixed(2)}`;
+  const activeCount = source.filter((row) => row.is_active).length;
+  const inactiveCount = source.length - activeCount;
+  return <StaffFrame role="admin" active="Services"><main className="sf-page min-h-full bg-[#f3f8fc] p-5 lg:p-8 xl:p-10">
+    <div className="flex flex-wrap items-end justify-between gap-5"><div><div className="sf-kicker">A04 / owner operations</div><h1 className="mt-2 text-3xl font-bold tracking-tight">Catalog management</h1><p className="mt-2 text-sm text-slate-500">Admin-only management for bookable services, parts, and service categories.</p></div><div className="flex flex-wrap gap-2">{!creating && selected && (tab === "services" || tab === "parts") && <button onClick={() => { setPriceDialog(selected); setForm({ ...form, ...(tab === "services" ? { labor_price: String(selected.labor_price) } : { unit_price: String(selected.unit_price) }) }); }} className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800">Change price</button>}<button onClick={beginCreate} className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold">+ Add {tab === "services" ? "service" : tab === "parts" ? "part" : "category"}</button></div></div>
+    {error && <div className="mt-5 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">{error}</div>}{success && <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-700">{success}</div>}
+    <div className="mt-7 flex flex-wrap gap-2">{(["services", "parts", "categories"] as Tab[]).map((item) => <button key={item} onClick={() => { setTab(item); setCreating(false); setSelectedId(""); }} className={`rounded-lg px-4 py-2 text-xs font-bold capitalize transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${tab === item ? "bg-blue-600 text-white shadow-sm" : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"}`}>{item}</button>)}</div>
+    <section className="mt-4 grid gap-3 sm:grid-cols-3"><Kpi label={`Total ${tab}`} value={source.length} tone="blue" /><Kpi label="Active" value={activeCount} tone="green" /><Kpi label="Inactive" value={inactiveCount} tone="amber" /></section>
+    <section className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1.5fr)_180px_220px_150px]"><label className="text-[11px] font-bold text-slate-500">Search<input value={search} onChange={(e) => setSearch(e.target.value)} className="sf-input mt-2 w-full p-3 text-sm" placeholder={`Search ${tab}`} /></label><label className="text-[11px] font-bold text-slate-500">Status<select value={status} onChange={(e) => setStatus(e.target.value)} className="sf-input mt-2 w-full p-3 text-sm"><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>{tab === "services" ? <label className="text-[11px] font-bold text-slate-500">Category<select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="sf-input mt-2 w-full p-3 text-sm"><option value="all">All categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label> : <span /> }<label className="text-[11px] font-bold text-slate-500">Sort<select value={sort} onChange={(e) => setSort(e.target.value)} className="sf-input mt-2 w-full p-3 text-sm"><option value="name">Name</option><option value="status">Status</option></select></label></section>
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs"><span className="text-slate-500">{filtered.length} matching records · {selectedIds.length} selected</span><div className="flex gap-2"><button disabled={!selectedIds.length || saving} onClick={() => bulkStatus(true)} className="rounded border border-emerald-200 px-3 py-1.5 font-bold text-emerald-700 disabled:opacity-40">Activate</button><button disabled={!selectedIds.length || saving} onClick={() => bulkStatus(false)} className="rounded border border-amber-200 px-3 py-1.5 font-bold text-amber-700 disabled:opacity-40">Deactivate</button><select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="rounded border border-slate-200 px-2 py-1.5"><option value={10}>10 / page</option><option value={25}>25 / page</option><option value={50}>50 / page</option><option value={100}>100 / page</option></select></div></div>
+    <section className="mt-4 grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,.75fr)]"><div className="sf-card overflow-hidden"><div className="hidden grid-cols-[35px_1.5fr_1fr_130px_100px] gap-3 bg-slate-50 px-5 py-3 text-[10px] font-bold text-slate-500 md:grid"><span></span><span>NAME / DESCRIPTION</span><span>{tab === "services" ? "CATEGORY" : tab === "parts" ? "SKU" : "SERVICES"}</span><span>PRICE</span><span>STATUS</span></div>{loading ? <div className="p-8 text-sm text-slate-500">Loading catalog...</div> : visible.length === 0 ? <div className="p-8 text-sm text-slate-500">No {tab} match the selected filters.</div> : visible.map((row) => <div key={row.id} className={`grid grid-cols-[35px_1fr] gap-3 border-t border-slate-100 px-5 py-4 text-left text-xs md:grid-cols-[35px_1.5fr_1fr_130px_100px] md:items-center ${selectedId === row.id && !creating ? "bg-blue-50" : "bg-white"}`}><input type="checkbox" checked={selectedIds.includes(row.id)} onChange={(e) => setSelectedIds(e.target.checked ? [...selectedIds, row.id] : selectedIds.filter((id) => id !== row.id))} className="mt-1 h-4 w-4 accent-blue-600" /><button onClick={() => selectRow(row)} className="text-left font-bold text-blue-600">{row.name}<small className="mt-1 block font-normal text-slate-500">{row.description || "No description recorded"}</small></button><button onClick={() => selectRow(row)} className="text-left text-slate-600">{tab === "services" ? row.category?.name || "Uncategorized" : tab === "parts" ? row.part_number || "No SKU" : `${row._count?.services || 0} services`}</button><span>{tab === "categories" ? "—" : money(row)}</span><span className={row.is_active ? "sf-status sf-status-success" : "sf-status"}>{row.is_active ? "Active" : "Inactive"}</span></div>)}<div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs"><span className="text-slate-500">Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, filtered.length)} of {filtered.length}</span><div className="flex gap-2"><button disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40">Previous</button><span className="rounded bg-blue-600 px-3 py-1.5 font-bold text-white">{page} / {pageCount}</span><button disabled={page >= pageCount} onClick={() => setPage(page + 1)} className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40">Next</button></div></div></div>
+    <aside className="sf-card p-5"><h2 className="text-lg font-bold">{creating ? `Add ${tab.slice(0, -1)}` : `Edit ${tab.slice(0, -1)}`}</h2>{(creating || selected) ? <><label className="mt-5 block text-xs font-bold text-slate-600">Name *<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="sf-input mt-2 w-full p-3 text-sm" /></label>{tab === "services" && <><label className="mt-4 block text-xs font-bold text-slate-600">Category *<select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} className="sf-input mt-2 w-full p-3 text-sm"><option value="">Select category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><Field label="Fixed labor price (PHP)" value={form.labor_price} onChange={(value) => setForm({ ...form, labor_price: value })} /><Field label="Estimated duration (minutes)" value={String(form.estimated_duration_minutes)} onChange={(value) => setForm({ ...form, estimated_duration_minutes: Number(value) })} /></>}{tab === "parts" && <><Field label="Part number / SKU" value={form.part_number} onChange={(value) => setForm({ ...form, part_number: value })} /><Field label="Fixed unit price (PHP)" value={form.unit_price} onChange={(value) => setForm({ ...form, unit_price: value })} /></>}<label className="mt-4 block text-xs font-bold text-slate-600">Description<textarea rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="sf-input mt-2 w-full p-3 text-sm" /></label><label className="mt-4 flex items-center justify-between text-xs font-bold text-slate-600">Active<input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} className="h-5 w-5 accent-blue-600" /></label><div className="mt-5 flex gap-2"><button disabled={saving} onClick={save} className="sf-primary flex-1 rounded-lg px-3 py-2.5 text-xs font-bold">{saving ? "Saving..." : "Save changes"}</button><button onClick={() => setCreating(false)} className="rounded-lg border px-4 py-2.5 text-xs font-bold">Cancel</button></div>{!creating && tab !== "categories" && <><button onClick={() => showHistory(selected)} className="mt-4 w-full rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-700">View immutable price history</button>{tab === "services" && <button onClick={() => { setPriceDialog(selected); setForm({ ...form, labor_price: String(selected.labor_price) }); }} className="mt-2 w-full rounded-lg border border-amber-200 px-3 py-2 text-xs font-bold text-amber-700">Change price with reason</button>}</>}</> : <p className="mt-4 text-sm text-slate-500">Select a row or add a new catalog record.</p>}</aside></section>
+    </main>{history && <Dialog title={historyTitle} onClose={() => setHistory(null)}><div className="space-y-3">{history.length ? history.map((item) => <div key={item.id} className="rounded-lg border border-slate-100 p-3 text-xs"><div className="flex justify-between font-bold"><span>₱{item.previous_price} → ₱{item.new_price}</span><span>{new Date(item.effective_at || item.created_at).toLocaleString()}</span></div><p className="mt-1 text-slate-500">{item.reason}</p><p className="mt-1 text-slate-400">Changed by {item.actor?.name || item.changed_by}</p></div>) : <p className="text-sm text-slate-500">No price history found.</p>}</div></Dialog>}{priceDialog && <Dialog title={`Change price: ${priceDialog.name}`} onClose={() => setPriceDialog(null)}><label className="block text-xs font-bold text-slate-600">New price<input value={form.labor_price} onChange={(e) => setForm({ ...form, labor_price: e.target.value })} className="sf-input mt-2 w-full p-3 text-sm" /></label><label className="mt-4 block text-xs font-bold text-slate-600">Reason required<textarea value={priceReason} onChange={(e) => setPriceReason(e.target.value)} className="sf-input mt-2 w-full p-3 text-sm" placeholder="Why is this price changing?" /></label><button onClick={changePrice} className="sf-primary mt-5 w-full rounded-lg px-3 py-2.5 text-xs font-bold">Confirm price change</button></Dialog>}</StaffFrame>;
 }
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-4">
-      <span className="text-slate-500">{label}</span>
-      <b className="text-right text-slate-800">{value}</b>
-    </div>
-  );
-}
+function Field({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) { return <label className="mt-4 block text-xs font-bold text-slate-600">{label}<input value={value} onChange={(e) => onChange(e.target.value)} className="sf-input mt-2 w-full p-3 text-sm" /></label>; }
+function Kpi({ label, value, tone }: { label: string; value: number; tone: "blue" | "green" | "amber" }) { const tones = { blue: "bg-blue-50 text-blue-700", green: "bg-emerald-50 text-emerald-700", amber: "bg-amber-50 text-amber-700" }; return <div className="sf-card flex items-center justify-between p-4"><span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">{label}</span><span className={`rounded-lg px-3 py-1.5 text-xl font-bold ${tones[tone]}`}>{value}</span></div>; }
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) { return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"><div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-bold">{title}</h2><button onClick={onClose} className="text-xl text-slate-400">×</button></div><div className="mt-5">{children}</div></div></div>; }

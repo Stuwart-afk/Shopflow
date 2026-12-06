@@ -76,6 +76,42 @@ export const staffApi = {
   async servicesAll() {
     return (await api.get("/services/all")).data;
   },
+  async servicesActive() {
+    return (await api.get("/services")).data;
+  },
+  async serviceCategoriesAll() {
+    return (await api.get("/services/categories/all")).data;
+  },
+  async createServiceCategory(payload: any) {
+    return (await api.post("/services/categories", payload)).data;
+  },
+  async updateServiceCategory(id: string, payload: any) {
+    return (await api.patch(`/services/categories/${id}`, payload)).data;
+  },
+  async partsAll() {
+    return (await api.get("/services/parts/all")).data;
+  },
+  async partsActive() {
+    return (await api.get("/services/parts")).data;
+  },
+  async createPart(payload: any) {
+    return (await api.post("/services/parts", payload)).data;
+  },
+  async updatePart(id: string, payload: any) {
+    return (await api.patch(`/services/parts/${id}`, payload)).data;
+  },
+  async servicePriceHistory(id: string) {
+    return (await api.get(`/services/${id}/price-history`)).data;
+  },
+  async partPriceHistory(id: string) {
+    return (await api.get(`/services/parts/${id}/price-history`)).data;
+  },
+  async changeServicePrice(id: string, payload: { price: string; reason: string }) {
+    return (await api.post(`/services/${id}/price`, payload)).data;
+  },
+  async changePartPrice(id: string, payload: { price: string; reason: string }) {
+    return (await api.post(`/services/parts/${id}/price`, payload)).data;
+  },
   async createService(payload: any) {
     return (await api.post("/services", payload)).data;
   },
@@ -146,6 +182,32 @@ export const staffApi = {
   async submitInspectionReport(id: string) {
     return (await api.post(`/repair-jobs/${id}/inspection-report/submit`)).data;
   },
+  async getQualityInspectionContext(id: string) {
+    return (await api.get(`/repair-jobs/${id}/quality-inspections`)).data;
+  },
+  async startQualityInspection(id: string) {
+    return (await api.post(`/repair-jobs/${id}/quality-inspections/start`)).data;
+  },
+  async updateQualityInspection(id: string, attemptId: string, payload: {
+    notes?: string;
+    checklist_items?: {
+      id: string;
+      result?: "pass" | "fail";
+      notes?: string;
+      failure_reason?: string | null;
+    }[];
+  }) {
+    return (await api.patch(`/repair-jobs/${id}/quality-inspections/${attemptId}`, payload)).data;
+  },
+  async addQualityInspectionCheck(id: string, attemptId: string, label: string) {
+    return (await api.post(`/repair-jobs/${id}/quality-inspections/${attemptId}/checks`, {
+      label,
+      is_required: true,
+    })).data;
+  },
+  async submitQualityInspection(id: string, attemptId: string) {
+    return (await api.post(`/repair-jobs/${id}/quality-inspections/${attemptId}/submit`)).data;
+  },
   async checkInRepairJob(id: string) {
     return (await api.post(`/repair-jobs/${id}/check-in`)).data;
   },
@@ -168,6 +230,8 @@ export const staffApi = {
         description: string;
         quantity: number;
         unit_price: number;
+        catalog_service_id?: string;
+        catalog_part_id?: string;
         item_type: "labor" | "part";
         source_type:
           | "requested_service"

@@ -8,6 +8,14 @@ export const ESTIMATE_SOURCE_TYPES = [
 ] as const;
 
 export class EstimateItemDto {
+  @IsOptional()
+  @IsUUID()
+  catalog_service_id?: string;
+
+  @IsOptional()
+  @IsUUID()
+  catalog_part_id?: string;
+
   @IsString()
   @IsNotEmpty()
   @MaxLength(300)

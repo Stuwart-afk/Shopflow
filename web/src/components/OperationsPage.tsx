@@ -77,6 +77,9 @@ export default function OperationsPage({
   const [estimateReport, setEstimateReport] = useState<any>(null);
   const [estimateDescription, setEstimateDescription] = useState("");
   const [estimateItems, setEstimateItems] = useState<any[]>([]);
+  const [catalogServices, setCatalogServices] = useState<any[]>([]);
+  const [catalogParts, setCatalogParts] = useState<any[]>([]);
+  const [overlapConfirmed, setOverlapConfirmed] = useState(false);
   const [estimateError, setEstimateError] = useState("");
   const [estimateSaving, setEstimateSaving] = useState(false);
   const [estimateSearch, setEstimateSearch] = useState("");
@@ -168,11 +171,13 @@ export default function OperationsPage({
       setAssignmentSaving(false);
     }
   };
-  const blankEstimateItem = (job: any) => ({
+  const blankEstimateItem = (job: any, itemType: "labor" | "part" = "labor") => ({
     description: "",
     quantity: 1,
     unit_price: 0,
-    item_type: "part",
+    item_type: itemType,
+    catalog_service_id: itemType === "labor" ? "" : undefined,
+    catalog_part_id: itemType === "part" ? "" : undefined,
     source_type: "requested_service",
     source_id: job.appointment?.service?.id || "",
     source_label: job.appointment?.service?.name || "Requested service",
@@ -180,6 +185,14 @@ export default function OperationsPage({
   const openEstimateEditor = async (job: any) => {
     setEstimateJob(job);
     setEstimateError("");
+    try {
+      const [activeServices, activeParts] = await Promise.all([staffApi.servicesActive(), staffApi.partsActive()]);
+      setCatalogServices(activeServices);
+      setCatalogParts(activeParts);
+    } catch (e: any) {
+      setEstimateError(e?.response?.data?.message || "Active catalog entries could not be loaded.");
+    }
+    setOverlapConfirmed(false);
     setEstimateDescription(job.estimate?.description || `Estimate for ${job.job_number}`);
     setEstimateItems(
       job.estimate?.items?.length
@@ -190,7 +203,7 @@ export default function OperationsPage({
             source_type: item.source_type || "documented_requirement",
             source_label: item.source_label || "Legacy estimate item",
           }))
-        : [blankEstimateItem(job)],
+        : [blankEstimateItem(job, "labor")],
     );
     setEstimateReport(null);
     if (job.inspection_report?.status === "submitted") {
@@ -203,8 +216,18 @@ export default function OperationsPage({
   };
   const saveEstimate = async () => {
     if (!estimateJob || !estimateItems.length) return;
-    if (estimateItems.some((item) => !item.description?.trim() || !item.source_label?.trim() || Number(item.quantity) < 1 || Number(item.unit_price) < 0)) {
-      setEstimateError("Complete each repair item, quantity, price, and source before sending.");
+    if (estimateItems.some((item) => !item.catalog_service_id && !item.catalog_part_id)) {
+      setEstimateError("Select an active catalog service or part for every estimate line.");
+      return;
+    }
+    const hasOilChange = estimateItems.some((item) => item.catalog_service_id && item.description === "Engine Oil Change");
+    const hasOilFilter = estimateItems.some((item) => item.catalog_service_id && item.description === "Oil Filter Replacement");
+    if (hasOilChange && hasOilFilter && !overlapConfirmed) {
+      setEstimateError("Engine Oil Change and Oil Filter Replacement may overlap. Review both labor lines and explicitly confirm to continue.");
+      return;
+    }
+    if (estimateItems.some((item) => !item.source_label?.trim() || Number(item.quantity) < 1)) {
+      setEstimateError("Complete each catalog item, quantity, and source before sending.");
       return;
     }
     setEstimateSaving(true);
@@ -222,6 +245,8 @@ export default function OperationsPage({
           source_type: item.source_type,
           source_id: item.source_id || undefined,
           source_label: item.source_label.trim(),
+          catalog_service_id: item.catalog_service_id || undefined,
+          catalog_part_id: item.catalog_part_id || undefined,
         })),
       });
       setEstimateJob(null);
@@ -288,6 +313,7 @@ export default function OperationsPage({
   const partsTotal = estimateItems
     .filter((item) => item.item_type === "part")
     .reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0);
+  const oilChangeOverlap = estimateItems.some((item) => item.catalog_service_id && item.description === "Engine Oil Change") && estimateItems.some((item) => item.catalog_service_id && item.description === "Oil Filter Replacement");
   const assignmentItems = currentEstimateItems(assignmentJob);
   const assignmentApprovedItems = assignmentItems.filter((item: any) => item.decision === "approved");
   const assignmentExcludedItems = assignmentItems.filter((item: any) => item.decision !== "approved");
@@ -637,13 +663,14 @@ export default function OperationsPage({
               <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm"><span className="font-bold text-slate-700">Customer-requested service:</span> <span className="text-slate-600">{estimateJob.appointment?.service?.name || "Not recorded"}</span><p className="mt-1 text-xs text-slate-500">Requested-service estimate items must reference this service.</p></div>
               {estimateReport && <div className="mt-5 rounded-xl border border-amber-100 bg-amber-50 p-4"><div className="text-xs font-bold uppercase text-amber-800">Submitted inspection findings</div><div className="mt-3 grid gap-3 md:grid-cols-2">{estimateReport.findings?.map((finding: any) => <div key={finding.id} className="rounded-lg bg-white p-3 text-sm"><div className="flex justify-between gap-2"><b>{finding.component}</b><span className={`text-xs font-bold uppercase ${["high", "critical"].includes(finding.severity) ? "text-red-700" : "text-amber-700"}`}>{finding.severity}{["high", "critical"].includes(finding.severity) ? " · SAFETY CONCERN" : ""}</span></div><p className="mt-1 text-slate-600">{finding.description}</p><p className="mt-1 text-xs text-slate-500">Recommendation: {finding.recommendation}</p></div>)}</div></div>}
               {estimateError && <div className="mt-4 rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">{estimateError}</div>}
+              {oilChangeOverlap && <label className="mt-4 flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><input type="checkbox" checked={overlapConfirmed} onChange={(event) => setOverlapConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 accent-amber-600" /><span><b>Confirm overlapping labor lines</b><span className="mt-1 block text-xs">I reviewed Engine Oil Change and Oil Filter Replacement and confirm both should remain in this estimate.</span></span></label>}
               <label className="mt-5 block text-xs font-bold text-slate-600">Estimate description<textarea value={estimateDescription} onChange={(event) => setEstimateDescription(event.target.value)} className="sf-input mt-2 min-h-20 w-full p-3 text-sm" placeholder="Summarize the proposed work" /></label>
-              <div className="mt-5 space-y-4"><div className="flex items-center justify-between"><h3 className="font-bold">Proposed repairs</h3><button type="button" onClick={() => setEstimateItems((items) => [...items, blankEstimateItem(estimateJob)])} className="text-xs font-bold text-blue-600">+ Add repair item</button></div>
+              <div className="mt-5 space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Catalog-backed proposed repairs</h3><div className="flex gap-3"><button type="button" onClick={() => setEstimateItems((items) => [...items, blankEstimateItem(estimateJob, "labor")])} className="text-xs font-bold text-blue-600">+ Add labor</button><button type="button" onClick={() => setEstimateItems((items) => [...items, blankEstimateItem(estimateJob, "part")])} className="text-xs font-bold text-blue-600">+ Add part</button></div></div>
                 {estimateItems.map((item, index) => <div key={index} className="rounded-xl border border-slate-200 p-4"><div className="grid gap-3 md:grid-cols-[2fr_110px_130px_140px]">
-                  <label className="text-xs font-bold text-slate-600">Repair item<input value={item.description} onChange={(event) => setEstimateItems((items) => items.map((current, itemIndex) => itemIndex === index ? { ...current, description: event.target.value } : current))} className="sf-input mt-2 w-full p-3 text-sm" placeholder="Replace brake pads" /></label>
-                  <label className="text-xs font-bold text-slate-600">Type<select value={item.item_type} onChange={(event) => setEstimateItems((items) => items.map((current, itemIndex) => itemIndex === index ? { ...current, item_type: event.target.value } : current))} className="sf-input mt-2 w-full p-3 text-sm"><option value="part">Part</option><option value="labor">Labor</option></select></label>
+                  <label className="text-xs font-bold text-slate-600">{item.item_type === "labor" ? "Catalog labor service" : "Catalog part"}<select value={item.item_type === "labor" ? item.catalog_service_id || "" : item.catalog_part_id || ""} onChange={(event) => { const selected = (item.item_type === "labor" ? catalogServices : catalogParts).find((entry: any) => entry.id === event.target.value); setEstimateItems((items) => items.map((current, itemIndex) => itemIndex === index ? { ...current, description: selected?.name || "", unit_price: Number(selected?.labor_price || selected?.unit_price || 0), catalog_service_id: item.item_type === "labor" ? event.target.value : undefined, catalog_part_id: item.item_type === "part" ? event.target.value : undefined } : current)); }} className="sf-input mt-2 w-full p-3 text-sm"><option value="">Choose an active {item.item_type === "labor" ? "service" : "part"}</option>{(item.item_type === "labor" ? catalogServices : catalogParts).map((entry: any) => <option key={entry.id} value={entry.id}>{entry.name} · ₱{Number(entry.labor_price || entry.unit_price || 0).toFixed(2)}</option>)}</select></label>
+                  <span className="text-xs font-bold text-slate-600">Type<span className="sf-input mt-2 block w-full p-3 text-sm text-slate-500">{item.item_type === "labor" ? "Labor" : "Part"}</span></span>
                   <label className="text-xs font-bold text-slate-600">Quantity<input type="number" min="1" value={item.quantity} onChange={(event) => setEstimateItems((items) => items.map((current, itemIndex) => itemIndex === index ? { ...current, quantity: Number(event.target.value) } : current))} className="sf-input mt-2 w-full p-3 text-sm" /></label>
-                  <label className="text-xs font-bold text-slate-600">Unit price<input type="number" min="0" value={item.unit_price} onChange={(event) => setEstimateItems((items) => items.map((current, itemIndex) => itemIndex === index ? { ...current, unit_price: Number(event.target.value) } : current))} className="sf-input mt-2 w-full p-3 text-sm" /></label>
+                  <label className="text-xs font-bold text-slate-600">Catalog price<input type="text" readOnly value={`₱${Number(item.unit_price || 0).toFixed(2)}`} className="sf-input mt-2 w-full bg-slate-50 p-3 text-sm text-slate-600" /></label>
                 </div><div className="mt-3 grid gap-3 md:grid-cols-2"><label className="text-xs font-bold text-slate-600">Source<select value={item.source_type} onChange={(event) => setEstimateItems((items) => items.map((current, itemIndex) => itemIndex === index ? { ...current, source_type: event.target.value, source_id: event.target.value === "requested_service" ? estimateJob.appointment?.service?.id || "" : "", source_label: event.target.value === "requested_service" ? estimateJob.appointment?.service?.name || "Requested service" : "" } : current))} className="sf-input mt-2 w-full p-3 text-sm"><option value="requested_service">Customer-requested service</option><option value="inspection_finding">Initial inspection finding</option><option value="documented_requirement">Other documented requirement</option></select></label><label className="text-xs font-bold text-slate-600">Source description{item.source_type === "inspection_finding" ? <select value={item.source_id || ""} onChange={(event) => { const finding = estimateReport?.findings?.find((candidate: any) => candidate.id === event.target.value); setEstimateItems((items) => items.map((current, itemIndex) => itemIndex === index ? { ...current, source_id: event.target.value, source_label: finding ? `${finding.component}: ${finding.result}` : "" } : current)); }} className="sf-input mt-2 w-full p-3 text-sm"><option value="">Select submitted finding</option>{estimateReport?.findings?.map((finding: any) => <option key={finding.id} value={finding.id}>{finding.component} · {finding.severity}</option>)}</select> : <input value={item.source_label} onChange={(event) => setEstimateItems((items) => items.map((current, itemIndex) => itemIndex === index ? { ...current, source_label: event.target.value } : current))} className="sf-input mt-2 w-full p-3 text-sm" placeholder="Describe the documented requirement" />}</label></div></div>)}
               </div>
               <div className="mt-5 grid gap-3 rounded-xl bg-slate-50 p-4 text-sm md:grid-cols-3"><div><span className="text-slate-500">Labor</span><strong className="ml-2">₱{laborTotal.toLocaleString()}</strong></div><div><span className="text-slate-500">Parts</span><strong className="ml-2">₱{partsTotal.toLocaleString()}</strong></div><div><span className="text-slate-500">Total</span><strong className="ml-2 text-lg">₱{(laborTotal + partsTotal).toLocaleString()}</strong></div></div>
