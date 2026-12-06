@@ -38,9 +38,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .sf-kicker { color: var(--sf-blue); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .sf-primary { background: var(--sf-blue); color: white; box-shadow: 0 7px 16px rgba(36,95,242,.18); transition: filter .18s ease, transform .18s ease; }
 .sf-primary:hover { filter: brightness(.96); transform: translateY(-1px); }
-.sf-status { display: inline-flex; align-items: center; border-radius: 999px; background: var(--sf-blue-soft); color: var(--sf-blue); padding: 5px 9px; font-size: 11px; font-weight: 800; }
+.sf-status { display: inline-flex; align-items: center; border-radius: 999px; background: var(--sf-blue-soft); color: var(--sf-blue); padding: 5px 10px; font-size: 11px; font-weight: 800; line-height: 1; white-space: nowrap; }
 .sf-status-success { background: #e8f7f0; color: var(--sf-success); }
 .sf-status-warning { background: #fff7df; color: var(--sf-warning); }
+.sf-status-danger { background: #fef2f2; color: #b91c1c; }
+.sf-status-neutral { background: #f1f5f9; color: #475569; }
+.sf-money { font-variant-numeric: tabular-nums; }
 .sf-input { border: 1px solid var(--sf-border); border-radius: 9px; background: #fff; color: var(--sf-text); outline: none; transition: border .18s ease, box-shadow .18s ease; }
 .sf-input:focus { border-color: var(--sf-blue); box-shadow: 0 0 0 3px rgba(36,95,242,.12); }
 .sf-table-head { background: #f6f9fc; color: var(--sf-muted); font-size: 10px; font-weight: 800; letter-spacing: .05em; }
