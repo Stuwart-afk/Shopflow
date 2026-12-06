@@ -11,7 +11,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
-import { SF_COLORS, formatPeso, statusMeta } from "../theme";
+import { SF_COLORS, SF_FONTS, SF_TYPE, formatPeso, statusMeta } from "../theme";
 
 type UpdatesTab = "updates" | "completed" | "history";
 
@@ -438,9 +438,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: SF_COLORS.bg,
   },
-  loading: { marginTop: 10, fontSize: 13, color: SF_COLORS.muted },
-  title: { fontSize: 25, fontWeight: "700", color: SF_COLORS.text },
-  subtitle: { fontSize: 12, color: SF_COLORS.muted, marginTop: 3 },
+  loading: { marginTop: 10, ...SF_TYPE.secondary, color: SF_COLORS.muted },
+  title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
+  subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
   error: {
     flexDirection: "row",
     alignItems: "center",
@@ -450,7 +450,7 @@ const styles = StyleSheet.create({
     padding: 12,
     marginTop: 12,
   },
-  errorText: { flex: 1, color: SF_COLORS.danger, fontSize: 12 },
+  errorText: { flex: 1, color: SF_COLORS.danger, ...SF_TYPE.secondaryMedium },
   tabs: {
     flexDirection: "row",
     backgroundColor: "#E2E8F0",
@@ -461,12 +461,12 @@ const styles = StyleSheet.create({
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 9,
     alignItems: "center",
     borderRadius: 8,
   },
   tabBtnActive: { backgroundColor: "#FFFFFF" },
-  tabText: { fontSize: 11, fontWeight: "700", color: SF_COLORS.muted },
+  tabText: { ...SF_TYPE.label, fontSize: 13.5, color: SF_COLORS.muted },
   tabTextActive: { color: SF_COLORS.blue },
   notification: {
     flexDirection: "row",
@@ -489,8 +489,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   cardBody: { flex: 1 },
-  message: { fontSize: 13, color: SF_COLORS.text, fontWeight: "600", lineHeight: 18 },
-  date: { fontSize: 11, color: SF_COLORS.muted, marginTop: 4 },
+  message: { ...SF_TYPE.secondaryMedium, fontFamily: SF_FONTS.semibold, color: SF_COLORS.text },
+  date: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 4 },
   unreadDot: {
     width: 8,
     height: 8,
@@ -498,8 +498,7 @@ const styles = StyleSheet.create({
     backgroundColor: SF_COLORS.blue,
   },
   section: {
-    fontSize: 14,
-    fontWeight: "700",
+    ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
     marginTop: 14,
     marginBottom: 8,
@@ -509,7 +508,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: SF_COLORS.border,
-    padding: 14,
+    padding: 16,
     marginBottom: 10,
   },
   receiptCard: {
@@ -527,30 +526,28 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   jobCode: {
-    fontFamily: "monospace",
-    fontSize: 11,
-    fontWeight: "700",
+    ...SF_TYPE.monoBold,
     color: SF_COLORS.blue,
   },
-  cardHeading: { fontSize: 15, fontWeight: "700", color: SF_COLORS.text },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  badgeText: { fontSize: 11, fontWeight: "700" },
-  muted: { fontSize: 11, color: SF_COLORS.muted, marginTop: 3 },
-  cancelText: { fontSize: 11, color: SF_COLORS.danger, marginTop: 6 },
+  cardHeading: { ...SF_TYPE.cardTitle, color: SF_COLORS.text },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  badgeText: { ...SF_TYPE.badge },
+  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
+  cancelText: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.danger, marginTop: 6 },
   costBox: {
     backgroundColor: "#F7FAFF",
     borderColor: "#D6E3FF",
     borderWidth: 1,
     borderRadius: 12,
-    padding: 12,
+    padding: 14,
     marginTop: 12,
   },
   costRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginBottom: 4,
+    marginBottom: 5,
   },
-  costVal: { fontSize: 12, fontWeight: "700", color: SF_COLORS.text },
+  costVal: { ...SF_TYPE.monoBold, color: SF_COLORS.text },
   costTotalRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -559,9 +556,9 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     marginTop: 6,
   },
-  costTotalLabel: { fontSize: 12, fontWeight: "700", color: SF_COLORS.text },
-  costTotalVal: { fontSize: 15, fontWeight: "700", color: SF_COLORS.blue },
-  disclaimer: { fontSize: 10, color: SF_COLORS.muted, marginTop: 6 },
+  costTotalLabel: { ...SF_TYPE.label, color: SF_COLORS.text },
+  costTotalVal: { fontFamily: SF_FONTS.monoBold, fontSize: 16, lineHeight: 22, color: SF_COLORS.blue },
+  disclaimer: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 6 },
   detailBlock: {
     marginTop: 12,
     paddingTop: 12,
@@ -569,23 +566,22 @@ const styles = StyleSheet.create({
     borderTopColor: "#F1F5F9",
   },
   detailTitle: {
-    fontSize: 11,
-    fontWeight: "700",
+    ...SF_TYPE.kicker,
     color: SF_COLORS.muted,
     textTransform: "uppercase",
     marginBottom: 4,
   },
-  detailText: { fontSize: 12, color: SF_COLORS.text, lineHeight: 17, marginTop: 2 },
+  detailText: { ...SF_TYPE.secondary, color: SF_COLORS.text, marginTop: 2 },
   bullet: {
-    fontSize: 12,
+    ...SF_TYPE.secondaryMedium,
+    fontFamily: SF_FONTS.semibold,
     color: SF_COLORS.success,
-    fontWeight: "600",
     marginTop: 4,
   },
-  subLabel: { fontSize: 11, color: SF_COLORS.muted, marginTop: 6 },
-  excludedLine: { fontSize: 12, color: SF_COLORS.danger, marginTop: 3 },
-  deferredLine: { fontSize: 12, color: SF_COLORS.neutralText, marginTop: 3 },
-  empty: { fontSize: 12, color: SF_COLORS.muted, marginBottom: 10 },
+  subLabel: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 6 },
+  excludedLine: { ...SF_TYPE.secondary, color: SF_COLORS.danger, marginTop: 3 },
+  deferredLine: { ...SF_TYPE.secondary, color: SF_COLORS.neutralText, marginTop: 3 },
+  empty: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginBottom: 10 },
   emptyCard: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
@@ -595,8 +591,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: "700",
+    ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
     marginTop: 12,
   },
