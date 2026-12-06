@@ -262,12 +262,15 @@ model RepairEstimate {
 }
 
 model EstimateItem {
-  id          String @id @default(uuid())
-  estimate_id String @map("estimate_id")
-  description String
-  quantity    Int    @default(1)
-  unit_price  Int    @map("unit_price")
-  item_type   String @map("item_type")
+  id            String @id @default(uuid())
+  estimate_id   String @map("estimate_id")
+  description   String
+  quantity      Int    @default(1)
+  unit_price    Int    @map("unit_price")
+  item_type     String @map("item_type")
+  source_type   String @default("documented_requirement") @map("source_type")
+  source_id     String? @map("source_id")
+  source_label  String @default("Legacy estimate item") @map("source_label")
 
   estimate RepairEstimate @relation(fields: [estimate_id], references: [id])
 
@@ -276,16 +279,17 @@ model EstimateItem {
 }
 
 model EstimateRevision {
-  id              String   @id @default(uuid())
-  estimate_id     String   @map("estimate_id")
-  revision_number Int      @map("revision_number")
-  description     String
-  labor_amount    Int      @map("labor_amount")
-  parts_amount    Int      @map("parts_amount")
-  total_amount    Int      @map("total_amount")
-  status          String   @default("sent")
-  created_by      String   @map("created_by")
-  created_at      DateTime @default(now()) @map("created_at")
+  id                   String   @id @default(uuid())
+  estimate_id          String   @map("estimate_id")
+  revision_number      Int      @map("revision_number")
+  description          String
+  labor_amount         Int      @map("labor_amount")
+  parts_amount         Int      @map("parts_amount")
+  total_amount         Int      @map("total_amount")
+  status               String   @default("sent")
+  customer_decision_at DateTime? @map("customer_decision_at")
+  created_by           String   @map("created_by")
+  created_at           DateTime @default(now()) @map("created_at")
 
   estimate RepairEstimate         @relation(fields: [estimate_id], references: [id])
   items    EstimateRevisionItem[]
@@ -296,12 +300,15 @@ model EstimateRevision {
 }
 
 model EstimateRevisionItem {
-  id          String @id @default(uuid())
-  revision_id String @map("revision_id")
-  description String
-  quantity    Int    @default(1)
-  unit_price  Int    @map("unit_price")
-  item_type   String @map("item_type")
+  id            String @id @default(uuid())
+  revision_id   String @map("revision_id")
+  description   String
+  quantity      Int    @default(1)
+  unit_price    Int    @map("unit_price")
+  item_type     String @map("item_type")
+  source_type   String @default("documented_requirement") @map("source_type")
+  source_id     String? @map("source_id")
+  source_label  String @default("Legacy estimate item") @map("source_label")
 
   revision EstimateRevision @relation(fields: [revision_id], references: [id])
 
