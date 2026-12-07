@@ -1,14 +1,21 @@
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+  scrape_timeout: 10s
 
 rule_files:
+  - /etc/prometheus/rules/shopflow-recording.yml
   - /etc/prometheus/rules/shopflow-alerts.yml
 
 scrape_configs:
   - job_name: prometheus
+    scrape_interval: 15s
     static_configs:
       - targets: ['localhost:9090']
+        labels:
+          service: prometheus
+          component: monitoring
+          environment: local
 
   # The ShopFlow API stays on Windows; Docker Desktop exposes the host as host.docker.internal.
   # If PORT changes from 3001, update this target to the same host port.
@@ -19,3 +26,7 @@ scrape_configs:
       credentials_file: /run/secrets/shopflow_metrics_token
     static_configs:
       - targets: ['host.docker.internal:3001']
+        labels:
+          service: shopflow-api
+          component: backend
+          environment: local
