@@ -127,7 +127,7 @@ export default function LoginPage() {
 
         {/* Hero Text */}
         <div className="flex flex-col gap-5">
-          <h1 className=" text-white text-4xl xl:text-5xl font-bold leading-tight xl:leading-[1.3]">
+          <h1 className="!text-white text-4xl xl:text-5xl font-bold leading-tight xl:leading-[1.3]">
             A clearer view of every repair.
           </h1>
           <p className="text-slate-300 text-base font-normal leading-relaxed">
