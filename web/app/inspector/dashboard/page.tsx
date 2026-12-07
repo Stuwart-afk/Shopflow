@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
 import api from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
 type InspectorTab = "initial" | "quality" | "completed";
@@ -14,21 +15,25 @@ export default function InspectorDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      setError("");
+      if (!silent) setError("");
       const response = await api.get("/repair-jobs/inspector-assigned");
       setJobs(response.data || []);
     } catch (requestError: any) {
-      setError(
-        requestError.response?.data?.message ||
-          "Unable to load assigned inspections.",
-      );
+      if (!silent) {
+        setError(
+          requestError.response?.data?.message ||
+            "Unable to load assigned inspections.",
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
+
+  useRealtimeSync(() => load(true), ["repair_jobs"]);
 
   useEffect(() => {
     void load();
