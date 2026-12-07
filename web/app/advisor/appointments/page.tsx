@@ -7,7 +7,7 @@ import StaffFrame from "@/components/StaffFrame";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
 type ModalKind = "reschedule" | "cancel" | "job" | null;
-type QueueTab = "active" | "requested" | "confirmed" | "cancelled";
+type QueueTab = "active" | "requested" | "confirmed" | "completed" | "cancelled";
 
 const dateKey = (value: Date | string) => {
   const date = typeof value === "string" ? new Date(value) : value;
@@ -61,6 +61,7 @@ export default function AdvisorAppointments() {
       active: appointments.filter((a) => ["requested", "confirmed"].includes(a.status)).length,
       requested: appointments.filter((a) => a.status === "requested").length,
       confirmed: appointments.filter((a) => a.status === "confirmed").length,
+      completed: appointments.filter((a) => a.status === "completed").length,
       cancelled: appointments.filter((a) => a.status === "cancelled").length,
     }),
     [appointments],
@@ -227,6 +228,7 @@ export default function AdvisorAppointments() {
               ["active", "Active queue", counts.active],
               ["requested", "Needs confirmation", counts.requested],
               ["confirmed", "Confirmed", counts.confirmed],
+              ["completed", "Completed", counts.completed],
               ["cancelled", "Cancelled", counts.cancelled],
             ] as const
           ).map(([key, label, count]) => (
@@ -521,7 +523,7 @@ export default function AdvisorAppointments() {
                       Create repair job & check in →
                     </button>
                   )}
-                  {["requested", "confirmed"].includes(selected.status) && (
+                  {["requested", "confirmed"].includes(selected.status) && !selectedJob && (
                     <>
                       <button
                         disabled={saving}
