@@ -3,15 +3,37 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
-type ModalKind = "reschedule" | "cancel" | "job" | null;
+type ModalKind = "reschedule" | "cancel" | "job" | "timeline" | null;
 type QueueTab = "active" | "requested" | "confirmed" | "completed" | "cancelled";
 
 const dateKey = (value: Date | string) => {
   const date = typeof value === "string" ? new Date(value) : value;
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+
+const formatTimelineDetails = (details?: string | null) => {
+  if (!details) return "";
+  try {
+    const parsed = JSON.parse(details);
+    if (parsed && typeof parsed === "object") {
+      const parts: string[] = [];
+      if (parsed.old_status && parsed.new_status) {
+        parts.push(`${statusLabel(parsed.old_status)} → ${statusLabel(parsed.new_status)}`);
+      } else if (parsed.new_status) {
+        parts.push(statusLabel(parsed.new_status));
+      }
+      if (parsed.outcome) parts.push(`Outcome: ${parsed.outcome}`);
+      if (parsed.recipient_name) parts.push(`Recipient: ${parsed.recipient_name}`);
+      return parts.join(" · ") || details;
+    }
+  } catch {
+    return details;
+  }
+  return details;
 };
 
 export default function AdvisorAppointments() {
@@ -35,10 +57,10 @@ export default function AdvisorAppointments() {
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      setError("");
+      if (!silent) setError("");
       const [appointmentData, jobData] = await Promise.all([
         staffApi.appointments(),
         staffApi.repairJobs(),
@@ -46,11 +68,18 @@ export default function AdvisorAppointments() {
       setAppointments(appointmentData);
       setJobs(jobData);
     } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to load appointments.");
+      if (!silent) {
+        setError(e?.response?.data?.message || "Unable to load appointments.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
+
+  const live = useRealtimeSync(
+    () => load(true),
+    ["appointments", "repair_jobs"],
+  );
 
   useEffect(() => {
     void load();
@@ -196,13 +225,21 @@ export default function AdvisorAppointments() {
               Review incoming mobile booking requests, confirm slots, and check vehicles into the workshop.
             </p>
           </div>
-          <button
-            onClick={load}
-            disabled={loading}
-            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
-          >
-            {loading ? "Refreshing..." : "Refresh"}
-          </button>
+          <div className="flex items-center gap-2.5">
+            {live && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                Live
+              </span>
+            )}
+            <button
+              onClick={() => void load()}
+              disabled={loading}
+              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+            >
+              {loading ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -580,18 +617,37 @@ export default function AdvisorAppointments() {
 
                 {selected.history?.length > 0 && (
                   <div className="mt-5 rounded-xl border border-slate-200 p-4 text-xs">
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Booking history
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        Appointment & repair timeline ({selected.history.length})
+                      </div>
+                      {selected.history.length > 5 && (
+                        <button
+                          type="button"
+                          onClick={() => setModal("timeline")}
+                          className="font-bold text-blue-600 hover:underline"
+                        >
+                          View all →
+                        </button>
+                      )}
                     </div>
-                    <div className="mt-2 space-y-2">
-                      {selected.history.map((h: any) => (
+                    <div className="mt-2.5 space-y-2.5">
+                      {selected.history.slice(-5).map((h: any) => (
                         <div key={h.id} className="border-t border-slate-100 pt-2 first:border-0 first:pt-0">
-                          <b className="capitalize text-slate-800">
-                            {h.action.replaceAll("_", " ")}
-                          </b>
-                          <div className="text-xs text-slate-500">
+                          <div className="flex items-center justify-between gap-2">
+                            <b className="capitalize text-slate-800">
+                              {h.action.replaceAll("_", " ")}
+                            </b>
+                            {h.entity_type === "repair_job" && (
+                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                                Workshop
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500">
                             {new Date(h.created_at).toLocaleString()}
-                            {h.details ? ` · ${h.details}` : ""}
+                            {h.actor?.name ? ` · ${h.actor.name}` : ""}
+                            {h.details ? ` · ${formatTimelineDetails(h.details)}` : ""}
                           </div>
                         </div>
                       ))}
@@ -609,13 +665,17 @@ export default function AdvisorAppointments() {
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <div className="sf-kicker">Appointment action</div>
+                <div className="sf-kicker">
+                  {modal === "timeline" ? "Full history" : "Appointment action"}
+                </div>
                 <h2 className="mt-1 text-xl font-bold">
                   {modal === "reschedule"
                     ? "Reschedule appointment"
                     : modal === "cancel"
                       ? "Cancel appointment"
-                      : "Create repair job"}
+                      : modal === "timeline"
+                        ? "Appointment & repair timeline"
+                        : "Create repair job"}
                 </h2>
               </div>
               <button
@@ -626,6 +686,51 @@ export default function AdvisorAppointments() {
                 ×
               </button>
             </div>
+            {modal === "timeline" ? (
+              <div className="mt-5 space-y-3">
+                <div className="max-h-[55vh] space-y-2.5 overflow-y-auto pr-1 text-xs">
+                  {(selected.history || []).map((h: any) => (
+                    <div
+                      key={h.id}
+                      className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="capitalize text-slate-900">
+                          {h.action.replaceAll("_", " ")}
+                        </b>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            h.entity_type === "repair_job"
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-slate-200 text-slate-700"
+                          }`}
+                        >
+                          {h.entity_type === "repair_job" ? "Workshop" : "Booking"}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-slate-600">
+                        {new Date(h.created_at).toLocaleString()}
+                        {h.actor?.name ? ` · ${h.actor.name}` : ""}
+                      </div>
+                      {h.details && (
+                        <div className="mt-1 text-slate-500">
+                          {formatTimelineDetails(h.details)}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-end border-t border-slate-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setModal(null)}
+                    className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={submit} className="mt-5 space-y-4">
               {modal === "reschedule" && (
                 <label className="block text-xs font-bold text-slate-600">
@@ -726,6 +831,7 @@ export default function AdvisorAppointments() {
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}
