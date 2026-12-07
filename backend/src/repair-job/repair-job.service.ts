@@ -4,8 +4,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import {
   AddQualityInspectionCheckDto,
   AssignInspectorDto,
@@ -95,7 +97,10 @@ const mechanicJobInclude = {
 
 @Injectable()
 export class RepairJobService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
 
   private async audit(
     actorId: string,
@@ -113,6 +118,7 @@ export class RepairJobService {
         details,
       },
     });
+    this.realtime?.emit('repair_jobs', action, entityId);
   }
 
   private async notify(userId: string, type: string, message: string) {
@@ -1220,13 +1226,18 @@ export class RepairJobService {
         },
       });
 
-      return tx.repairJob.findUniqueOrThrow({
+      const delivered = await tx.repairJob.findUniqueOrThrow({
         where: { id },
         include: {
           ...fullJobInclude,
           delivery: { include: { advisor: { select: { id: true, name: true, email: true } } } },
         },
       });
+      return delivered;
+    }).then((delivered) => {
+      this.realtime?.emit('repair_jobs', 'vehicle_delivered', id);
+      this.realtime?.emit('appointments', 'vehicle_delivered', id);
+      return delivered;
     });
   }
 
@@ -1409,6 +1420,8 @@ export class RepairJobService {
         'estimate_requested',
         `A repair estimate is ready for job ${result.jobNumber}.`,
       );
+    this.realtime?.emit('estimates', 'estimate_sent', id);
+    this.realtime?.emit('repair_jobs', 'estimate_sent', id);
     return result.estimate;
   }
 
@@ -1443,9 +1456,33 @@ export class RepairJobService {
           data: { revision_item_id: item.id, decision: itemDecision, decided_by: userId },
         });
       }
+      const approvedLabor =
+        dto.decision === 'approved'
+          ? latestRevision.items
+              .filter((item) => item.item_type === 'labor')
+              .reduce((sum, item) => sum + Number(item.quantity) * Number(item.unit_price), 0)
+          : 0;
+      const approvedParts =
+        dto.decision === 'approved'
+          ? latestRevision.items
+              .filter((item) => item.item_type === 'part')
+              .reduce((sum, item) => sum + Number(item.quantity) * Number(item.unit_price), 0)
+          : 0;
       const updated = await tx.repairEstimate.update({
         where: { repair_job_id: id },
-        data: { status: dto.decision, customer_decision_at: new Date() },
+        data: {
+          status: dto.decision,
+          customer_decision_at: new Date(),
+          ...(latestRevision.items.length
+            ? {
+                labor_amount: approvedLabor,
+                parts_amount: approvedParts,
+                total_amount: approvedLabor + approvedParts,
+              }
+            : dto.decision === 'rejected'
+              ? { labor_amount: 0, parts_amount: 0, total_amount: 0 }
+              : {}),
+        },
       });
       await tx.estimateRevision.update({
           where: { id: latestRevision.id },
@@ -1477,12 +1514,35 @@ export class RepairJobService {
       const decidedAt = new Date();
       await tx.estimateRevisionItem.update({ where: { id: item.id }, data: { decision: dto.decision, decision_at: decidedAt } });
       const history = await tx.estimateItemDecision.create({ data: { revision_item_id: item.id, decision: dto.decision, decided_by: userId } });
-      const decisions = await tx.estimateRevisionItem.findMany({ where: { revision_id: revision.id }, select: { decision: true } });
+      const decisions = await tx.estimateRevisionItem.findMany({
+        where: { revision_id: revision.id },
+        select: { decision: true, item_type: true, quantity: true, unit_price: true },
+      });
       const hasPending = decisions.some((entry) => entry.decision === 'pending');
       const hasApproved = decisions.some((entry) => entry.decision === 'approved');
       const status = hasPending ? 'sent' : hasApproved ? 'approved' : 'rejected';
       await tx.estimateRevision.update({ where: { id: revision.id }, data: { status, customer_decision_at: hasPending ? null : decidedAt } });
-      await tx.repairEstimate.update({ where: { id: job.estimate!.id }, data: { status, customer_decision_at: hasPending ? null : decidedAt } });
+      const approvedItems = decisions.filter((entry) => entry.decision === 'approved');
+      const approvedLabor = approvedItems
+        .filter((entry) => entry.item_type === 'labor')
+        .reduce((sum, entry) => sum + Number(entry.quantity) * Number(entry.unit_price), 0);
+      const approvedParts = approvedItems
+        .filter((entry) => entry.item_type === 'part')
+        .reduce((sum, entry) => sum + Number(entry.quantity) * Number(entry.unit_price), 0);
+      await tx.repairEstimate.update({
+        where: { id: job.estimate!.id },
+        data: {
+          status,
+          customer_decision_at: hasPending ? null : decidedAt,
+          ...(hasPending
+            ? {}
+            : {
+                labor_amount: approvedLabor,
+                parts_amount: approvedParts,
+                total_amount: approvedLabor + approvedParts,
+              }),
+        },
+      });
       return history;
     });
     await this.audit(userId, 'estimate_item_decision_submitted', 'repair_job', id, `${dto.revision_item_id}:${dto.decision}`);
