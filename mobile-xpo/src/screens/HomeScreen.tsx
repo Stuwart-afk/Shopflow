@@ -279,11 +279,6 @@ export default function HomeScreen({ navigation }: any) {
         <TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}>
           <Text style={styles.blueButtonText}>＋ Book a service</Text>
         </TouchableOpacity>
-
-        {/* 7. Footer */}
-        <Text style={styles.footer}>
-          Santos Auto Care · Live workshop availability
-        </Text>
       </ScrollView>
     </SafeAreaView>
   );

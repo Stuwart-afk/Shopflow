@@ -18,6 +18,7 @@ import { RepairJobModule } from './repair-job/repair-job.module.js';
 import { NotificationModule } from './notification/notification.module.js';
 import { OperationsModule } from './operations/operations.module.js';
 import { MonitoringModule } from './monitoring/monitoring.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { MonitoringModule } from './monitoring/monitoring.module.js';
     NotificationModule,
     OperationsModule,
     MonitoringModule,
+    RealtimeModule,
   ],
   controllers: [
     AppController,

@@ -9,7 +9,7 @@ $failed = $false
 try {
     $runningServices = @(Invoke-ShopFlowCompose -Arguments @('ps', '--services', '--filter', 'status=running')) |
         Where-Object { $_ -and $_.Trim() }
-    foreach ($service in @('prometheus', 'grafana')) {
+    foreach ($service in @('postgres', 'shopflow-api', 'prometheus', 'grafana')) {
         if ($runningServices -contains $service) {
             Write-Host "PASS Compose service $service is running." -ForegroundColor Green
         } else {
@@ -59,7 +59,7 @@ try {
 }
 
 if ($failed) {
-    Write-Host 'One or more checks failed. Start the API with .\scripts\start-shopflow-api.ps1 and confirm the local database is reachable.' -ForegroundColor Yellow
+    Write-Host 'One or more checks failed. Review docker compose logs for the unhealthy service.' -ForegroundColor Yellow
     exit 1
 }
 Write-Host 'All local monitoring checks passed.' -ForegroundColor Green

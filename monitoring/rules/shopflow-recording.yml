@@ -1,0 +1,39 @@
+groups:
+  - name: shopflow-api-recording
+    interval: 15s
+    rules:
+      - record: shopflow:api_availability
+        expr: max by (job, service, component, environment) (up{job="shopflow-api"})
+
+      - record: shopflow:api_requests_per_second
+        expr: sum(rate(shopflow_http_requests_total{job="shopflow-api"}[5m]))
+
+      - record: shopflow:api_5xx_requests_per_second
+        expr: sum(rate(shopflow_http_requests_total{job="shopflow-api",status_code=~"5.."}[5m]))
+
+      - record: shopflow:api_5xx_ratio
+        expr: |
+          sum(rate(shopflow_http_requests_total{job="shopflow-api",status_code=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(shopflow_http_requests_total{job="shopflow-api"}[5m])), 0.001)
+
+      - record: shopflow:api_latency_p50_seconds
+        expr: |
+          histogram_quantile(
+            0.50,
+            sum by (le) (rate(shopflow_http_request_duration_seconds_bucket{job="shopflow-api"}[5m]))
+          )
+
+      - record: shopflow:api_latency_p95_seconds
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(shopflow_http_request_duration_seconds_bucket{job="shopflow-api"}[5m]))
+          )
+
+      - record: shopflow:api_latency_p99_seconds
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(shopflow_http_request_duration_seconds_bucket{job="shopflow-api"}[5m]))
+          )

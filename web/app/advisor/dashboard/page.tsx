@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
 import { staffApi } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
   formatPeso,
   statusBadgeClass,
@@ -21,22 +22,29 @@ export default function AdvisorDashboard() {
   const [savingId, setSavingId] = useState("");
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError("");
     try {
       const workspace = await staffApi.staffWorkspace();
       setAppointments(workspace.appointments || []);
       setJobs(workspace.jobs || []);
       setMechanics(workspace.mechanics || []);
     } catch (e: any) {
-      setError(
-        e?.response?.data?.message || "Unable to load live workshop data.",
-      );
+      if (!silent) {
+        setError(
+          e?.response?.data?.message || "Unable to load live workshop data.",
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
+
+  const live = useRealtimeSync(
+    () => load(true),
+    ["appointments", "repair_jobs", "estimates"],
+  );
 
   useEffect(() => {
     const stored = localStorage.getItem("user");
@@ -107,6 +115,17 @@ export default function AdvisorDashboard() {
     [openJobs],
   );
 
+  const attentionJobs = useMemo(
+    () =>
+      openJobs.filter(
+        (j) =>
+          j.status === "on_hold" ||
+          (j.status === "in_progress" &&
+            j.quality_inspections?.[0]?.outcome === "failed"),
+      ),
+    [openJobs],
+  );
+
   if (!user) {
     return (
       <div className="min-h-screen bg-[#eef4f8] p-8 text-sm text-slate-500">
@@ -128,7 +147,21 @@ export default function AdvisorDashboard() {
               Coordinate booking requests, inspections, catalog estimates, and vehicle handovers from one live queue.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
+            {live && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                Live
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void load()}
+              disabled={loading}
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400 disabled:opacity-60"
+            >
+              {loading ? "Refreshing..." : "Refresh"}
+            </button>
             <Link
               href="/advisor/appointments"
               className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400"
@@ -147,6 +180,26 @@ export default function AdvisorDashboard() {
         {error && (
           <div className="mt-5 rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
             {error}
+          </div>
+        )}
+
+        {attentionJobs.length > 0 && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+            <div>
+              <b className="text-sm">
+                {attentionJobs.length}{" "}
+                {attentionJobs.length === 1 ? "job needs" : "jobs need"} advisor attention
+              </b>
+              <p className="mt-0.5">
+                Includes jobs currently <b>On Hold</b> or returned for corrections after Quality Check.
+              </p>
+            </div>
+            <Link
+              href="/advisor/repair-jobs"
+              className="rounded-lg bg-amber-900 px-3.5 py-2 font-bold text-white hover:bg-amber-950"
+            >
+              Review on board →
+            </Link>
           </div>
         )}
 

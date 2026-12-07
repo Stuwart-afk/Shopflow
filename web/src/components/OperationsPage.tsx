@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
@@ -69,6 +70,8 @@ export default function OperationsPage({
 
   const [estimateSearch, setEstimateSearch] = useState("");
   const [estimateStatus, setEstimateStatus] = useState("all");
+  const [estimateStage, setEstimateStage] = useState("all");
+  const [showClosedEstimates, setShowClosedEstimates] = useState(false);
   const [estimateDate, setEstimateDate] = useState("all");
   const [estimateSort, setEstimateSort] = useState("event_desc");
   const [estimatePage, setEstimatePage] = useState(1);
@@ -83,21 +86,36 @@ export default function OperationsPage({
   const [deliverySaving, setDeliverySaving] = useState(false);
   const [deliveryError, setDeliveryError] = useState("");
   const [returnJob, setReturnJob] = useState<any>(null);
+  const [directorySearch, setDirectorySearch] = useState("");
+  const [selectedMechanicModal, setSelectedMechanicModal] = useState<any>(null);
+  const [selectedCustomerModal, setSelectedCustomerModal] = useState<any>(null);
+  const [boardDetailJob, setBoardDetailJob] = useState<any>(null);
+  const [boardLaneModal, setBoardLaneModal] = useState<{
+    title: string;
+    statuses: readonly string[];
+  } | null>(null);
   const [todayKey, setTodayKey] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError("");
     try {
       setData(await staffApi.staffWorkspace());
     } catch (e: any) {
-      setError(
-        e?.response?.data?.message || "Unable to load live operations data.",
-      );
+      if (!silent) {
+        setError(
+          e?.response?.data?.message || "Unable to load live operations data.",
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
+
+  const live = useRealtimeSync(
+    () => load(true),
+    ["appointments", "repair_jobs", "estimates"],
+  );
 
   useEffect(() => {
     void load();
@@ -177,8 +195,25 @@ export default function OperationsPage({
 
   const rows = useMemo(() => {
     if (kind === "appointments") return data.appointments || [];
-    if (kind === "mechanics") return data.mechanics || [];
-    if (kind === "customers") return data.customers || [];
+    if (kind === "mechanics") {
+      const q = directorySearch.trim().toLowerCase();
+      return (data.mechanics || []).filter((m: any) => {
+        if (!q) return true;
+        return `${m.name || ""} ${m.email || ""}`.toLowerCase().includes(q);
+      });
+    }
+    if (kind === "customers") {
+      const q = directorySearch.trim().toLowerCase();
+      return (data.customers || []).filter((c: any) => {
+        if (!q) return true;
+        const vehiclesText = (c.vehicles || [])
+          .map((v: any) => `${v.year || ""} ${v.make || ""} ${v.model || ""} ${v.plate_number || ""}`)
+          .join(" ");
+        return `${c.user?.name || c.name || ""} ${c.user?.email || c.email || ""} ${c.phone || c.user?.phone || ""} ${vehiclesText}`
+          .toLowerCase()
+          .includes(q);
+      });
+    }
     if (kind === "quality") {
       return (data.jobs || []).filter(
         (j: any) =>
@@ -205,12 +240,30 @@ export default function OperationsPage({
       });
     }
     return data.jobs || [];
-  }, [data, kind, jobSearch, showDelivered]);
+  }, [data, kind, jobSearch, showDelivered, directorySearch]);
 
   const estimateFilteredRows = useMemo(() => {
     if (kind !== "estimates") return rows;
     const query = estimateSearch.trim().toLowerCase();
     const filtered = rows.filter((job: any) => {
+      if (!showClosedEstimates && ["delivered", "cancelled"].includes(job.status)) {
+        return false;
+      }
+      if (estimateStage === "inspection" && job.status !== "inspection") {
+        return false;
+      }
+      if (
+        estimateStage === "awaiting_approval" &&
+        job.status !== "awaiting_approval"
+      ) {
+        return false;
+      }
+      if (
+        estimateStage === "later" &&
+        ["received", "inspection", "awaiting_approval"].includes(job.status)
+      ) {
+        return false;
+      }
       const eventDate =
         job.estimate?.updated_at ||
         job.estimate?.created_at ||
@@ -265,6 +318,8 @@ export default function OperationsPage({
     kind,
     estimateSearch,
     estimateStatus,
+    estimateStage,
+    showClosedEstimates,
     estimateDate,
     estimateSort,
     todayKey,
@@ -284,6 +339,8 @@ export default function OperationsPage({
   }, [
     estimateSearch,
     estimateStatus,
+    estimateStage,
+    showClosedEstimates,
     estimateDate,
     estimateSort,
     estimatePageSize,
@@ -318,13 +375,21 @@ export default function OperationsPage({
             <h1 className="mt-2 text-3xl font-bold tracking-tight">{title}</h1>
             <p className="mt-1 text-sm text-slate-500">{description}</p>
           </div>
-          <button
-            onClick={load}
-            disabled={loading}
-            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
-          >
-            {loading ? "Refreshing..." : "Refresh data"}
-          </button>
+          <div className="flex items-center gap-2.5">
+            {live && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                Live
+              </span>
+            )}
+            <button
+              onClick={() => void load()}
+              disabled={loading}
+              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+            >
+              {loading ? "Refreshing..." : "Refresh data"}
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -399,90 +464,56 @@ export default function OperationsPage({
                             {laneJobs.length}
                           </span>
                         </div>
-                        <div className="space-y-3">
+                        <div className="space-y-2.5">
                           {laneJobs.length === 0 ? (
                             <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
                               No jobs
                             </div>
                           ) : (
-                            laneJobs.map((j: any) => (
-                              <div
-                                key={j.id}
-                                className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs transition hover:border-blue-300"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <Link
-                                    href={`/advisor/repair-jobs/${j.id}`}
-                                    className="font-mono text-xs font-extrabold text-blue-600 hover:underline"
-                                  >
-                                    {j.job_number}
-                                  </Link>
-                                  <span className={statusBadgeClass(j.status)}>
-                                    {statusLabel(j.status)}
-                                  </span>
-                                </div>
-                                <div className="mt-2 font-bold text-slate-900 text-xs">
-                                  {j.vehicle?.make} {j.vehicle?.model}
-                                </div>
-                                <div className="mt-0.5 text-xs text-slate-500">
-                                  {j.vehicle?.plate_number} ·{" "}
-                                  {j.appointment?.customer?.user?.name}
-                                </div>
-                                <div className="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-600">
-                                  <div>
-                                    Mechanic:{" "}
-                                    <b>{j.assigned_mechanic?.name || "Unassigned"}</b>
+                            <>
+                              {laneJobs.slice(0, 10).map((j: any) => (
+                                <button
+                                  key={j.id}
+                                  type="button"
+                                  onClick={() => setBoardDetailJob(j)}
+                                  className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-blue-400 hover:shadow-sm"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-mono text-xs font-extrabold text-blue-600">
+                                      {j.job_number}
+                                    </span>
+                                    <span className={statusBadgeClass(j.status)}>
+                                      {statusLabel(j.status)}
+                                    </span>
                                   </div>
-                                  {j.estimate && (
-                                    <div className="sf-money mt-0.5 text-slate-500">
-                                      Est: {formatPeso(j.estimate.total_amount)} (
-                                      {statusLabel(j.estimate.status)})
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                                  <Link
-                                    href={`/advisor/repair-jobs/${j.id}`}
-                                    className="text-xs font-bold text-blue-600 hover:underline"
-                                  >
-                                    Open hub →
-                                  </Link>
-                                  {j.status === "received" && !j.checked_in_at && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        void action(() =>
-                                          staffApi.checkInRepairJob(j.id),
-                                        )
-                                      }
-                                      className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                                    >
-                                      Check in
-                                    </button>
-                                  )}
-                                  {j.status === "inspection" && (
-                                    <Link
-                                      href={`/advisor/repair-jobs/${j.id}/estimate`}
-                                      className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                                    >
-                                      Estimate →
-                                    </Link>
-                                  )}
-                                  {j.status === "awaiting_approval" &&
-                                    currentEstimateItems(j).some(
-                                      (item: any) => item.decision === "approved",
-                                    ) && (
-                                      <button
-                                        type="button"
-                                        onClick={() => openAssignment(j)}
-                                        className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
-                                      >
-                                        Assign / Schedule
-                                      </button>
-                                    )}
-                                </div>
-                              </div>
-                            ))
+                                  <div className="mt-2 truncate text-xs font-bold text-slate-900">
+                                    {j.appointment?.customer?.user?.name ||
+                                      "Walk-in customer"}
+                                  </div>
+                                  <div className="mt-0.5 truncate text-xs text-slate-500">
+                                    {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
+                                    {j.vehicle?.make} {j.vehicle?.model}
+                                    {j.vehicle?.plate_number
+                                      ? ` · ${j.vehicle.plate_number}`
+                                      : ""}
+                                  </div>
+                                </button>
+                              ))}
+                              {laneJobs.length > 10 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setBoardLaneModal({
+                                      title: lane.title,
+                                      statuses: lane.statuses,
+                                    })
+                                  }
+                                  className="w-full rounded-xl border border-slate-200 bg-white py-2 text-xs font-bold text-blue-600 transition hover:border-blue-300 hover:bg-blue-50/50"
+                                >
+                                  View all {laneJobs.length} jobs
+                                </button>
+                              )}
+                            </>
                           )}
                         </div>
                       </div>
@@ -530,7 +561,7 @@ export default function OperationsPage({
                 />
               </label>
               <label className="text-xs font-bold text-slate-600">
-                Status
+                Estimate status
                 <select
                   value={estimateStatus}
                   onChange={(event) => setEstimateStatus(event.target.value)}
@@ -541,6 +572,19 @@ export default function OperationsPage({
                   <option value="approved">Approved</option>
                   <option value="rejected">Rejected</option>
                   <option value="no_estimate">Needs estimate</option>
+                </select>
+              </label>
+              <label className="text-xs font-bold text-slate-600">
+                Job stage
+                <select
+                  value={estimateStage}
+                  onChange={(event) => setEstimateStage(event.target.value)}
+                  className="sf-input mt-2 w-full p-2.5 text-sm font-normal"
+                >
+                  <option value="all">All active stages</option>
+                  <option value="inspection">Inspection (editable)</option>
+                  <option value="awaiting_approval">Awaiting approval</option>
+                  <option value="later">Workshop / QC / Ready</option>
                 </select>
               </label>
               <label className="text-xs font-bold text-slate-600">
@@ -588,6 +632,15 @@ export default function OperationsPage({
                 {estimateFilteredRows.length} matching{" "}
                 {estimateFilteredRows.length === 1 ? "record" : "records"}
               </span>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={showClosedEstimates}
+                  onChange={(e) => setShowClosedEstimates(e.target.checked)}
+                  className="h-4 w-4 accent-blue-600"
+                />
+                Include delivered / closed
+              </label>
             </div>
           </section>
         )}
@@ -778,14 +831,22 @@ export default function OperationsPage({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            {kind === "estimates" && (
-                              <Link
-                                href={`/advisor/repair-jobs/${j.id}/estimate`}
-                                className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
-                              >
-                                {j.estimate ? "Revise estimate →" : "Prepare estimate →"}
-                              </Link>
-                            )}
+                            {kind === "estimates" &&
+                              (j.status === "inspection" ? (
+                                <Link
+                                  href={`/advisor/repair-jobs/${j.id}/estimate`}
+                                  className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
+                                >
+                                  {j.estimate ? "Revise estimate →" : "Prepare estimate →"}
+                                </Link>
+                              ) : j.estimate ? (
+                                <Link
+                                  href={`/advisor/repair-jobs/${j.id}/estimate`}
+                                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                                >
+                                  View estimate →
+                                </Link>
+                              ) : null)}
                             {kind === "quality" &&
                               j.status === "completed_for_quality_check" && (
                                 <button
@@ -840,70 +901,126 @@ export default function OperationsPage({
 
               {kind === "mechanics" && (
                 <>
-                  <div className="sf-table-head hidden grid-cols-[1.5fr_1.5fr_1fr] gap-3 px-5 py-3.5 md:grid">
+                  <div className="border-b border-slate-100 p-4">
+                    <input
+                      value={directorySearch}
+                      onChange={(e) => setDirectorySearch(e.target.value)}
+                      placeholder="Search mechanic by name or email..."
+                      className="sf-input w-full max-w-md p-2.5 text-sm"
+                    />
+                  </div>
+                  <div className="sf-table-head hidden grid-cols-[1.3fr_1.3fr_1.4fr_auto] gap-3 px-5 py-3.5 md:grid">
                     <span>MECHANIC</span>
                     <span>CONTACT</span>
-                    <span>ACTIVE JOBS</span>
+                    <span>WORKLOAD</span>
+                    <span>DETAILS</span>
                   </div>
-                  {rows.map((m: any) => (
-                    <div
-                      key={m.id}
-                      className="grid grid-cols-1 gap-3 border-t border-slate-100 px-5 py-4 text-xs md:grid-cols-[1.5fr_1.5fr_1fr]"
-                    >
-                      <span>
-                        <b>{m.name}</b>
-                        <small className="block text-slate-500">
-                          Mechanic account
-                        </small>
-                      </span>
-                      <span className="text-slate-600">{m.email}</span>
-                      <span>
-                        <span className="sf-status">
-                          {
-                            (data.jobs || []).filter(
-                              (j: any) =>
-                                j.assigned_mechanic_id === m.id &&
-                                !["delivered", "cancelled"].includes(j.status),
-                            ).length
-                          }{" "}
-                          active jobs
+                  {rows.map((m: any) => {
+                    const mechJobs = (data.jobs || []).filter(
+                      (j: any) => j.assigned_mechanic_id === m.id,
+                    );
+                    const activeCount = mechJobs.filter(
+                      (j: any) => !["delivered", "cancelled"].includes(j.status),
+                    ).length;
+                    const inProgressCount = mechJobs.filter(
+                      (j: any) => j.status === "in_progress",
+                    ).length;
+                    const completedCount = mechJobs.filter(
+                      (j: any) => j.status === "delivered",
+                    ).length;
+                    return (
+                      <div
+                        key={m.id}
+                        onClick={() => setSelectedMechanicModal(m)}
+                        className="grid cursor-pointer grid-cols-1 items-center gap-3 border-t border-slate-100 px-5 py-4 text-xs transition hover:bg-slate-50/80 md:grid-cols-[1.3fr_1.3fr_1.4fr_auto]"
+                      >
+                        <span>
+                          <b>{m.name}</b>
+                          <small className="block text-slate-500">
+                            Mechanic account
+                          </small>
                         </span>
-                      </span>
-                    </div>
-                  ))}
+                        <span className="text-slate-600">{m.email}</span>
+                        <span className="flex flex-wrap gap-1.5">
+                          <span className="sf-status">
+                            {activeCount} active
+                          </span>
+                          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700">
+                            {inProgressCount} in progress
+                          </span>
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
+                            {completedCount} delivered
+                          </span>
+                        </span>
+                        <span className="font-bold text-blue-600">
+                          View jobs →
+                        </span>
+                      </div>
+                    );
+                  })}
                 </>
               )}
 
               {kind === "customers" && (
                 <>
-                  <div className="sf-table-head hidden grid-cols-[1.4fr_1.5fr_1fr_1fr] gap-3 px-5 py-3.5 md:grid">
+                  <div className="border-b border-slate-100 p-4">
+                    <input
+                      value={directorySearch}
+                      onChange={(e) => setDirectorySearch(e.target.value)}
+                      placeholder="Search customer by name, email, phone, or plate #..."
+                      className="sf-input w-full max-w-md p-2.5 text-sm"
+                    />
+                  </div>
+                  <div className="sf-table-head hidden grid-cols-[1.2fr_1.3fr_1.3fr_1fr_auto] gap-3 px-5 py-3.5 md:grid">
                     <span>CUSTOMER</span>
                     <span>CONTACT</span>
                     <span>VEHICLES</span>
-                    <span>ACCOUNT</span>
+                    <span>REPAIR HISTORY</span>
+                    <span>PROFILE</span>
                   </div>
-                  {rows.map((c: any) => (
-                    <div
-                      key={c.id}
-                      className="grid grid-cols-1 gap-3 border-t border-slate-100 px-5 py-4 text-xs md:grid-cols-[1.4fr_1.5fr_1fr_1fr]"
-                    >
-                      <span>
-                        <b>{c.user?.name || c.name}</b>
-                      </span>
-                      <span>
-                        {c.user?.email || c.email}
-                        <small className="block text-slate-500">
-                          {c.phone || c.user?.phone || "No phone recorded"}
-                        </small>
-                      </span>
-                      <span>{c.vehicles?.length ?? 0} registered</span>
-                      <span>
-                        <span className="sf-status sf-status-success">
-                          Active profile
+                  {rows.map((c: any) => {
+                    const customerJobs = (data.jobs || []).filter(
+                      (j: any) => j.appointment?.customer_id === c.id,
+                    );
+                    return (
+                      <div
+                        key={c.id}
+                        onClick={() => setSelectedCustomerModal(c)}
+                        className="grid cursor-pointer grid-cols-1 items-center gap-3 border-t border-slate-100 px-5 py-4 text-xs transition hover:bg-slate-50/80 md:grid-cols-[1.2fr_1.3fr_1.3fr_1fr_auto]"
+                      >
+                        <span>
+                          <b>{c.user?.name || c.name}</b>
                         </span>
-                      </span>
-                    </div>
-                  ))}
+                        <span>
+                          {c.user?.email || c.email}
+                          <small className="block text-slate-500">
+                            {c.phone || c.user?.phone || "No phone recorded"}
+                          </small>
+                        </span>
+                        <span className="text-slate-600">
+                          {c.vehicles?.length ? (
+                            <>
+                              <b>{c.vehicles.length}</b>{" "}
+                              <span className="text-slate-500">
+                                ({c.vehicles.map((v: any) => v.plate_number).filter(Boolean).join(", ") || "No plate"})
+                              </span>
+                            </>
+                          ) : (
+                            "0 registered"
+                          )}
+                        </span>
+                        <span>
+                          <span className="sf-status">
+                            {customerJobs.length}{" "}
+                            {customerJobs.length === 1 ? "job" : "jobs"}
+                          </span>
+                        </span>
+                        <span className="font-bold text-blue-600">
+                          View history →
+                        </span>
+                      </div>
+                    );
+                  })}
                 </>
               )}
 
@@ -1133,6 +1250,382 @@ export default function OperationsPage({
             onSubmit={saveDelivery}
           />
         )}
+
+        {boardLaneModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+            <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
+              <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-base font-bold text-slate-900">
+                    {boardLaneModal.title}
+                  </h2>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
+                    {
+                      rows.filter((j: any) =>
+                        boardLaneModal.statuses.includes(j.status),
+                      ).length
+                    }
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBoardLaneModal(null)}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+                {rows
+                  .filter((j: any) => boardLaneModal.statuses.includes(j.status))
+                  .map((j: any) => (
+                    <button
+                      key={j.id}
+                      type="button"
+                      onClick={() => setBoardDetailJob(j)}
+                      className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-blue-400 hover:bg-blue-50/30"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-extrabold text-blue-600">
+                            {j.job_number}
+                          </span>
+                          <span className={statusBadgeClass(j.status)}>
+                            {statusLabel(j.status)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 truncate text-sm font-bold text-slate-900">
+                          {j.appointment?.customer?.user?.name ||
+                            "Walk-in customer"}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-slate-500">
+                          {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
+                          {j.vehicle?.make} {j.vehicle?.model}
+                          {j.vehicle?.plate_number
+                            ? ` · ${j.vehicle.plate_number}`
+                            : ""}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs font-bold text-blue-600">
+                        Details →
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {selectedMechanicModal && (() => {
+          const mechJobs = (data.jobs || []).filter(
+            (j: any) => j.assigned_mechanic_id === selectedMechanicModal.id,
+          );
+          const activeMechJobs = mechJobs.filter(
+            (j: any) => !["delivered", "cancelled"].includes(j.status),
+          );
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+              <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
+                <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                  <div>
+                    <div className="sf-kicker">Mechanic workload</div>
+                    <h2 className="mt-1 text-lg font-bold text-slate-900">
+                      {selectedMechanicModal.name}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {selectedMechanicModal.email} · {activeMechJobs.length} active{" "}
+                      {activeMechJobs.length === 1 ? "job" : "jobs"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMechanicModal(null)}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+                  {activeMechJobs.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                      No active repair jobs assigned to this mechanic right now.
+                    </div>
+                  ) : (
+                    activeMechJobs.map((j: any) => (
+                      <div
+                        key={j.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-xs"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-extrabold text-blue-600">
+                              {j.job_number}
+                            </span>
+                            <span className={statusBadgeClass(j.status)}>
+                              {statusLabel(j.status)}
+                            </span>
+                          </div>
+                          <div className="mt-1 font-bold text-slate-900">
+                            {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
+                            {j.vehicle?.make} {j.vehicle?.model}
+                            {j.vehicle?.plate_number ? ` · ${j.vehicle.plate_number}` : ""}
+                          </div>
+                          <div className="mt-0.5 text-slate-500">
+                            Customer: {j.appointment?.customer?.user?.name || "Walk-in"}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedMechanicModal(null);
+                              openAssignment(j);
+                            }}
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 hover:border-blue-400"
+                          >
+                            Reassign
+                          </button>
+                          <Link
+                            href={`/advisor/repair-jobs/${j.id}`}
+                            className="sf-primary rounded-lg px-3 py-1.5 font-bold"
+                          >
+                            Open hub →
+                          </Link>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {selectedCustomerModal && (() => {
+          const customerJobs = (data.jobs || [])
+            .filter((j: any) => j.appointment?.customer_id === selectedCustomerModal.id)
+            .sort(
+              (a: any, b: any) =>
+                new Date(b.created_at || 0).getTime() -
+                new Date(a.created_at || 0).getTime(),
+            );
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+              <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
+                <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                  <div>
+                    <div className="sf-kicker">Customer profile & history</div>
+                    <h2 className="mt-1 text-lg font-bold text-slate-900">
+                      {selectedCustomerModal.user?.name || selectedCustomerModal.name}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {selectedCustomerModal.user?.email || selectedCustomerModal.email} ·{" "}
+                      {selectedCustomerModal.phone ||
+                        selectedCustomerModal.user?.phone ||
+                        "No phone recorded"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCustomerModal(null)}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Registered vehicles ({selectedCustomerModal.vehicles?.length ?? 0})
+                    </h3>
+                    {selectedCustomerModal.vehicles?.length ? (
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {selectedCustomerModal.vehicles.map((v: any) => (
+                          <div
+                            key={v.id}
+                            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                          >
+                            <div className="font-bold text-slate-900">
+                              {v.year ? `${v.year} ` : ""}
+                              {v.make} {v.model}
+                            </div>
+                            <div className="mt-0.5 font-mono text-slate-600">
+                              {v.plate_number || "No plate recorded"}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-slate-500">No vehicles registered.</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Service & repair history ({customerJobs.length})
+                    </h3>
+                    {customerJobs.length === 0 ? (
+                      <div className="mt-2 rounded-xl border border-dashed border-slate-200 p-5 text-center text-slate-500">
+                        No repair jobs recorded for this customer yet.
+                      </div>
+                    ) : (
+                      <div className="mt-2 space-y-2.5">
+                        {customerJobs.map((j: any) => (
+                          <div
+                            key={j.id}
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5"
+                          >
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-extrabold text-blue-600">
+                                  {j.job_number}
+                                </span>
+                                <span className={statusBadgeClass(j.status)}>
+                                  {statusLabel(j.status)}
+                                </span>
+                              </div>
+                              <div className="mt-1 font-bold text-slate-900">
+                                {j.appointment?.service?.name || "Repair service"} ·{" "}
+                                {j.vehicle?.make} {j.vehicle?.model} ({j.vehicle?.plate_number})
+                              </div>
+                              <div className="mt-0.5 text-slate-500">
+                                {j.created_at
+                                  ? new Date(j.created_at).toLocaleDateString()
+                                  : ""}
+                                {j.estimate
+                                  ? ` · Est: ${formatPeso(j.estimate.total_amount)} (${statusLabel(j.estimate.status)})`
+                                  : ""}
+                              </div>
+                            </div>
+                            <Link
+                              href={`/advisor/repair-jobs/${j.id}`}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 hover:border-blue-400"
+                            >
+                              Open hub →
+                            </Link>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {boardDetailJob && (() => {
+          const activeJob =
+            (data.jobs || []).find((j: any) => j.id === boardDetailJob.id) ||
+            boardDetailJob;
+          return (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4">
+              <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm font-extrabold text-blue-600">
+                        {activeJob.job_number}
+                      </span>
+                      <span className={statusBadgeClass(activeJob.status)}>
+                        {statusLabel(activeJob.status)}
+                      </span>
+                    </div>
+                    <h2 className="mt-2 text-lg font-bold text-slate-900">
+                      {activeJob.appointment?.customer?.user?.name ||
+                        "Walk-in customer"}
+                    </h2>
+                    <p className="mt-0.5 text-sm text-slate-500">
+                      {activeJob.vehicle?.year ? `${activeJob.vehicle.year} ` : ""}
+                      {activeJob.vehicle?.make} {activeJob.vehicle?.model}
+                      {activeJob.vehicle?.plate_number
+                        ? ` · ${activeJob.vehicle.plate_number}`
+                        : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBoardDetailJob(null)}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-500">
+                      Assigned mechanic
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      {activeJob.assigned_mechanic?.name || "Unassigned"}
+                    </span>
+                  </div>
+                  {activeJob.estimate && (
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
+                      <span className="font-semibold text-slate-500">
+                        Estimate
+                      </span>
+                      <span className="sf-money font-bold text-slate-900">
+                        {formatPeso(activeJob.estimate.total_amount)} (
+                        {statusLabel(activeJob.estimate.status)})
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                  <Link
+                    href={`/advisor/repair-jobs/${activeJob.id}`}
+                    className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
+                  >
+                    Open hub →
+                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeJob.status === "received" &&
+                      !activeJob.checked_in_at && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void action(() =>
+                              staffApi.checkInRepairJob(activeJob.id),
+                            );
+                            setBoardDetailJob(null);
+                          }}
+                          className="rounded-lg bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                        >
+                          Check in
+                        </button>
+                      )}
+                    {activeJob.status === "inspection" && (
+                      <Link
+                        href={`/advisor/repair-jobs/${activeJob.id}/estimate`}
+                        className="rounded-lg bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                      >
+                        Estimate →
+                      </Link>
+                    )}
+                    {activeJob.status === "awaiting_approval" &&
+                      currentEstimateItems(activeJob).some(
+                        (item: any) => item.decision === "approved",
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBoardDetailJob(null);
+                            openAssignment(activeJob);
+                          }}
+                          className="rounded-lg bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          Assign / Schedule
+                        </button>
+                      )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </main>
       <ConfirmDialog
         open={Boolean(returnJob)}

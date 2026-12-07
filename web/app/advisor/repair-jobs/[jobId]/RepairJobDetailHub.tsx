@@ -6,6 +6,7 @@ import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
 import { staffApi } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
   WORKFLOW_STAGES,
   currentEstimateItems,
@@ -36,9 +37,9 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
   const [deliveryError, setDeliveryError] = useState("");
   const [returnConfirmOpen, setReturnConfirmOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError("");
     try {
       const [workspace, jobList, inspectorList] = await Promise.all([
         staffApi.staffWorkspace(),
@@ -66,25 +67,29 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
       setInspectorId(merged.assigned_inspector?.id || merged.assigned_inspector_id || "");
 
       // Auto-focus the most relevant tab on first load
-      if (merged.status === "inspection" || merged.status === "received") {
-        setTab("inspection");
-      } else if (merged.status === "awaiting_approval") {
-        setTab("estimate");
-      } else if (["scheduled", "in_progress"].includes(merged.status)) {
-        setTab("mechanic");
-      } else if (
-        ["completed_for_quality_check", "quality_check", "ready_for_pickup", "delivered"].includes(
-          merged.status,
-        )
-      ) {
-        setTab("quality");
+      if (!silent) {
+        if (merged.status === "inspection" || merged.status === "received") {
+          setTab("inspection");
+        } else if (merged.status === "awaiting_approval") {
+          setTab("estimate");
+        } else if (["scheduled", "in_progress"].includes(merged.status)) {
+          setTab("mechanic");
+        } else if (
+          ["completed_for_quality_check", "quality_check", "ready_for_pickup", "delivered"].includes(
+            merged.status,
+          )
+        ) {
+          setTab("quality");
+        }
       }
     } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to load repair job.");
+      if (!silent) setError(e?.response?.data?.message || "Unable to load repair job.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [jobId]);
+
+  useRealtimeSync(() => load(true), ["repair_jobs", "estimates"]);
 
   useEffect(() => {
     void load();

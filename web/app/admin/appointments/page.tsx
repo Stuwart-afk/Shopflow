@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
 
 const labels: Record<string, string> = {
@@ -36,10 +37,11 @@ export default function AdminAppointments() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [modal, setModal] = useState<"reschedule" | "job" | "create" | null>(
-    null,
-  );
+  const [modal, setModal] = useState<
+    "reschedule" | "cancel" | "job" | "create" | "timeline" | null
+  >(null);
   const [date, setDate] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
   const [complaint, setComplaint] = useState("");
   const [createCustomer, setCreateCustomer] = useState("");
   const [createVehicle, setCreateVehicle] = useState("");
@@ -47,10 +49,10 @@ export default function AdminAppointments() {
   const [createStart, setCreateStart] = useState("");
   const [createNotes, setCreateNotes] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      setError("");
+      if (!silent) setError("");
       const [a, j, c, s] = await Promise.all([
         staffApi.appointments(),
         staffApi.repairJobs(),
@@ -63,11 +65,18 @@ export default function AdminAppointments() {
       setServices(s);
       setSelectedId((current) => current || a[0]?.id || "");
     } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to load appointments.");
+      if (!silent) {
+        setError(e?.response?.data?.message || "Unable to load appointments.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
+
+  const live = useRealtimeSync(
+    () => load(true),
+    ["appointments", "repair_jobs"],
+  );
   useEffect(() => {
     load();
   }, [load]);
@@ -155,6 +164,12 @@ export default function AdminAppointments() {
         ),
       );
     }
+    if (modal === "cancel") {
+      if (!cancelReason.trim()) return;
+      await action(() =>
+        staffApi.cancelAppointment(selected.id, cancelReason.trim()),
+      );
+    }
     if (modal === "job") {
       if (!complaint.trim()) return;
       await action(() =>
@@ -171,7 +186,7 @@ export default function AdminAppointments() {
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-end justify-between gap-5">
           <div>
-            <div className="sf-kicker">A05 / owner operations</div>
+            <div className="sf-kicker">Owner operations</div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
               All appointments
             </h1>
@@ -180,13 +195,21 @@ export default function AdminAppointments() {
               scheduling.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openCreateAppointment}
-            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
-          >
-            + New appointment
-          </button>
+          <div className="flex items-center gap-2.5">
+            {live && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                Live
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={openCreateAppointment}
+              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+            >
+              + New appointment
+            </button>
+          </div>
         </div>
         <section className="mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <label className="text-xs font-bold text-slate-500">
@@ -239,6 +262,7 @@ export default function AdminAppointments() {
               <option value="all">All statuses</option>
               <option value="requested">Requested</option>
               <option value="confirmed">Confirmed</option>
+              <option value="completed">Completed</option>
               <option value="cancelled">Cancelled</option>
             </select>
           </label>
@@ -527,7 +551,7 @@ export default function AdminAppointments() {
                       Confirm appointment
                     </button>
                   )}
-                  {["requested", "confirmed"].includes(selected.status) && (
+                  {["requested", "confirmed"].includes(selected.status) && !selectedJob && (
                     <>
                       <button
                         disabled={saving}
@@ -542,16 +566,8 @@ export default function AdminAppointments() {
                       <button
                         disabled={saving}
                         onClick={() => {
-                          const reason = window.prompt(
-                            "Reason for cancelling this appointment:",
-                          );
-                          if (reason?.trim())
-                            action(() =>
-                              staffApi.cancelAppointment(
-                                selected.id,
-                                reason.trim(),
-                              ),
-                            );
+                          setCancelReason("");
+                          setModal("cancel");
                         }}
                         className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600"
                       >
@@ -574,16 +590,57 @@ export default function AdminAppointments() {
                 </div>
                 {selectedJob && (
                   <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-xs text-emerald-800">
-                    <b>Repair job created</b>
-                    <div className="mt-1 font-mono">
-                      {selectedJob.job_number}
+                    <b>Repair job {selectedJob.job_number}</b>
+                    <div className="mt-1">
+                      Stage: {labels[selectedJob.status] || selectedJob.status}
                     </div>
                     <a
-                      href="/admin/repair-jobs"
+                      href={`/advisor/repair-jobs/${selectedJob.id}`}
                       className="mt-2 block font-bold underline"
                     >
-                      Open repair job →
+                      Open repair job hub →
                     </a>
+                  </div>
+                )}
+                {selected.history?.length > 0 && (
+                  <div className="mt-5 rounded-xl border border-slate-200 p-4 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold uppercase tracking-wider text-slate-400">
+                        Timeline ({selected.history.length})
+                      </span>
+                      {selected.history.length > 5 && (
+                        <button
+                          type="button"
+                          onClick={() => setModal("timeline")}
+                          className="font-bold text-blue-600 hover:underline"
+                        >
+                          View all →
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-2.5 space-y-2">
+                      {selected.history.slice(-5).map((h: any) => (
+                        <div
+                          key={h.id}
+                          className="border-t border-slate-100 pt-2 first:border-0 first:pt-0"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <b className="capitalize text-slate-800">
+                              {h.action.replaceAll("_", " ")}
+                            </b>
+                            {h.entity_type === "repair_job" && (
+                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                                Workshop
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-slate-500">
+                            {new Date(h.created_at).toLocaleString()}
+                            {h.actor?.name ? ` · ${h.actor.name}` : ""}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
                 <p className="mt-5 text-xs leading-5 text-slate-500">
@@ -602,13 +659,19 @@ export default function AdminAppointments() {
             >
               <div className="flex items-start justify-between">
                 <div>
-                  <div className="sf-kicker">Connected action</div>
+                  <div className="sf-kicker">
+                    {modal === "timeline" ? "Full history" : "Connected action"}
+                  </div>
                   <h2 className="mt-1 text-xl font-bold">
                     {modal === "create"
                       ? "New appointment"
                       : modal === "reschedule"
                         ? "Reschedule appointment"
-                        : "Create repair job"}
+                        : modal === "cancel"
+                          ? "Cancel appointment"
+                          : modal === "timeline"
+                            ? "Appointment & repair timeline"
+                            : "Create repair job"}
                   </h2>
                 </div>
                 <button
@@ -715,6 +778,47 @@ export default function AdminAppointments() {
                     conflicts.
                   </span>
                 </label>
+              ) : modal === "timeline" ? (
+                <div className="mt-5 max-h-[55vh] space-y-2.5 overflow-y-auto pr-1 text-xs">
+                  {(selected?.history || []).map((h: any) => (
+                    <div
+                      key={h.id}
+                      className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="capitalize text-slate-900">
+                          {h.action.replaceAll("_", " ")}
+                        </b>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            h.entity_type === "repair_job"
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-slate-200 text-slate-700"
+                          }`}
+                        >
+                          {h.entity_type === "repair_job" ? "Workshop" : "Booking"}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-slate-600">
+                        {new Date(h.created_at).toLocaleString()}
+                        {h.actor?.name ? ` · ${h.actor.name}` : ""}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : modal === "cancel" ? (
+                <label className="mt-6 block text-xs font-bold text-slate-600">
+                  Cancellation reason
+                  <textarea
+                    required
+                    autoFocus
+                    rows={4}
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    className="sf-input mt-2 w-full p-3 text-sm"
+                    placeholder="Reason for cancelling this appointment..."
+                  />
+                </label>
               ) : (
                 <label className="mt-6 block text-xs font-bold text-slate-600">
                   Customer concern
@@ -735,20 +839,26 @@ export default function AdminAppointments() {
                   onClick={() => setModal(null)}
                   className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold"
                 >
-                  Cancel
+                  {modal === "timeline" ? "Close" : "Cancel"}
                 </button>
-                <button
-                  disabled={saving}
-                  className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
-                >
-                  {saving
-                    ? "Saving..."
-                    : modal === "create"
-                      ? "Create appointment"
-                      : modal === "reschedule"
-                        ? "Save schedule"
-                        : "Create repair job"}
-                </button>
+                {modal !== "timeline" && (
+                  <button
+                    disabled={saving}
+                    className={`rounded-lg px-4 py-2 text-xs font-bold text-white ${
+                      modal === "cancel" ? "bg-red-600 hover:bg-red-700" : "sf-primary"
+                    }`}
+                  >
+                    {saving
+                      ? "Saving..."
+                      : modal === "create"
+                        ? "Create appointment"
+                        : modal === "reschedule"
+                          ? "Save schedule"
+                          : modal === "cancel"
+                            ? "Confirm cancellation"
+                            : "Create repair job"}
+                  </button>
+                )}
               </div>
             </form>
           </div>

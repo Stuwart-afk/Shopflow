@@ -1170,3 +1170,64 @@ describe('Phase 11 vehicle delivery recording', () => {
     expect(tx.notification.create).not.toHaveBeenCalled();
   });
 });
+
+describe('RepairJobService partial estimate approval totals', () => {
+  it('recalculates repairEstimate totals from only approved items', async () => {
+    const tx: any = {
+      estimateRevision: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'rev-1',
+          status: 'sent',
+          items: [
+            { id: 'item-1', item_type: 'labor', quantity: 1, unit_price: 1500 },
+            { id: 'item-2', item_type: 'part', quantity: 2, unit_price: 1750 },
+          ],
+        }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      estimateRevisionItem: {
+        update: vi.fn().mockResolvedValue({}),
+        findMany: vi.fn().mockResolvedValue([
+          { decision: 'approved', item_type: 'labor', quantity: 1, unit_price: 1500 },
+          { decision: 'rejected', item_type: 'part', quantity: 2, unit_price: 1750 },
+        ]),
+      },
+      estimateItemDecision: {
+        create: vi.fn().mockResolvedValue({ id: 'dec-1', decision: 'approved' }),
+      },
+      repairEstimate: {
+        update: vi.fn().mockResolvedValue({}),
+      },
+    };
+    const prisma: any = {
+      customer: { findUnique: vi.fn().mockResolvedValue({ id: 'cust-1' }) },
+      repairJob: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'job-1',
+          job_number: 'SF-2026-0009',
+          estimate: { id: 'est-1' },
+          vehicle: { customer_id: 'cust-1' },
+        }),
+      },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      user: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(async (fn: any) => fn(tx)),
+    };
+    const service = new RepairJobService(prisma);
+
+    await service.decideEstimateItem('user-1', 'job-1', {
+      revision_item_id: 'item-1',
+      decision: 'approved',
+    });
+
+    expect(tx.repairEstimate.update).toHaveBeenCalledWith({
+      where: { id: 'est-1' },
+      data: expect.objectContaining({
+        status: 'approved',
+        labor_amount: 1500,
+        parts_amount: 0,
+        total_amount: 1500,
+      }),
+    });
+  });
+});
