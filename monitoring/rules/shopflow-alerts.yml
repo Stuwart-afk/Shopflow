@@ -2,36 +2,56 @@ groups:
   - name: shopflow-api
     rules:
       - alert: ShopFlowAPIDown
-        expr: up{job="shopflow-api"} == 0
+        expr: shopflow:api_availability == 0
         for: 1m
         labels:
-          severity: warning
+          severity: critical
+          service: shopflow-api
         annotations:
-          summary: ShopFlow API metrics endpoint is unavailable
-          description: Prometheus cannot scrape the ShopFlow API at its configured local target.
+          summary: ShopFlow API is unavailable
+          description: Prometheus cannot scrape the ShopFlow API metrics endpoint at host.docker.internal:3001/metrics.
+          runbook: Check the backend process, PostgreSQL readiness, the metrics token, and port 3001.
 
-      - alert: ShopFlowHighServerErrorRate
-        expr: |
-          sum(rate(shopflow_http_requests_total{status_code=~"5.."}[5m]))
-          /
-          clamp_min(sum(rate(shopflow_http_requests_total[5m])), 0.001)
-          > 0.05
+      - alert: ShopFlowAPIHighServerErrorRate
+        expr: shopflow:api_5xx_ratio > 0.05
         for: 5m
         labels:
           severity: warning
+          service: shopflow-api
         annotations:
-          summary: ShopFlow API has an elevated 5xx response rate
-          description: More than 5% of observed API responses were server errors for five minutes.
+          summary: ShopFlow API has too many server errors
+          description: More than 5% of observed API responses have returned HTTP 5xx errors for five minutes.
+          runbook: Inspect backend logs and the affected API route panels in Grafana.
 
-      - alert: ShopFlowHighP95Latency
-        expr: |
-          histogram_quantile(
-            0.95,
-            sum by (le) (rate(shopflow_http_request_duration_seconds_bucket[5m]))
-          ) > 1
+      - alert: ShopFlowAPIHighP95Latency
+        expr: shopflow:api_latency_p95_seconds > 1
         for: 5m
         labels:
           severity: warning
+          service: shopflow-api
         annotations:
-          summary: ShopFlow API p95 response time is above one second
-          description: The 95th percentile of observed API response latency exceeded one second for five minutes.
+          summary: ShopFlow API p95 latency is high
+          description: The API p95 response time has exceeded one second for five minutes.
+          runbook: Check the latency-by-route panel, database readiness, and slow backend operations.
+
+      - alert: ShopFlowAPIMetricsMissing
+        expr: absent(shopflow_api_process_rss_bytes{job="shopflow-api"})
+        for: 5m
+        labels:
+          severity: warning
+          service: shopflow-api
+        annotations:
+          summary: ShopFlow API metrics are missing
+          description: The expected ShopFlow runtime metric has not been present in Prometheus for five minutes.
+          runbook: Confirm that the backend exposes /metrics and that Prometheus can authenticate to it.
+
+      - alert: PrometheusTargetDown
+        expr: up{job="prometheus"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          service: prometheus
+        annotations:
+          summary: Prometheus self-scrape is unavailable
+          description: Prometheus cannot scrape its own health target.
+          runbook: Check the Prometheus container logs and /-/ready endpoint.
