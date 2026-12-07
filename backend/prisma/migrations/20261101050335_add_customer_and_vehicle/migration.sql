@@ -34,7 +34,7 @@ CREATE TABLE "vehicles" (
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "vechicles_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "vehicles_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
@@ -44,10 +44,10 @@ CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 CREATE UNIQUE INDEX "customers_user_id_key" ON "customers"("user_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "vechicles_plate_number_key" ON "vechicles"("plate_number");
+CREATE UNIQUE INDEX "vehicles_plate_number_key" ON "vehicles"("plate_number");
 
 -- AddForeignKey
 ALTER TABLE "customers" ADD CONSTRAINT "customers_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "vechicles" ADD CONSTRAINT "vechicles_customer_id_fkey" FOREIGN KEY ("customer_id") REFERENCES "customers"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "vehicles" ADD CONSTRAINT "vehicles_customer_id_fkey" FOREIGN KEY ("customer_id") REFERENCES "customers"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
