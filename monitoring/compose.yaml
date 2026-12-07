@@ -32,7 +32,7 @@ services:
       PORT: 3001
       NODE_ENV: production
     ports:
-      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:3003:3001"
     secrets:
       - shopflow_metrics_token
     healthcheck:
@@ -88,7 +88,7 @@ services:
       prometheus:
         condition: service_healthy
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3002:3000"
     environment:
       GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
       GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Run .\\scripts\\start-monitoring.ps1 to generate local secrets}"
