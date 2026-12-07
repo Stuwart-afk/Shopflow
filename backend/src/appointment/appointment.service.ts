@@ -246,6 +246,7 @@ export class AppointmentService {
         },
         vehicle: true,
         service: true,
+        repair_job: { select: { id: true, job_number: true, status: true } },
       },
       orderBy: { start_at: 'asc' },
     });
@@ -266,6 +267,11 @@ export class AppointmentService {
     });
     return appointments.map((appointment) => ({
       ...appointment,
+      status:
+        appointment.repair_job?.status === 'delivered' &&
+        appointment.status !== 'completed'
+          ? 'completed'
+          : appointment.status,
       history: history.filter((item) => item.entity_id === appointment.id),
     }));
   }
@@ -416,9 +422,14 @@ export class AppointmentService {
   ) {
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
-      include: { service: true },
+      include: { service: true, repair_job: { select: { id: true } } },
     });
     if (!appointment) throw new NotFoundException('Appointment not found');
+    if (appointment.repair_job) {
+      throw new BadRequestException(
+        'Checked-in or completed appointments cannot be rescheduled',
+      );
+    }
     if (!BOOKABLE_STATUSES.includes(appointment.status)) {
       throw new BadRequestException(
         'Only requested or confirmed appointments can be rescheduled',
