@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { staffApi } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
+import { formatPeso } from "@/lib/workflow";
 
 const labels: Record<string, string> = {
   requested: "Requested",
@@ -46,25 +48,32 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [todayKey, setTodayKey] = useState("");
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      setError("");
-      const [live, report] = await Promise.all([
+      if (!silent) setError("");
+      const [liveData, report] = await Promise.all([
         staffApi.staffWorkspace(),
         staffApi.reportSummary(),
       ]);
-      setWorkspace(live);
+      setWorkspace(liveData);
       setSummary(report);
     } catch (e: any) {
-      setError(
-        e?.response?.data?.message ||
-          "Unable to load the live owner dashboard.",
-      );
+      if (!silent) {
+        setError(
+          e?.response?.data?.message ||
+            "Unable to load the live owner dashboard.",
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
+
+  const live = useRealtimeSync(
+    () => load(true),
+    ["appointments", "repair_jobs", "estimates", "users"],
+  );
   useEffect(() => {
     const stored = localStorage.getItem("user");
     if (!stored) {
@@ -129,6 +138,21 @@ export default function AdminDashboard() {
   const unassigned = activeJobs.filter(
     (job: any) => !job.assigned_mechanic_id,
   ).length;
+  const holdOrQcJobs = activeJobs.filter(
+    (job: any) =>
+      job.status === "on_hold" ||
+      (job.status === "in_progress" &&
+        job.quality_inspections?.[0]?.outcome === "failed"),
+  );
+  const deliveredCount =
+    summary?.completedJobs ??
+    workspace.jobs.filter((job: any) => job.status === "delivered").length;
+  const approvedRevenue = workspace.jobs
+    .filter((job: any) => job.estimate?.status === "approved")
+    .reduce(
+      (sum: number, job: any) => sum + Number(job.estimate?.total_amount || 0),
+      0,
+    );
   if (!user)
     return (
       <div className="min-h-screen bg-[#eef4f8] p-8 text-sm text-slate-500">
@@ -140,7 +164,7 @@ export default function AdminDashboard() {
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-start justify-between gap-5">
           <div>
-            <div className="sf-kicker">A01 / owner operations</div>
+            <div className="sf-kicker">Owner operations</div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
               Good morning, {user.name}.
             </h1>
@@ -150,11 +174,14 @@ export default function AdminDashboard() {
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 sm:inline-flex">
-              Live database
-            </span>
+            {live && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                Live
+              </span>
+            )}
             <button
-              onClick={load}
+              onClick={() => void load()}
               disabled={loading}
               className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
             >
@@ -165,12 +192,31 @@ export default function AdminDashboard() {
         {error && (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
             <span>{error}</span>
-            <button onClick={load} className="font-bold underline">
+            <button onClick={() => void load()} className="font-bold underline">
               Try again
             </button>
           </div>
         )}
-        <section className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {holdOrQcJobs.length > 0 && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+            <div>
+              <b className="text-sm">
+                {holdOrQcJobs.length}{" "}
+                {holdOrQcJobs.length === 1 ? "job requires" : "jobs require"} attention
+              </b>
+              <p className="mt-0.5">
+                Jobs currently <b>On Hold</b> or returned for rework after Quality Check.
+              </p>
+            </div>
+            <Link
+              href="/admin/repair-jobs"
+              className="rounded-lg bg-amber-900 px-3.5 py-2 font-bold text-white hover:bg-amber-950"
+            >
+              Review repair jobs →
+            </Link>
+          </div>
+        )}
+        <section className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
           <Metric
             value={appointments}
             label="Appointments"
@@ -194,6 +240,17 @@ export default function AdminDashboard() {
             label="Unassigned"
             detail="Needs dispatch"
             tone="warning"
+          />
+          <Metric
+            value={deliveredCount}
+            label="Delivered"
+            detail="Completed jobs"
+            tone="success"
+          />
+          <Metric
+            value={formatPeso(approvedRevenue)}
+            label="Approved value"
+            detail="Authorized estimates"
           />
           <Metric
             value={workspace.mechanics.length}
@@ -387,7 +444,7 @@ function Metric({
   detail,
   tone,
 }: {
-  value: number;
+  value: string | number;
   label: string;
   detail: string;
   tone?: "warning" | "success";
