@@ -1,9 +1,53 @@
-name: shopflow-monitoring
+name: shopflow
 
 services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shopflow
+      POSTGRES_USER: shopflow
+      POSTGRES_PASSWORD: shopflow_local_dev_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shopflow -d shopflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  shopflow-api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ../backend/.env
+    environment:
+      DATABASE_URL: postgresql://shopflow:shopflow_local_dev_password@postgres:5432/shopflow?schema=public
+      PORT: 3001
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:3001:3001"
+    secrets:
+      - shopflow_metrics_token
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3001/health | grep -q '\"status\":\"ok\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
   prometheus:
     image: prom/prometheus:v3.16.0
     restart: unless-stopped
+    depends_on:
+      shopflow-api:
+        condition: service_healthy
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -12,8 +56,6 @@ services:
       - --web.listen-address=0.0.0.0:9090
     ports:
       - "127.0.0.1:9090:9090"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9090/-/ready | grep -q Ready"]
       interval: 15s
@@ -87,5 +129,6 @@ secrets:
     file: ./secrets/shopflow_metrics_token.txt
 
 volumes:
+  postgres_data:
   prometheus_data:
   grafana_data:
