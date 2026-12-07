@@ -46,7 +46,7 @@
       "gridPos": { "h": 5, "w": 6, "x": 6, "y": 1 },
       "fieldConfig": { "defaults": { "unit": "reqps", "decimals": 2, "color": { "mode": "palette-classic" } }, "overrides": [] },
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "value" },
-      "targets": [{ "expr": "shopflow:api_requests_per_second", "instant": true, "refId": "A" }]
+      "targets": [{ "expr": "shopflow:api_requests_per_second or vector(0)", "instant": true, "refId": "A" }]
     },
     {
       "type": "stat",
@@ -57,7 +57,7 @@
       "gridPos": { "h": 5, "w": 6, "x": 12, "y": 1 },
       "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1, "decimals": 1, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 0.02 }, { "color": "red", "value": 0.05 }] } }, "overrides": [] },
       "options": { "colorMode": "background", "graphMode": "area", "justifyMode": "center", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "value" },
-      "targets": [{ "expr": "shopflow:api_5xx_ratio", "instant": true, "refId": "A" }]
+      "targets": [{ "expr": "shopflow:api_5xx_ratio or vector(0)", "instant": true, "refId": "A" }]
     },
     {
       "type": "stat",
@@ -93,12 +93,12 @@
       "type": "timeseries",
       "id": 8,
       "title": "Server errors over time",
-      "description": "HTTP 5xx responses by status code. Sustained increases indicate backend problems.",
+      "description": "Total HTTP 5xx responses per second. A flat zero line means no server errors were observed.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 9, "w": 12, "x": 12, "y": 7 },
       "fieldConfig": { "defaults": { "unit": "reqps", "min": 0, "color": { "mode": "palette-classic" } }, "overrides": [] },
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
-      "targets": [{ "expr": "sum by (status_code) (rate(shopflow_http_requests_total{job=\"shopflow-api\",status_code=~\"5..\"}[5m]))", "legendFormat": "HTTP {{status_code}}", "refId": "A" }]
+      "targets": [{ "expr": "sum(rate(shopflow_http_requests_total{job=\"shopflow-api\",status_code=~\"5..\"}[5m])) or vector(0)", "legendFormat": "5xx errors", "refId": "A" }]
     },
     {
       "type": "row",
