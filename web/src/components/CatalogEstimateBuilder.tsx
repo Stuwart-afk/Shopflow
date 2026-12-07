@@ -191,8 +191,10 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
     [items],
   );
 
+  const isEditable = job?.status === "inspection";
+
   const addItem = (itemType: "labor" | "part", finding?: any) => {
-    if (!job) return;
+    if (!job || !isEditable) return;
     setItems((current) => [...current, createBlankItem(job, itemType, finding)]);
   };
 
@@ -211,6 +213,10 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
   };
 
   const handleSave = async () => {
+    if (!isEditable) {
+      setError("Estimates can only be sent or revised while the repair job is in Inspection.");
+      return;
+    }
     if (!job || !items.length) {
       setError("Add at least one catalog labor service or part before sending.");
       return;
@@ -282,7 +288,11 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
               )}
             </div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
-              {job?.estimate ? "Revise catalog estimate" : "Prepare catalog estimate"}
+              {job && !isEditable
+                ? "View catalog estimate"
+                : job?.estimate
+                  ? "Revise catalog estimate"
+                  : "Prepare catalog estimate"}
             </h1>
             {job && (
               <p className="mt-1 text-sm text-slate-500">
@@ -374,7 +384,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                           <div className="mt-1 text-slate-600">
                             <b>Recommendation:</b> {finding.recommendation}
                           </div>
-                          {report.status === "submitted" && (
+                          {report.status === "submitted" && isEditable && (
                             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5">
                               <div className="flex flex-wrap gap-1.5">
                                 <button
@@ -422,6 +432,17 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                 </p>
               </div>
 
+              {!isEditable && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                  <div className="font-bold text-sm">Read-only estimate</div>
+                  <p className="mt-1">
+                    This repair job is currently{" "}
+                    <b>{statusLabel(job.status)}</b>. Estimates can only be
+                    prepared or revised while a job is in <b>Inspection</b>.
+                  </p>
+                </div>
+              )}
+
               {error && (
                 <div className="rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
                   {error}
@@ -443,6 +464,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                 </label>
               )}
 
+              <fieldset disabled={!isEditable} className="space-y-6">
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -454,13 +476,15 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                       <b className="sf-money text-slate-800">{formatPeso(laborTotal)}</b>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => addItem("labor")}
-                    className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                  >
-                    + Add labor
-                  </button>
+                  {isEditable && (
+                    <button
+                      type="button"
+                      onClick={() => addItem("labor")}
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                    >
+                      + Add labor
+                    </button>
+                  )}
                 </div>
 
                 {laborItems.length === 0 ? (
@@ -504,13 +528,15 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                       <b className="sf-money text-slate-800">{formatPeso(partsTotal)}</b>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => addItem("part")}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
-                  >
-                    + Add part
-                  </button>
+                  {isEditable && (
+                    <button
+                      type="button"
+                      onClick={() => addItem("part")}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                    >
+                      + Add part
+                    </button>
+                  )}
                 </div>
 
                 {partItems.length === 0 ? (
@@ -588,25 +614,33 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                 )}
               </div>
 
+              </fieldset>
+
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Link
                   href={`/advisor/repair-jobs/${job.id}`}
-                  className="rounded-lg border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className={
+                    isEditable
+                      ? "rounded-lg border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      : "sf-primary rounded-lg px-5 py-2.5 text-xs font-bold"
+                  }
                 >
-                  Cancel
+                  {isEditable ? "Cancel" : "Back to Job Hub →"}
                 </Link>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleSave}
-                  className="sf-primary rounded-lg px-5 py-2.5 text-xs font-bold disabled:opacity-50"
-                >
-                  {saving
-                    ? "Sending to customer..."
-                    : job.estimate
-                      ? "Send revised estimate →"
-                      : "Send estimate to customer →"}
-                </button>
+                {isEditable && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSave}
+                    className="sf-primary rounded-lg px-5 py-2.5 text-xs font-bold disabled:opacity-50"
+                  >
+                    {saving
+                      ? "Sending to customer..."
+                      : job.estimate
+                        ? "Send revised estimate →"
+                        : "Send estimate to customer →"}
+                  </button>
+                )}
               </div>
             </section>
           </div>
