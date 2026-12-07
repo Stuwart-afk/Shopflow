@@ -4,8 +4,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
 import { CreateStaffAppointmentDto } from './dto/create-staff-appointment.dto.js';
 import { RescheduleAppointmentDto } from './dto/reschedule-appointment.dto.js';
@@ -14,7 +16,10 @@ const BOOKABLE_STATUSES = ['requested', 'confirmed'];
 
 @Injectable()
 export class AppointmentService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
 
   private async audit(
     actorId: string,
@@ -31,6 +36,7 @@ export class AppointmentService {
         details,
       },
     });
+    this.realtime?.emit('appointments', action, appointmentId);
   }
 
   private async notifyCustomer(userId: string, type: string, message: string) {
@@ -158,7 +164,7 @@ export class AppointmentService {
         'This vehicle already has an appointment during that time',
       );
 
-    return this.prisma.appointment.create({
+    const created = await this.prisma.appointment.create({
       data: {
         customer_id: customerId,
         vehicle_id: vehicle.id,
@@ -172,6 +178,8 @@ export class AppointmentService {
       },
       include: { vehicle: true, service: true, services: { include: { service: true }, orderBy: { sort_order: 'asc' } } },
     });
+    this.realtime?.emit('appointments', 'appointment_requested', created.id);
+    return created;
   }
 
   async listMine(userId: string) {
@@ -231,11 +239,13 @@ export class AppointmentService {
         'Only requested or confirmed appointments can be cancelled',
       );
     }
-    return this.prisma.appointment.update({
+    const cancelled = await this.prisma.appointment.update({
       where: { id: appointment.id },
       data: { status: 'cancelled' },
       include: { vehicle: true, service: true },
     });
+    this.realtime?.emit('appointments', 'appointment_cancelled', appointment.id);
+    return cancelled;
   }
 
   async listForStaff() {
@@ -250,14 +260,25 @@ export class AppointmentService {
       },
       orderBy: { start_at: 'asc' },
     });
+    const jobIds = appointments
+      .map((appointment) => appointment.repair_job?.id)
+      .filter((id): id is string => Boolean(id));
     const history = await this.prisma.auditLog.findMany({
       where: {
-        entity_type: 'appointment',
-        entity_id: { in: appointments.map((appointment) => appointment.id) },
+        OR: [
+          {
+            entity_type: 'appointment',
+            entity_id: { in: appointments.map((appointment) => appointment.id) },
+          },
+          ...(jobIds.length
+            ? [{ entity_type: 'repair_job', entity_id: { in: jobIds } }]
+            : []),
+        ],
       },
       orderBy: { created_at: 'asc' },
       select: {
         id: true,
+        entity_type: true,
         entity_id: true,
         action: true,
         details: true,
@@ -272,7 +293,13 @@ export class AppointmentService {
         appointment.status !== 'completed'
           ? 'completed'
           : appointment.status,
-      history: history.filter((item) => item.entity_id === appointment.id),
+      history: history.filter(
+        (item) =>
+          (item.entity_type === 'appointment' &&
+            item.entity_id === appointment.id) ||
+          (item.entity_type === 'repair_job' &&
+            item.entity_id === appointment.repair_job?.id),
+      ),
     }));
   }
 
