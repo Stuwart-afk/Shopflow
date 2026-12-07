@@ -3,15 +3,20 @@ import {
   ForbiddenException,
   Injectable,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import { ClosedDayDto, OperatingHourDto } from './dto/settings.dto.js';
 import { CreateStaffAccountDto, UpdateUserDto } from './dto/admin.dto.js';
 import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class OperationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
 
   async summary() {
     const [
@@ -393,6 +398,7 @@ export class OperationsService {
         details: `${created.email} (${created.role})`,
       },
     });
+    this.realtime?.emit('users', 'user_created', created.id);
     return created;
   }
 
@@ -445,6 +451,7 @@ export class OperationsService {
         details: JSON.stringify(data),
       },
     });
+    this.realtime?.emit('users', 'user_access_updated', id);
     return updated;
   }
 }
