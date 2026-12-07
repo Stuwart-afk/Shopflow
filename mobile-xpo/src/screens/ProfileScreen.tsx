@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../api';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
@@ -9,6 +10,8 @@ import { useDialog } from '../components/DialogProvider';
 
 export default function ProfileScreen({ navigation }: any) {
   const dialog = useDialog();
+  const insets = useSafeAreaInsets();
+  const isStandaloneTab = !navigation?.getParent?.();
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -54,13 +57,13 @@ export default function ProfileScreen({ navigation }: any) {
 
   const logout = async () => {
     await AsyncStorage.multiRemove(['access_token', 'user', 'user_role', 'user_name']);
-    navigation.getParent()?.replace('Login');
+    (navigation.getParent() ?? navigation).replace('Login');
   };
 
   if (loading) return <View style={styles.center}><ActivityIndicator color="#245FF2" /></View>;
 
-  return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    <View style={styles.hero}><View style={styles.avatar}><Ionicons name="person" size={32} color="#245FF2" /></View><Text style={styles.name}>{profile?.name || 'Customer'}</Text><Text style={styles.email}>{profile?.email || ''}</Text></View>
+  return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={[styles.content, isStandaloneTab && { paddingTop: Math.max(insets.top, 18) + 12 }]} keyboardShouldPersistTaps="handled">
+    <View style={styles.hero}><View style={styles.avatar}><Ionicons name="person" size={32} color="#245FF2" /></View><Text style={styles.name}>{profile?.name || 'User'}</Text><Text style={styles.email}>{profile?.email || ''}</Text></View>
     <View style={styles.card}>
       <View style={styles.cardHeader}><Text style={styles.cardTitle}>Account details</Text><TouchableOpacity onPress={() => setEditing((value) => !value)}><Text style={styles.edit}>{editing ? 'Cancel' : 'Edit'}</Text></TouchableOpacity></View>
       {editing ? <><Field label="Full name"><TextInput style={styles.input} value={name} onChangeText={setName} autoCapitalize="words" /></Field><Field label="Email"><TextInput style={styles.input} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" /></Field><Field label="Phone"><TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="Optional" placeholderTextColor="#94A3B8" /></Field><TouchableOpacity style={[styles.save, saving && styles.disabled]} onPress={save} disabled={saving}>{saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save profile</Text>}</TouchableOpacity></> : <><Text style={styles.label}>Phone</Text><Text style={styles.value}>{profile?.phone || 'Not provided'}</Text><Text style={styles.label}>Account role</Text><Text style={styles.value}>{profile?.role || 'customer'}</Text></>}
