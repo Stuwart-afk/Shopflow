@@ -446,7 +446,7 @@ export default function OperationsPage({
 
             {jobViewMode === "board" ? (
               <section className="mt-6 overflow-x-auto pb-2">
-                <div className="grid min-w-[1160px] grid-cols-6 gap-4">
+                <div className="grid min-w-[1460px] grid-cols-6 gap-4">
                   {BOARD_LANES.map((lane) => {
                     const laneJobs = rows.filter((j: any) =>
                       (lane.statuses as readonly string[]).includes(j.status),
@@ -476,14 +476,17 @@ export default function OperationsPage({
                                   key={j.id}
                                   type="button"
                                   onClick={() => setBoardDetailJob(j)}
-                                  className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-blue-400 hover:shadow-sm"
+                                  className="w-full cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-blue-400 hover:shadow-sm"
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-mono text-xs font-extrabold text-blue-600">
-                                      {j.job_number}
-                                    </span>
+                                  <div className="flex flex-col items-start gap-1.5">
                                     <span className={statusBadgeClass(j.status)}>
                                       {statusLabel(j.status)}
+                                    </span>
+                                    <span
+                                      title={j.job_number}
+                                      className="w-full truncate font-mono text-xs font-extrabold text-blue-600"
+                                    >
+                                      {j.job_number}
                                     </span>
                                   </div>
                                   <div className="mt-2 truncate text-xs font-bold text-slate-900">
