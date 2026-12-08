@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import SuccessModal from "@/components/SuccessModal";
 import api, { staffApi } from "@/lib/api";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
@@ -229,11 +230,12 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
               {error}
             </div>
           )}
-          {message && (
-            <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-3.5 text-sm text-emerald-700">
-              {message}
-            </div>
-          )}
+          <SuccessModal
+            open={Boolean(message)}
+            title="Inspection Saved"
+            message={message}
+            onClose={() => setMessage("")}
+          />
 
           {loading ? (
             <div className="sf-card mt-6 p-8 text-sm text-slate-500">
