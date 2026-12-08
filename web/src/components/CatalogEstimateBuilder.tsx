@@ -191,11 +191,29 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
     [items],
   );
 
+  const [picker, setPicker] = useState<{
+    itemType: "labor" | "part";
+    finding?: any;
+  } | null>(null);
+
   const isEditable = job?.status === "inspection";
 
   const addItem = (itemType: "labor" | "part", finding?: any) => {
     if (!job || !isEditable) return;
-    setItems((current) => [...current, createBlankItem(job, itemType, finding)]);
+    setPicker({ itemType, finding });
+  };
+
+  const addPickedItems = (picked: EstimateDraftItem[]) => {
+    if (!picked.length) return;
+    setItems((current) => {
+      const hasOnlyEmptyPlaceholder =
+        current.length === 1 &&
+        !current[0].catalog_service_id &&
+        !current[0].catalog_part_id &&
+        !current[0].description;
+      return hasOnlyEmptyPlaceholder ? picked : [...current, ...picked];
+    });
+    setPicker(null);
   };
 
   const removeItem = (key: string) => {
@@ -468,9 +486,16 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      Catalog labor services ({laborItems.length})
-                    </h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Catalog labor services ({laborItems.length})
+                      </h3>
+                      {laborItems.length > 3 && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+                          Scroll for all {laborItems.length}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-slate-500">
                       Labor subtotal:{" "}
                       <b className="sf-money text-slate-800">{formatPeso(laborTotal)}</b>
@@ -492,7 +517,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                     No labor services added yet. Click <b>+ Add labor</b> or quote a finding from the left.
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="max-h-[320px] space-y-2.5 overflow-y-auto pr-1">
                     {laborItems.map((item) => (
                       <EstimateLineRow
                         key={item.key}
@@ -520,9 +545,16 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
               <div className="space-y-3 border-t border-slate-100 pt-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      Catalog parts ({partItems.length})
-                    </h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Catalog parts ({partItems.length})
+                      </h3>
+                      {partItems.length > 3 && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+                          Scroll for all {partItems.length}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-slate-500">
                       Parts subtotal:{" "}
                       <b className="sf-money text-slate-800">{formatPeso(partsTotal)}</b>
@@ -544,7 +576,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                     No parts added yet — click <b>+ Add part</b> if replacement parts are needed.
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="max-h-[320px] space-y-2.5 overflow-y-auto pr-1">
                     {partItems.map((item) => (
                       <EstimateLineRow
                         key={item.key}
@@ -646,7 +678,323 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
           </div>
         )}
       </main>
+      {picker && job && (
+        <CatalogPickerModal
+          itemType={picker.itemType}
+          initialFinding={picker.finding}
+          catalogList={picker.itemType === "labor" ? catalogServices : catalogParts}
+          findings={report?.findings || []}
+          requestedServiceId={job.appointment?.service?.id || ""}
+          requestedServiceName={
+            job.appointment?.service?.name || "Requested service"
+          }
+          onClose={() => setPicker(null)}
+          onAdd={addPickedItems}
+        />
+      )}
     </StaffFrame>
+  );
+}
+
+function CatalogPickerModal({
+  itemType,
+  initialFinding,
+  catalogList,
+  findings,
+  requestedServiceId,
+  requestedServiceName,
+  onClose,
+  onAdd,
+}: {
+  itemType: "labor" | "part";
+  initialFinding?: any;
+  catalogList: any[];
+  findings: any[];
+  requestedServiceId: string;
+  requestedServiceName: string;
+  onClose: () => void;
+  onAdd: (items: EstimateDraftItem[]) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [selectedQty, setSelectedQty] = useState<Record<string, number>>({});
+  const [sourceType, setSourceType] = useState<EstimateDraftItem["source_type"]>(
+    initialFinding ? "inspection_finding" : "requested_service",
+  );
+  const [sourceId, setSourceId] = useState<string>(
+    initialFinding ? initialFinding.id : requestedServiceId,
+  );
+  const [sourceLabel, setSourceLabel] = useState<string>(
+    initialFinding
+      ? `${initialFinding.component}: ${initialFinding.result}`
+      : requestedServiceName,
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return catalogList;
+    return catalogList.filter((entry: any) =>
+      `${entry.name || ""} ${entry.description || ""} ${entry.part_number || ""} ${entry.category?.name || ""}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [catalogList, search]);
+
+  const selectedEntries = useMemo(
+    () => catalogList.filter((entry: any) => (selectedQty[entry.id] || 0) > 0),
+    [catalogList, selectedQty],
+  );
+
+  const toggleEntry = (id: string) => {
+    setSelectedQty((current) => {
+      if (current[id]) {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      }
+      return { ...current, [id]: 1 };
+    });
+  };
+
+  const handleConfirm = () => {
+    if (!selectedEntries.length) return;
+    const draftItems: EstimateDraftItem[] = selectedEntries.map((entry: any) => ({
+      key: nextDraftKey(),
+      description: entry.name || "",
+      quantity: Math.max(1, Number(selectedQty[entry.id] || 1)),
+      unit_price: Number(entry.labor_price ?? entry.unit_price ?? 0),
+      item_type: itemType,
+      catalog_service_id: itemType === "labor" ? entry.id : undefined,
+      catalog_part_id: itemType === "part" ? entry.id : undefined,
+      source_type: sourceType,
+      source_id: sourceType === "documented_requirement" ? undefined : sourceId,
+      source_label: sourceLabel.trim() || requestedServiceName,
+    }));
+    onAdd(draftItems);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
+          <div>
+            <span className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-blue-700">
+              {itemType === "labor" ? "Catalog labor" : "Catalog parts"}
+            </span>
+            <h2 className="mt-2 text-lg font-bold text-slate-900">
+              Add {itemType === "labor" ? "labor services" : "parts"} to estimate
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xl text-slate-400 hover:text-slate-600"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="space-y-4 overflow-y-auto p-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs font-bold text-slate-600">
+              Search {itemType === "labor" ? "services" : "parts"}
+              <input
+                autoFocus
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={
+                  itemType === "labor"
+                    ? "Search by service or category..."
+                    : "Search by part name or SKU..."
+                }
+                className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+              />
+            </label>
+            <label className="text-xs font-bold text-slate-600">
+              Link items to source
+              <select
+                value={sourceType}
+                onChange={(event) => {
+                  const nextType = event.target
+                    .value as EstimateDraftItem["source_type"];
+                  setSourceType(nextType);
+                  if (nextType === "requested_service") {
+                    setSourceId(requestedServiceId);
+                    setSourceLabel(requestedServiceName);
+                  } else if (nextType === "inspection_finding") {
+                    const first = findings[0];
+                    setSourceId(first?.id || "");
+                    setSourceLabel(
+                      first ? `${first.component}: ${first.result}` : "",
+                    );
+                  } else {
+                    setSourceId("");
+                    setSourceLabel("");
+                  }
+                }}
+                className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+              >
+                <option value="requested_service">Customer request</option>
+                {findings.length > 0 && (
+                  <option value="inspection_finding">Inspection finding</option>
+                )}
+                <option value="documented_requirement">
+                  Documented requirement
+                </option>
+              </select>
+            </label>
+          </div>
+
+          {sourceType === "inspection_finding" && findings.length > 0 && (
+            <label className="block text-xs font-bold text-slate-600">
+              Inspection finding
+              <select
+                value={sourceId}
+                onChange={(event) => {
+                  const found = findings.find(
+                    (f: any) => f.id === event.target.value,
+                  );
+                  setSourceId(event.target.value);
+                  setSourceLabel(
+                    found ? `${found.component}: ${found.result}` : "",
+                  );
+                }}
+                className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+              >
+                {findings.map((finding: any) => (
+                  <option key={finding.id} value={finding.id}>
+                    {finding.component}: {finding.result}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {sourceType === "documented_requirement" && (
+            <label className="block text-xs font-bold text-slate-600">
+              Requirement note
+              <input
+                value={sourceLabel}
+                onChange={(event) => setSourceLabel(event.target.value)}
+                placeholder="e.g., Manufacturer mileage interval"
+                className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+              />
+            </label>
+          )}
+
+          <div className="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+            {filtered.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No active {itemType === "labor" ? "services" : "parts"} match &ldquo;{search}&rdquo;.
+              </div>
+            ) : (
+              filtered.map((entry: any) => {
+                const qty = selectedQty[entry.id] || 0;
+                const checked = qty > 0;
+                const price = Number(entry.labor_price ?? entry.unit_price ?? 0);
+                return (
+                  <div
+                    key={entry.id}
+                    onClick={() => toggleEntry(entry.id)}
+                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-xs transition-colors ${
+                      checked ? "bg-blue-50/80" : "bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {}}
+                        className="h-4 w-4 shrink-0 accent-blue-600"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate font-bold text-slate-900">
+                          {entry.name}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500">
+                          {itemType === "labor"
+                            ? `${entry.category?.name || "Service"} · ${entry.estimated_duration_minutes || 0} min`
+                            : entry.part_number
+                              ? `SKU: ${entry.part_number}`
+                              : entry.description || "Catalog part"}
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      className="flex shrink-0 items-center gap-3"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {checked && (
+                        <label className="flex items-center gap-1 text-[11px] font-bold text-slate-600">
+                          Qty
+                          <input
+                            type="number"
+                            min={1}
+                            value={qty}
+                            onChange={(event) =>
+                              setSelectedQty((current) => ({
+                                ...current,
+                                [entry.id]: Math.max(
+                                  1,
+                                  Number(event.target.value) || 1,
+                                ),
+                              }))
+                            }
+                            className="sf-input w-16 p-1.5 text-center text-xs"
+                          />
+                        </label>
+                      )}
+                      <span className="sf-money min-w-[72px] text-right font-bold text-slate-800">
+                        {formatPeso(price)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
+          <span className="text-xs font-semibold text-slate-500">
+            {selectedEntries.length} selected
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={selectedEntries.length === 0}
+              onClick={handleConfirm}
+              className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-40"
+            >
+              Add {selectedEntries.length > 0 ? `(${selectedEntries.length})` : ""} to estimate
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
