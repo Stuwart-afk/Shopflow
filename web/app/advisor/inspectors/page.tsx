@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import StaffFrame from '@/components/StaffFrame';
+import SuccessModal from '@/components/SuccessModal';
 import { staffApi } from '@/lib/api';
 import { useRealtimeSync } from '@/lib/useRealtimeSync';
 
@@ -76,7 +77,7 @@ export default function InspectorsPage() {
       </div>
 
       {error && <div className="mt-6 flex items-center justify-between rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700"><span>{error}</span><button onClick={() => setError('')} className="font-bold">Dismiss</button></div>}
-      {message && <div className="mt-6 rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-700">{message}</div>}
+      <SuccessModal open={Boolean(message)} title="Inspector Assigned" message={message} onClose={() => setMessage('')} />
 
       <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {loading ? [1, 2, 3].map((item) => <div key={item} className="sf-card h-28 animate-pulse bg-slate-100" />) : inspectors.length ? inspectors.map((person) => {
