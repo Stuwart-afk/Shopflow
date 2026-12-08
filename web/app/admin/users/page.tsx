@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import SuccessModal from "@/components/SuccessModal";
 
 const ROLES = [
   "customer",
@@ -213,11 +214,12 @@ export default function UsersPage() {
             {error}
           </div>
         )}
-        {success && (
-          <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-3.5 text-sm text-emerald-700">
-            {success}
-          </div>
-        )}
+        <SuccessModal
+          open={Boolean(success)}
+          title="User Access Updated"
+          message={success}
+          onClose={() => setSuccess("")}
+        />
 
         <section className="sf-card mt-6 p-5">
           <h2 className="text-base font-bold text-slate-900">

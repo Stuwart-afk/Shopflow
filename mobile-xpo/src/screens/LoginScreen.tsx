@@ -122,7 +122,7 @@ export default function LoginScreen({ navigation }: any) {
           </View>
 
           {/* ── Welcome text ───────────────────────────────── */}
-          <Text style={styles.welcomeTitle}>Welcome back</Text>
+          <Text style={styles.welcomeTitle}>Welcome</Text>
           <Text style={styles.welcomeSubtitle}>
             Sign in to continue to ShopFlow.
           </Text>

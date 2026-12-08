@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
+import SuccessModal from "@/components/SuccessModal";
 import { staffApi } from "@/lib/api";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
@@ -199,11 +200,12 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
             {error}
           </div>
         )}
-        {notice && (
-          <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-3.5 text-sm text-emerald-700">
-            {notice}
-          </div>
-        )}
+        <SuccessModal
+          open={Boolean(notice)}
+          title="Repair Job Updated"
+          message={notice}
+          onClose={() => setNotice("")}
+        />
 
         {loading ? (
           <div className="sf-card mt-6 p-8 text-sm text-slate-500">
