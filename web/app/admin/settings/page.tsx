@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import StaffFrame from "@/components/StaffFrame";
+import SuccessModal from "@/components/SuccessModal";
 
 const days = [
   "Monday",
@@ -207,11 +208,12 @@ export default function OperatingHoursPage() {
             {error}
           </div>
         )}
-        {success && (
-          <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-700">
-            {success}
-          </div>
-        )}
+        <SuccessModal
+          open={Boolean(success)}
+          title="Calendar Updated"
+          message={success}
+          onClose={() => setSuccess("")}
+        />
         <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_350px]">
           <section className="sf-card overflow-hidden">
             <div className="p-5">
