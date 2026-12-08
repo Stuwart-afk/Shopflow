@@ -67,6 +67,8 @@ export default function OperationsPage({
   const [jobViewMode, setJobViewMode] = useState<"board" | "table">("board");
   const [jobSearch, setJobSearch] = useState("");
   const [showDelivered, setShowDelivered] = useState(false);
+  const [jobPage, setJobPage] = useState(1);
+  const [jobPageSize, setJobPageSize] = useState(10);
 
   const [estimateSearch, setEstimateSearch] = useState("");
   const [estimateStatus, setEstimateStatus] = useState("all");
@@ -346,6 +348,10 @@ export default function OperationsPage({
     estimatePageSize,
   ]);
 
+  useEffect(() => {
+    setJobPage(1);
+  }, [jobSearch, showDelivered, jobPageSize, jobViewMode]);
+
   const assignmentItems = currentEstimateItems(assignmentJob);
   const assignmentApprovedItems = assignmentItems.filter(
     (item: any) => item.decision === "approved",
@@ -446,7 +452,7 @@ export default function OperationsPage({
 
             {jobViewMode === "board" ? (
               <section className="mt-6 overflow-x-auto pb-2">
-                <div className="grid min-w-[1160px] grid-cols-6 gap-4">
+                <div className="grid min-w-[1460px] grid-cols-6 gap-4">
                   {BOARD_LANES.map((lane) => {
                     const laneJobs = rows.filter((j: any) =>
                       (lane.statuses as readonly string[]).includes(j.status),
@@ -476,14 +482,17 @@ export default function OperationsPage({
                                   key={j.id}
                                   type="button"
                                   onClick={() => setBoardDetailJob(j)}
-                                  className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-blue-400 hover:shadow-sm"
+                                  className="w-full cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-blue-400 hover:shadow-sm"
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-mono text-xs font-extrabold text-blue-600">
-                                      {j.job_number}
-                                    </span>
+                                  <div className="flex flex-col items-start gap-1.5">
                                     <span className={statusBadgeClass(j.status)}>
                                       {statusLabel(j.status)}
+                                    </span>
+                                    <span
+                                      title={j.job_number}
+                                      className="w-full truncate font-mono text-xs font-extrabold text-blue-600"
+                                    >
+                                      {j.job_number}
                                     </span>
                                   </div>
                                   <div className="mt-2 truncate text-xs font-bold text-slate-900">
@@ -720,7 +729,22 @@ export default function OperationsPage({
                     <span>STATUS</span>
                     <span>PRIMARY ACTION</span>
                   </div>
-                  {(kind === "estimates" ? visibleEstimateRows : rows).map(
+                  {kind === "jobs" && rows.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-slate-500">
+                      No repair jobs match your current search or filters.
+                    </div>
+                  ) : (
+                    (kind === "estimates"
+                      ? visibleEstimateRows
+                      : kind === "jobs"
+                        ? rows.slice(
+                            (Math.min(jobPage, Math.max(1, Math.ceil(rows.length / jobPageSize))) - 1) *
+                              jobPageSize,
+                            Math.min(jobPage, Math.max(1, Math.ceil(rows.length / jobPageSize))) *
+                              jobPageSize,
+                          )
+                        : rows
+                    ).map(
                     (j: any) => {
                       const hasSafetyConcern =
                         j.inspection_report?.findings?.some((f: any) =>
@@ -895,9 +919,65 @@ export default function OperationsPage({
                         </div>
                       );
                     },
+                  )
                   )}
                 </>
               )}
+
+              {kind === "jobs" &&
+                jobViewMode === "table" &&
+                !loading &&
+                rows.length > 0 && (() => {
+                  const jobPageCount = Math.max(1, Math.ceil(rows.length / jobPageSize));
+                  const safeJobPage = Math.min(jobPage, jobPageCount);
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
+                      <span>
+                        Showing {(safeJobPage - 1) * jobPageSize + 1}–
+                        {Math.min(safeJobPage * jobPageSize, rows.length)} of{" "}
+                        {rows.length}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label="Repair jobs per page"
+                          value={jobPageSize}
+                          onChange={(event) =>
+                            setJobPageSize(Number(event.target.value))
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600"
+                        >
+                          <option value={10}>10 / page</option>
+                          <option value={25}>25 / page</option>
+                          <option value={50}>50 / page</option>
+                          <option value={100}>100 / page</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={safeJobPage === 1}
+                          onClick={() =>
+                            setJobPage((page) => Math.max(1, page - 1))
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+                        >
+                          Previous
+                        </button>
+                        <span className="min-w-20 text-center font-semibold text-slate-700">
+                          Page {safeJobPage} of {jobPageCount}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={safeJobPage >= jobPageCount}
+                          onClick={() =>
+                            setJobPage((page) => Math.min(jobPageCount, page + 1))
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {kind === "mechanics" && (
                 <>
