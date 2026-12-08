@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
+import SuccessModal from "@/components/SuccessModal";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
 type ModalKind = "reschedule" | "cancel" | "job" | "timeline" | null;
@@ -250,14 +251,12 @@ export default function AdvisorAppointments() {
             </button>
           </div>
         )}
-        {notice && (
-          <div className="mt-5 flex items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50 p-3.5 text-sm text-emerald-700">
-            <span>{notice}</span>
-            <button onClick={() => setNotice("")} className="text-xs font-bold">
-              Dismiss
-            </button>
-          </div>
-        )}
+        <SuccessModal
+          open={Boolean(notice)}
+          title="Appointment Updated"
+          message={notice}
+          onClose={() => setNotice("")}
+        />
 
         <div className="mt-6 flex flex-wrap items-center gap-2">
           {(
