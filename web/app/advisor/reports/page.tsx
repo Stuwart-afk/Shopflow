@@ -3,9 +3,14 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import {
+  getErrorMessage,
+  type ReportSummary,
+  type StaffWorkspace,
+} from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
-import { formatPeso, statusLabel } from "@/lib/workflow";
+import { statusLabel } from "@/lib/workflow";
 
 const STAGE_ORDER = [
   "received",
@@ -21,11 +26,12 @@ const STAGE_ORDER = [
 ] as const;
 
 export default function AdvisorReports() {
-  const [summary, setSummary] = useState<any>(null);
-  const [workspace, setWorkspace] = useState<any>({
+  const [summary, setSummary] = useState<ReportSummary | null>(null);
+  const [workspace, setWorkspace] = useState<StaffWorkspace>({
     appointments: [],
     jobs: [],
     mechanics: [],
+    customers: [],
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -40,9 +46,9 @@ export default function AdvisorReports() {
       ]);
       setSummary(summaryData);
       setWorkspace(workspaceData);
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (!silent) {
-        setError(e?.response?.data?.message || "Unable to load workshop reports.");
+        setError(getErrorMessage(e, "Unable to load workshop reports."));
       }
     } finally {
       if (!silent) setLoading(false);
@@ -55,27 +61,36 @@ export default function AdvisorReports() {
   );
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
-  const jobs = workspace.jobs || [];
-  const mechanics = workspace.mechanics || [];
+  const jobs = useMemo(() => workspace.jobs || [], [workspace.jobs]);
+  const mechanics = useMemo(
+    () => workspace.mechanics || [],
+    [workspace.mechanics],
+  );
 
   const analytics = useMemo(() => {
     const approvedJobs = jobs.filter(
-      (j: any) => j.estimate?.status === "approved",
+      (j) => j.estimate?.status === "approved",
     );
     const approvedRevenue = approvedJobs.reduce(
-      (sum: number, j: any) => sum + Number(j.estimate?.total_amount || 0),
+      (sum, j) => sum + Number(j.estimate?.total_amount || 0),
       0,
     );
     const deliveredRevenue = jobs
       .filter(
-        (j: any) =>
+        (j) =>
           j.status === "delivered" && j.estimate?.status === "approved",
       )
       .reduce(
-        (sum: number, j: any) => sum + Number(j.estimate?.total_amount || 0),
+        (sum, j) => sum + Number(j.estimate?.total_amount || 0),
         0,
       );
     const avgTicket = approvedJobs.length
@@ -85,7 +100,7 @@ export default function AdvisorReports() {
     const stageCounts = STAGE_ORDER.map((stage) => ({
       stage,
       label: statusLabel(stage),
-      count: jobs.filter((j: any) => j.status === stage).length,
+      count: jobs.filter((j) => j.status === stage).length,
     }));
 
     const serviceMap = new Map<string, { name: string; count: number }>();
@@ -100,21 +115,21 @@ export default function AdvisorReports() {
       .slice(0, 6);
 
     const mechanicStats = mechanics
-      .map((m: any) => {
+      .map((m) => {
         const assigned = jobs.filter(
-          (j: any) => j.assigned_mechanic_id === m.id,
+          (j) => j.assigned_mechanic_id === m.id,
         );
         return {
           id: m.id,
           name: m.name,
           active: assigned.filter(
-            (j: any) => !["delivered", "cancelled"].includes(j.status),
+            (j) => !["delivered", "cancelled"].includes(j.status),
           ).length,
-          delivered: assigned.filter((j: any) => j.status === "delivered")
+          delivered: assigned.filter((j) => j.status === "delivered")
             .length,
         };
       })
-      .sort((a: any, b: any) => b.delivered + b.active - (a.delivered + a.active));
+      .sort((a, b) => b.delivered + b.active - (a.delivered + a.active));
 
     return {
       approvedRevenue,
@@ -136,14 +151,13 @@ export default function AdvisorReports() {
       "Service",
       "Mechanic",
       "Estimate Status",
-      "Estimate Total",
       "Created At",
     ];
     const escapeCell = (value: unknown) => {
       const text = String(value ?? "").replaceAll('"', '""');
       return `"${text}"`;
     };
-    const rows = jobs.map((j: any) => [
+    const rows = jobs.map((j) => [
       j.job_number,
       statusLabel(j.status),
       j.appointment?.customer?.user?.name || "Walk-in",
@@ -152,7 +166,6 @@ export default function AdvisorReports() {
       j.appointment?.service?.name || "",
       j.assigned_mechanic?.name || "Unassigned",
       j.estimate ? statusLabel(j.estimate.status) : "No estimate",
-      j.estimate?.total_amount ?? 0,
       j.created_at ? new Date(j.created_at).toISOString() : "",
     ]);
     const csv = [headers, ...rows]
@@ -177,12 +190,12 @@ export default function AdvisorReports() {
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="sf-kicker">Advisor analytics</div>
+            <div className="sf-kicker">Daily shift summary</div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
-              Workshop reports
+              Advisor shift & queue summary
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Live throughput, approved estimate revenue, stage bottlenecks, and team workload.
+              Live workshop throughput, stage bottlenecks, and team workload (financial revenue reports live under Admin).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -234,6 +247,16 @@ export default function AdvisorReports() {
               <MetricCard label="Appointments" value={summary?.appointments ?? 0} />
               <MetricCard label="Open jobs" value={summary?.openJobs ?? 0} />
               <MetricCard
+                label="Awaiting approval"
+                value={summary?.awaitingApproval ?? 0}
+                tone={(summary?.awaitingApproval ?? 0) > 0 ? "blue" : "slate"}
+              />
+              <MetricCard
+                label="Ready for pickup"
+                value={summary?.readyForPickup ?? 0}
+                tone={(summary?.readyForPickup ?? 0) > 0 ? "emerald" : "slate"}
+              />
+              <MetricCard
                 label="Delivered jobs"
                 value={summary?.completedJobs ?? 0}
                 tone="emerald"
@@ -242,18 +265,6 @@ export default function AdvisorReports() {
                 label="On hold"
                 value={summary?.onHold ?? 0}
                 tone={(summary?.onHold ?? 0) > 0 ? "amber" : "slate"}
-              />
-              <MetricCard
-                label="Approved estimates"
-                value={formatPeso(analytics.approvedRevenue)}
-                money
-                tone="blue"
-              />
-              <MetricCard
-                label="Delivered revenue"
-                value={formatPeso(analytics.deliveredRevenue)}
-                money
-                tone="emerald"
               />
             </section>
 
@@ -267,9 +278,9 @@ export default function AdvisorReports() {
                     </h2>
                   </div>
                   <span className="text-xs font-semibold text-slate-500">
-                    Avg approved ticket:{" "}
-                    <b className="sf-money text-slate-900">
-                      {formatPeso(analytics.avgTicket)}
+                    QC first-pass:{" "}
+                    <b className="text-slate-900">
+                      {summary?.qcFirstPassRate ?? 0}%
                     </b>
                   </span>
                 </div>
@@ -337,7 +348,7 @@ export default function AdvisorReports() {
                     </p>
                   ) : (
                     <div className="mt-4 space-y-2.5 text-xs">
-                      {analytics.mechanicStats.map((m: any) => (
+                      {analytics.mechanicStats.map((m) => (
                         <div
                           key={m.id}
                           className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5"
