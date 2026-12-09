@@ -313,7 +313,7 @@ export default function RepairJobDetailHub({
                       Check in vehicle
                     </button>
                   )}
-                  {["received", "inspection", "awaiting_approval", "on_hold"].includes(job.status) &&
+                  {["received", "inspection", "on_hold"].includes(job.status) &&
                     (!canPrepareOrReviseEstimate ? (
                       <span
                         title={
@@ -335,6 +335,26 @@ export default function RepairJobDetailHub({
                         {job.estimate ? "Revise catalog estimate →" : "Prepare catalog estimate →"}
                       </Link>
                     ))}
+                  {job.status === "awaiting_approval" && blockReason && (
+                    <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800">
+                      Awaiting customer decision
+                    </span>
+                  )}
+                  {job.status === "on_hold" && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        void runAction(
+                          () => staffApi.updateRepairJobStatus(job.id, "scheduled"),
+                          "Repair job resumed to scheduled.",
+                        )
+                      }
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                    >
+                      Resume to scheduled →
+                    </button>
+                  )}
                   {job.status === "awaiting_approval" && !blockReason && (
                     <button
                       type="button"
@@ -590,7 +610,11 @@ export default function RepairJobDetailHub({
                             : "No estimate sent yet."}
                         </p>
                       </div>
-                      {!canPrepareOrReviseEstimate ? (
+                      {job.status === "awaiting_approval" ? (
+                        <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">
+                          {blockReason ? "Awaiting customer decision" : "Customer approved"}
+                        </span>
+                      ) : !canPrepareOrReviseEstimate ? (
                         <span className="rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-bold text-slate-400">
                           {job.status === "on_hold"
                             ? "Needs mechanic proposal to revise"
