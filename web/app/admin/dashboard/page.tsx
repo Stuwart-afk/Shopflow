@@ -260,7 +260,7 @@ export default function AdminDashboard() {
             </Link>
           </div>
         )}
-        <section className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+        <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Metric
             value={appointments}
             label="Appointments"
@@ -494,9 +494,9 @@ function Metric({
   tone?: "warning" | "success";
 }) {
   return (
-    <div className="sf-card min-w-0 p-4">
+    <div className="sf-card min-w-0 p-5">
       <div
-        className={`break-words text-2xl font-bold leading-tight tabular-nums xl:text-[26px] ${tone === "warning" ? "text-amber-600" : tone === "success" ? "text-emerald-700" : "text-slate-900"}`}
+        className={`truncate text-2xl font-bold leading-tight tabular-nums ${tone === "warning" ? "text-amber-600" : tone === "success" ? "text-emerald-700" : "text-slate-900"}`}
       >
         {value}
       </div>
