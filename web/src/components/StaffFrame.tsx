@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { staffApi } from "@/lib/api";
-import type { Notification, SessionUser } from "@/lib/types";
+import api, { staffApi } from "@/lib/api";
+import type { Notification, RepairJob, SessionUser } from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 const adminItems = [
@@ -53,6 +53,17 @@ const inspectorItems = [
 
 type StaffRole = "admin" | "advisor" | "inspector";
 
+function formatStaffNotifBadge(type?: string): string {
+  const key = (type || "").toLowerCase();
+  if (key.includes("appointment")) return "APPOINTMENT";
+  if (key.includes("estimate")) return "ESTIMATE";
+  if (key.includes("message") || key.includes("note")) return "MESSAGE";
+  if (key.includes("quality") || key.includes("qc")) return "QUALITY CHECK";
+  if (key.includes("delivered") || key.includes("pickup")) return "READY / RELEASE";
+  if (key.includes("repair")) return "REPAIR UPDATE";
+  return "WORKSHOP ALERT";
+}
+
 export default function StaffFrame({
   role,
   active,
@@ -67,7 +78,11 @@ export default function StaffFrame({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [toastNotif, setToastNotif] = useState<Notification | null>(null);
   const bellRef = useRef<HTMLDivElement>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const toastInitializedRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -77,11 +92,96 @@ export default function StaffFrame({
           : null;
       if (!token) return;
       const list = await staffApi.notifications();
-      setNotifications(Array.isArray(list) ? list : []);
+      const items = Array.isArray(list) ? list : [];
+      setNotifications(items);
+
+      if (!toastInitializedRef.current) {
+        toastInitializedRef.current = true;
+        seenNotifIdsRef.current = new Set(items.map((n) => n.id));
+        return;
+      }
+
+      const fresh = items.find(
+        (n) => !n.read_at && !seenNotifIdsRef.current.has(n.id),
+      );
+      for (const item of items) {
+        seenNotifIdsRef.current.add(item.id);
+      }
+      if (fresh) {
+        setToastNotif(fresh);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => {
+          setToastNotif(null);
+        }, 4500);
+      }
     } catch {
       // Non-blocking topbar alert refresh
     }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const handleToastClick = async (notif: Notification) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastNotif(null);
+    void markRead(notif.id);
+    const type = (notif.type || "").toLowerCase();
+    const jobMatch = /SF-\d{4}-\d+/i.exec(notif.message || "");
+    const jobNumber = jobMatch?.[0]?.toUpperCase();
+
+    try {
+      if (role === "inspector") {
+        if (jobNumber) {
+          const res = await api.get<RepairJob[]>("/repair-jobs/inspector-assigned");
+          const found = (res.data || []).find(
+            (j) => String(j.job_number || "").toUpperCase() === jobNumber,
+          );
+          if (found) {
+            if (
+              type.includes("quality") ||
+              ["completed_for_quality_check", "quality_check"].includes(found.status)
+            ) {
+              router.push(`/inspector/quality/${found.id}`);
+              return;
+            }
+            router.push(`/inspector/inspection/${found.id}`);
+            return;
+          }
+        }
+        router.push("/inspector/dashboard");
+        return;
+      }
+
+      const base = role === "admin" ? "/admin" : "/advisor";
+      if (type.includes("appointment") && !jobNumber) {
+        router.push(role === "admin" ? "/admin/operations" : "/advisor/appointments");
+        return;
+      }
+      if (jobNumber) {
+        const jobs = await staffApi.repairJobs();
+        const found = jobs.find(
+          (j) => String(j.job_number || "").toUpperCase() === jobNumber,
+        );
+        if (found) {
+          router.push(`${base}/repair-jobs/${found.id}`);
+          return;
+        }
+      }
+      router.push(role === "admin" ? "/admin/operations" : "/advisor/repair-jobs");
+    } catch {
+      router.push(
+        role === "inspector"
+          ? "/inspector/dashboard"
+          : role === "admin"
+            ? "/admin/operations"
+            : "/advisor/repair-jobs",
+      );
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -191,6 +291,48 @@ export default function StaffFrame({
 
   return (
     <div className="sf-shell min-h-screen">
+      {toastNotif && (
+        <div className="sf-no-print fixed left-1/2 top-4 z-50 w-[92vw] max-w-md -translate-x-1/2">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => void handleToastClick(toastNotif)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                void handleToastClick(toastNotif);
+              }
+            }}
+            className="cursor-pointer overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-white shadow-2xl transition hover:border-blue-500"
+          >
+            <div className="flex items-start gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <span className="inline-block rounded bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-white">
+                  {formatStaffNotifBadge(toastNotif.type)}
+                </span>
+                <p className="mt-1.5 text-xs font-medium leading-relaxed text-slate-100">
+                  {toastNotif.message}
+                </p>
+                <span className="mt-1 inline-block text-[11px] font-bold text-blue-400">
+                  Click to view progress →
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+                  setToastNotif(null);
+                }}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex min-h-screen">
         <aside className="sf-sidebar hidden w-64 shrink-0 flex-col px-4 py-7 text-white lg:flex">
           <Link
