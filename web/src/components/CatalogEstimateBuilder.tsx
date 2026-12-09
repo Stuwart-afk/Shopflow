@@ -17,6 +17,7 @@ import {
 } from "@/lib/types";
 import {
   currentEstimateItems,
+  currentEstimateRevision,
   formatPeso,
   statusBadgeClass,
   statusLabel,
@@ -240,7 +241,26 @@ export default function CatalogEstimateBuilder({
   } | null>(null);
 
   const inspectionSubmitted = job?.inspection_report?.status === "submitted";
-  const isEditable = job?.status === "inspection" && inspectionSubmitted;
+  const latestRevision = currentEstimateRevision(job);
+  const mechanicProposalNote = useMemo(() => {
+    const notes = job?.notes || [];
+    const lastRevTime = latestRevision?.created_at
+      ? new Date(latestRevision.created_at).getTime()
+      : 0;
+    return (
+      [...notes]
+        .reverse()
+        .find(
+          (n) =>
+            n.note?.startsWith("[MECHANIC_PROPOSAL]") &&
+            new Date(n.created_at).getTime() > lastRevTime,
+        ) || null
+    );
+  }, [job?.notes, latestRevision]);
+  const isEditable =
+    inspectionSubmitted &&
+    (job?.status === "inspection" ||
+      (job?.status === "on_hold" && Boolean(mechanicProposalNote)));
 
   const addItem = (itemType: "labor" | "part", finding?: InspectionFinding) => {
     if (!job || !isEditable) return;
@@ -505,12 +525,23 @@ export default function CatalogEstimateBuilder({
                 </p>
               </div>
 
+              {mechanicProposalNote && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-950">
+                  <div className="font-bold text-sm">Mechanic Additional-Work Proposal</div>
+                  <p className="mt-1">
+                    {mechanicProposalNote.note.replace("[MECHANIC_PROPOSAL]", "").trim()}
+                  </p>
+                </div>
+              )}
+
               {!isEditable && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
                   <div className="font-bold text-sm">
                     {job.status === "inspection" && !inspectionSubmitted
                       ? "Inspection report required first"
-                      : "Read-only estimate"}
+                      : job.status === "on_hold" && !mechanicProposalNote
+                        ? "Mechanic proposal required to revise"
+                        : "Read-only estimate"}
                   </div>
                   <p className="mt-1">
                     {job.status === "inspection" && !inspectionSubmitted ? (
@@ -519,11 +550,18 @@ export default function CatalogEstimateBuilder({
                         inspection findings and recommendations before an
                         estimate can be prepared or sent.
                       </>
+                    ) : job.status === "on_hold" && !mechanicProposalNote ? (
+                      <>
+                        Estimate revisions while <b>On Hold</b> are locked until
+                        the assigned mechanic submits an additional-work or
+                        delay proposal.
+                      </>
                     ) : (
                       <>
                         This repair job is currently{" "}
                         <b>{statusLabel(job.status)}</b>. Estimates can only be
-                        prepared or revised while a job is in <b>Inspection</b>.
+                        prepared while in <b>Inspection</b>, or revised while{" "}
+                        <b>On Hold</b> after a mechanic proposal.
                       </>
                     )}
                   </p>
