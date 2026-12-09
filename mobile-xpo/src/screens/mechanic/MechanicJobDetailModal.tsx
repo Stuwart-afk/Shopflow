@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -54,6 +55,8 @@ export default function MechanicJobDetailModal({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [holdModalOpen, setHoldModalOpen] = useState(false);
   const [holdReason, setHoldReason] = useState<string>(HOLD_PRESETS[0]);
+  const [proposalFinding, setProposalFinding] = useState("");
+  const [proposalItems, setProposalItems] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [workOpen, setWorkOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -105,22 +108,34 @@ export default function MechanicJobDetailModal({
   const startWork = () => transitionStatus("in_progress", "Unable to start work");
   const pauseWork = () => {
     setHoldReason(HOLD_PRESETS[0]);
+    setProposalFinding("");
+    setProposalItems("");
     setHoldModalOpen(true);
   };
   const confirmPauseWork = async () => {
+    const isProposal = holdReason === "Awaiting extra estimate approval";
+    if (isProposal && !proposalFinding.trim()) {
+      dialog.alert({
+        title: "Finding required",
+        message: "Describe the new finding or delay reason for the advisor.",
+        tone: "danger",
+      });
+      return;
+    }
     setHoldModalOpen(false);
     try {
       setStarting(true);
-      await api.addRepairNote(
-        job.id,
-        `Job paused (On hold): ${holdReason}`,
-        "internal",
-      );
+      const noteText = isProposal
+        ? `[MECHANIC_PROPOSAL] Finding/Delay: ${proposalFinding.trim()}${proposalItems.trim() ? ` | Proposed service/parts: ${proposalItems.trim()}` : ""}`
+        : `Job paused (On hold): ${holdReason}`;
+      await api.addRepairNote(job.id, noteText, "internal");
       await transitionStatus("on_hold", "Unable to put job on hold");
     } catch (e: any) {
-      dialog.alert(
-        e?.response?.data?.message || "Unable to put job on hold",
-      );
+      dialog.alert({
+        title: "Unable to put job on hold",
+        message: e?.response?.data?.message || "Please refresh and try again.",
+        tone: "danger",
+      });
     } finally {
       setStarting(false);
     }
@@ -641,6 +656,46 @@ export default function MechanicJobDetailModal({
                 );
               })}
             </View>
+            {holdReason === "Awaiting extra estimate approval" ? (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <TextInput
+                  value={proposalFinding}
+                  onChangeText={setProposalFinding}
+                  placeholder="New finding / delay reason (required)"
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                  style={{
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: SF_COLORS.border,
+                    backgroundColor: "#F8FAFC",
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    fontSize: 13,
+                    color: SF_COLORS.text,
+                    minHeight: 60,
+                  }}
+                />
+                <TextInput
+                  value={proposalItems}
+                  onChangeText={setProposalItems}
+                  placeholder="Proposed service(s) & parts needed (optional)"
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                  style={{
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: SF_COLORS.border,
+                    backgroundColor: "#F8FAFC",
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    fontSize: 13,
+                    color: SF_COLORS.text,
+                    minHeight: 54,
+                  }}
+                />
+              </View>
+            ) : null}
             <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
               <TouchableOpacity
                 onPress={() => setHoldModalOpen(false)}
