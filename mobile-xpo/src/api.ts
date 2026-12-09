@@ -1,11 +1,51 @@
 import axios from "axios";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "./config";
+import { authStorage } from "./lib/authStorage";
 
 const client = axios.create({ baseURL: API_URL, timeout: 10000 });
 
+let sessionExpiredHandler: (() => void) | null = null;
+let handlingSessionExpiry = false;
+
+export function setSessionExpiredHandler(handler: (() => void) | null) {
+  sessionExpiredHandler = handler;
+}
+
+client.interceptors.request.use(async (config) => {
+  const token = await authStorage.getToken();
+  if (token) {
+    config.headers = config.headers ?? {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+client.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const status = error?.response?.status;
+    const url = String(error?.config?.url || "");
+    const isAuthRequest =
+      url.includes("/auth/login") ||
+      url.includes("/auth/register") ||
+      url.includes("/auth/reset-password");
+    if (status === 401 && !isAuthRequest && !handlingSessionExpiry) {
+      handlingSessionExpiry = true;
+      try {
+        await authStorage.clearSession();
+        sessionExpiredHandler?.();
+      } finally {
+        setTimeout(() => {
+          handlingSessionExpiry = false;
+        }, 1000);
+      }
+    }
+    return Promise.reject(error);
+  },
+);
+
 export async function authHeaders() {
-  const token = await AsyncStorage.getItem("access_token");
+  const token = await authStorage.getToken();
   return { Authorization: `Bearer ${token ?? ""}` };
 }
 
@@ -15,6 +55,18 @@ export const api = {
       headers: await authHeaders(),
     });
     return response.data?.data ?? [];
+  },
+  async createVehicle(payload: {
+    plate_number: string;
+    make: string;
+    model: string;
+    year: number;
+    odometer?: number;
+  }) {
+    const response = await client.post("/vehicle", payload, {
+      headers: await authHeaders(),
+    });
+    return response.data?.data ?? response.data;
   },
   async updateVehicle(
     id: string,
@@ -295,10 +347,62 @@ export const api = {
     );
     return response.data;
   },
+  async markAllNotificationsRead() {
+    const response = await client.post(
+      "/notifications/read-all",
+      {},
+      { headers: await authHeaders() },
+    );
+    return response.data;
+  },
+  async registerPushToken(token: string) {
+    const response = await client.post(
+      "/notifications/push-token",
+      { token },
+      { headers: await authHeaders() },
+    );
+    return response.data;
+  },
+  async rescheduleMyAppointment(
+    id: string,
+    payload: { start_at: string; notes?: string },
+  ) {
+    const response = await client.patch(
+      `/appointments/me/${id}/reschedule`,
+      payload,
+      { headers: await authHeaders() },
+    );
+    return response.data;
+  },
+  async cancelMyAppointment(id: string, reason?: string) {
+    const response = await client.post(
+      `/appointments/${id}/cancel`,
+      { reason },
+      { headers: await authHeaders() },
+    );
+    return response.data;
+  },
   async getServiceHistory() {
     const response = await client.get("/service-history/me", {
       headers: await authHeaders(),
     });
     return response.data ?? [];
+  },
+  async changePassword(payload: {
+    current_password: string;
+    new_password: string;
+  }) {
+    const response = await client.post("/auth/change-password", payload, {
+      headers: await authHeaders(),
+    });
+    return response.data;
+  },
+  async postRepairMessage(id: string, message: string) {
+    const response = await client.post(
+      `/repair-jobs/${id}/messages`,
+      { message },
+      { headers: await authHeaders() },
+    );
+    return response.data;
   },
 };
