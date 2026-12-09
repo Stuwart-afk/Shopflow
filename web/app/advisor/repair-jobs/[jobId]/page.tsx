@@ -1,4 +1,4 @@
-import RepairJobDetailHub from "./RepairJobDetailHub";
+import RepairJobDetailHub from "@/components/RepairJobDetailHub";
 
 export const instant = false;
 
