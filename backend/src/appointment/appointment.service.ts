@@ -12,6 +12,13 @@ import { NotificationService } from '../notification/notification.service.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
 import { CreateStaffAppointmentDto } from './dto/create-staff-appointment.dto.js';
 import { RescheduleAppointmentDto } from './dto/reschedule-appointment.dto.js';
+import {
+  assertConcurrentCapacityAvailable,
+  assertVehicleHasNoConflict,
+  assertWithinOperatingHours,
+  getWorkshopDayBounds,
+  getWorkshopTimeParts,
+} from './appointment.domain.js';
 
 const BOOKABLE_STATUSES = ['requested', 'confirmed'];
 const CUSTOMER_CHANGE_CUTOFF_MS = 2 * 60 * 60 * 1000;
@@ -60,71 +67,96 @@ export class AppointmentService {
     });
   }
 
+  private async runInTransaction<T>(fn: (db: any) => Promise<T>): Promise<T> {
+    if (typeof (this.prisma as any).$transaction === 'function') {
+      return (this.prisma as any).$transaction(fn);
+    }
+    return fn(this.prisma);
+  }
+
   private async validateConfiguredSlot(
     startAt: Date,
     endAt: Date,
     excludeAppointmentId?: string,
+    vehicleId?: string,
+    db: any = this.prisma,
   ) {
-    if (
-      startAt.getDate() !== endAt.getDate() ||
-      startAt.getMonth() !== endAt.getMonth() ||
-      startAt.getFullYear() !== endAt.getFullYear()
-    ) {
-      throw new BadRequestException(
-        'Appointments must start and finish on the same day',
-      );
-    }
+    const startParts = getWorkshopTimeParts(startAt);
+    const todayParts = getWorkshopTimeParts(new Date());
+    const isTargetToday = startParts.dateKey === todayParts.dateKey;
+    const { dayStart, dayEnd } = getWorkshopDayBounds(startAt);
 
-    const dayStart = new Date(
-      startAt.getFullYear(),
-      startAt.getMonth(),
-      startAt.getDate(),
-    );
-    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
     const [hours, closedDay] = await Promise.all([
-      this.prisma.operatingHour.findUnique({
-        where: { day_of_week: startAt.getDay() },
+      db.operatingHour.findUnique({
+        where: { day_of_week: startParts.dayOfWeek },
       }),
-      this.prisma.closedDay.findFirst({
+      db.closedDay.findFirst({
         where: { date: { gte: dayStart, lt: dayEnd } },
       }),
     ]);
-    if (closedDay || hours?.is_closed)
-      throw new BadRequestException(
-        'The workshop is closed on the selected date',
-      );
-
-    const parseTime = (value: string) => {
-      const match = /^(\d{1,2}):(\d{2})$/.exec(value);
-      if (!match) return null;
-      return Number(match[1]) * 60 + Number(match[2]);
-    };
-    const openingMinutes = parseTime(hours?.open_time ?? '08:00');
-    const closingMinutes = parseTime(hours?.close_time ?? '17:00');
-    const startMinutes = startAt.getHours() * 60 + startAt.getMinutes();
-    const endMinutes = endAt.getHours() * 60 + endAt.getMinutes();
-    if (
-      openingMinutes === null ||
-      closingMinutes === null ||
-      startMinutes < openingMinutes ||
-      endMinutes > closingMinutes
-    ) {
-      throw new BadRequestException(
-        `Appointments must be between ${hours?.open_time ?? '08:00'} and ${hours?.close_time ?? '17:00'}`,
-      );
-    }
+    assertWithinOperatingHours(startAt, endAt, hours, closedDay);
 
     if (hours) {
       const where: any = {
-        status: { in: BOOKABLE_STATUSES },
-        start_at: { gte: dayStart, lt: dayEnd },
+        status: 'confirmed',
+        start_at: { lt: endAt },
+        end_at: { gt: startAt },
       };
       if (excludeAppointmentId) where.id = { not: excludeAppointmentId };
-      const scheduledCount = await this.prisma.appointment.count({ where });
-      if (scheduledCount >= hours.capacity)
-        throw new ConflictException(
-          'The selected date has reached its appointment capacity',
-        );
+      const overlappingConfirmedCount = await db.appointment.count({ where });
+      const todayActiveJobCount =
+        isTargetToday && typeof db.repairJob?.count === 'function'
+          ? await db.repairJob.count({
+              where: {
+                status: {
+                  notIn: ['ready_for_pickup', 'delivered', 'cancelled'],
+                },
+                appointment: {
+                  is: {
+                    NOT: {
+                      status: 'confirmed',
+                      start_at: { lt: endAt },
+                      end_at: { gt: startAt },
+                    },
+                  },
+                },
+              },
+            })
+          : 0;
+      assertConcurrentCapacityAvailable({
+        capacity: hours.capacity,
+        overlappingConfirmedCount,
+        todayActiveJobCount,
+        isTargetToday,
+      });
+    }
+
+    if (vehicleId) {
+      const [activeRepairJob, overlappingAppointment] = await Promise.all([
+        typeof db.repairJob?.findFirst === 'function'
+          ? db.repairJob.findFirst({
+              where: {
+                vehicle_id: vehicleId,
+                status: { notIn: ['delivered', 'cancelled'] },
+              },
+              select: { id: true },
+            })
+          : null,
+        db.appointment.findFirst({
+          where: {
+            ...(excludeAppointmentId ? { id: { not: excludeAppointmentId } } : {}),
+            vehicle_id: vehicleId,
+            status: { in: BOOKABLE_STATUSES },
+            start_at: { lt: endAt },
+            end_at: { gt: startAt },
+          },
+          select: { id: true },
+        }),
+      ]);
+      assertVehicleHasNoConflict({
+        hasActiveRepairJob: Boolean(activeRepairJob),
+        hasOverlappingAppointment: Boolean(overlappingAppointment),
+      });
     }
   }
 
@@ -164,34 +196,38 @@ export class AppointmentService {
     const endAt = new Date(
       startAt.getTime() + totalDuration * 60_000,
     );
-    await this.validateConfiguredSlot(startAt, endAt);
-
-    const conflict = await this.prisma.appointment.findFirst({
-      where: {
-        vehicle_id: vehicle.id,
-        status: { in: BOOKABLE_STATUSES },
-        start_at: { lt: endAt },
-        end_at: { gt: startAt },
-      },
-    });
-    if (conflict)
-      throw new ConflictException(
-        'This vehicle already has an appointment during that time',
+    const created = await this.runInTransaction(async (tx) => {
+      await this.validateConfiguredSlot(
+        startAt,
+        endAt,
+        undefined,
+        vehicle.id,
+        tx,
       );
-
-    const created = await this.prisma.appointment.create({
-      data: {
-        customer_id: customerId,
-        vehicle_id: vehicle.id,
-        service_id: primaryService.id,
-        start_at: startAt,
-        end_at: endAt,
-        notes: dto.notes,
-        services: {
-          create: selectedServices.map((item, index) => ({ service_id: item.id, sort_order: index })),
+      return tx.appointment.create({
+        data: {
+          customer_id: customerId,
+          vehicle_id: vehicle.id,
+          service_id: primaryService.id,
+          start_at: startAt,
+          end_at: endAt,
+          notes: dto.notes,
+          services: {
+            create: selectedServices.map((item, index) => ({
+              service_id: item.id,
+              sort_order: index,
+            })),
+          },
         },
-      },
-      include: { vehicle: true, service: true, services: { include: { service: true }, orderBy: { sort_order: 'asc' } } },
+        include: {
+          vehicle: true,
+          service: true,
+          services: {
+            include: { service: true },
+            orderBy: { sort_order: 'asc' },
+          },
+        },
+      });
     });
     this.realtime?.emit('appointments', 'appointment_requested', created.id);
     if (this.notifications) {
@@ -328,35 +364,30 @@ export class AppointmentService {
         )
       : appointment.service.estimated_duration_minutes;
     const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
-    await this.validateConfiguredSlot(startAt, endAt, appointment.id);
-
-    const conflict = await this.prisma.appointment.findFirst({
-      where: {
-        id: { not: appointment.id },
-        vehicle_id: appointment.vehicle_id,
-        status: { in: BOOKABLE_STATUSES },
-        start_at: { lt: endAt },
-        end_at: { gt: startAt },
-      },
-    });
-    if (conflict) {
-      throw new ConflictException(
-        'This vehicle already has an appointment during that time',
+    const updated = await this.runInTransaction(async (tx) => {
+      await this.validateConfiguredSlot(
+        startAt,
+        endAt,
+        appointment.id,
+        appointment.vehicle_id,
+        tx,
       );
-    }
-
-    const updated = await this.prisma.appointment.update({
-      where: { id: appointment.id },
-      data: {
-        start_at: startAt,
-        end_at: endAt,
-        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-      },
-      include: {
-        vehicle: true,
-        service: true,
-        services: { include: { service: true }, orderBy: { sort_order: 'asc' } },
-      },
+      return tx.appointment.update({
+        where: { id: appointment.id },
+        data: {
+          start_at: startAt,
+          end_at: endAt,
+          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+        },
+        include: {
+          vehicle: true,
+          service: true,
+          services: {
+            include: { service: true },
+            orderBy: { sort_order: 'asc' },
+          },
+        },
+      });
     });
     this.realtime?.emit('appointments', 'appointment_rescheduled', appointment.id);
     if (this.notifications) {
@@ -467,36 +498,32 @@ export class AppointmentService {
     const endAt = new Date(
       startAt.getTime() + service.estimated_duration_minutes * 60_000,
     );
-    await this.validateConfiguredSlot(startAt, endAt);
-    const conflict = await this.prisma.appointment.findFirst({
-      where: {
-        vehicle_id: vehicle.id,
-        status: { in: BOOKABLE_STATUSES },
-        start_at: { lt: endAt },
-        end_at: { gt: startAt },
-      },
-    });
-    if (conflict)
-      throw new ConflictException(
-        'This vehicle already has an appointment during that time',
+    const appointment = await this.runInTransaction(async (tx) => {
+      await this.validateConfiguredSlot(
+        startAt,
+        endAt,
+        undefined,
+        vehicle.id,
+        tx,
       );
-    const appointment = await this.prisma.appointment.create({
-      data: {
-        customer_id: customer.id,
-        vehicle_id: vehicle.id,
-        service_id: service.id,
-        start_at: startAt,
-        end_at: endAt,
-        status: 'confirmed',
-        notes: dto.notes,
-      },
-      include: {
-        customer: {
-          include: { user: { select: { name: true, email: true } } },
+      return tx.appointment.create({
+        data: {
+          customer_id: customer.id,
+          vehicle_id: vehicle.id,
+          service_id: service.id,
+          start_at: startAt,
+          end_at: endAt,
+          status: 'confirmed',
+          notes: dto.notes,
         },
-        vehicle: true,
-        service: true,
-      },
+        include: {
+          customer: {
+            include: { user: { select: { name: true, email: true } } },
+          },
+          vehicle: true,
+          service: true,
+        },
+      });
     });
     await this.audit(actorId, 'appointment_created_by_staff', appointment.id);
     await this.notifyCustomer(
@@ -509,30 +536,39 @@ export class AppointmentService {
   }
 
   async confirmForStaff(appointmentId: string, actorId: string) {
-    const appointment = await this.prisma.appointment.findUnique({
-      where: { id: appointmentId },
-      include: { customer: true },
-    });
-    if (!appointment) throw new NotFoundException('Appointment not found');
-    if (appointment.status !== 'requested') {
-      throw new BadRequestException(
-        'Only requested appointments can be confirmed',
+    const updated = await this.runInTransaction(async (tx) => {
+      const appointment = await tx.appointment.findUnique({
+        where: { id: appointmentId },
+        include: { customer: true },
+      });
+      if (!appointment) throw new NotFoundException('Appointment not found');
+      if (appointment.status !== 'requested') {
+        throw new BadRequestException(
+          'Only requested appointments can be confirmed',
+        );
+      }
+      await this.validateConfiguredSlot(
+        new Date(appointment.start_at),
+        new Date(appointment.end_at),
+        appointment.id,
+        undefined,
+        tx,
       );
-    }
-    const updated = await this.prisma.appointment.update({
-      where: { id: appointmentId },
-      data: { status: 'confirmed' },
-      include: {
-        customer: {
-          include: { user: { select: { name: true, email: true } } },
+      return tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status: 'confirmed' },
+        include: {
+          customer: {
+            include: { user: { select: { name: true, email: true } } },
+          },
+          vehicle: true,
+          service: true,
         },
-        vehicle: true,
-        service: true,
-      },
+      });
     });
     await this.audit(actorId, 'appointment_confirmed', appointmentId);
     await this.notifyCustomer(
-      appointment.customer.user_id,
+      updated.customer.user_id,
       'appointment_confirmed',
       'Your ShopFlow appointment was confirmed.',
       'ShopFlow Appointment Confirmed',
@@ -622,30 +658,25 @@ export class AppointmentService {
         )
       : appointment.service.estimated_duration_minutes;
     const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
-    await this.validateConfiguredSlot(startAt, endAt, appointmentId);
-    const conflict = await this.prisma.appointment.findFirst({
-      where: {
-        id: { not: appointmentId },
-        vehicle_id: appointment.vehicle_id,
-        status: { in: BOOKABLE_STATUSES },
-        start_at: { lt: endAt },
-        end_at: { gt: startAt },
-      },
-    });
-    if (conflict)
-      throw new ConflictException(
-        'This vehicle already has an appointment during that time',
+    const updated = await this.runInTransaction(async (tx) => {
+      await this.validateConfiguredSlot(
+        startAt,
+        endAt,
+        appointmentId,
+        appointment.vehicle_id,
+        tx,
       );
-    const updated = await this.prisma.appointment.update({
-      where: { id: appointmentId },
-      data: { start_at: startAt, end_at: endAt },
-      include: {
-        customer: {
-          include: { user: { select: { name: true, email: true } } },
+      return tx.appointment.update({
+        where: { id: appointmentId },
+        data: { start_at: startAt, end_at: endAt },
+        include: {
+          customer: {
+            include: { user: { select: { name: true, email: true } } },
+          },
+          vehicle: true,
+          service: true,
         },
-        vehicle: true,
-        service: true,
-      },
+      });
     });
     const customer = await this.prisma.customer.findUnique({
       where: { id: appointment.customer_id },
