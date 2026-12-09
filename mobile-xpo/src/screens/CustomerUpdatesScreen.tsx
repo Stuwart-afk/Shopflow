@@ -92,6 +92,32 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
     }
   };
 
+  const openNotification = async (item: any) => {
+    void markRead(item);
+    const type = String(item.type || "").toLowerCase();
+    if (type.includes("appointment")) {
+      navigation.navigate("Bookings");
+      return;
+    }
+    const jobMatch = /SF-\d{4}-\d+/i.exec(item.message || "");
+    const jobNumber = jobMatch?.[0]?.toUpperCase();
+    const list = Array.isArray(bundle.repairs) ? bundle.repairs : [];
+    const matched =
+      (jobNumber &&
+        list.find(
+          (j: any) => String(j.job_number || "").toUpperCase() === jobNumber,
+        )) ||
+      list.find((j: any) => !["delivered", "cancelled"].includes(j.status)) ||
+      list[0];
+    if (matched) {
+      if (type.includes("estimate") && matched.status === "awaiting_approval") {
+        navigation.navigate("EstimateReview", { jobId: matched.id });
+        return;
+      }
+      navigation.navigate("RepairTracking", { jobId: matched.id });
+    }
+  };
+
   const markAllRead = async () => {
     const now = new Date().toISOString();
     setNotifications((current) =>
@@ -243,7 +269,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
               <TouchableOpacity
                 key={item.id}
                 style={[styles.notification, !item.read_at && styles.unread]}
-                onPress={() => void markRead(item)}
+                onPress={() => void openNotification(item)}
               >
                 <View style={styles.notifIconBox}>
                   <Ionicons
