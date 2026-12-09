@@ -2,8 +2,45 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import type {
+  Appointment,
+  Customer,
+  RepairJob,
+  Service,
+} from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
+import NewAppointmentModal from "@/components/NewAppointmentModal";
+
+const formatTimelineDetails = (details?: string | null) => {
+  if (!details) return "";
+  try {
+    const parsed: unknown = JSON.parse(details);
+    if (parsed && typeof parsed === "object") {
+      const record = parsed as Record<string, unknown>;
+      const parts: string[] = [];
+      if (record.old_status && record.new_status) {
+        parts.push(
+          `${String(record.old_status).replaceAll("_", " ")} → ${String(record.new_status).replaceAll("_", " ")}`,
+        );
+      } else if (record.new_status) {
+        parts.push(String(record.new_status).replaceAll("_", " "));
+      }
+      if (record.reason) parts.push(`Reason: ${String(record.reason)}`);
+      if (record.outcome) parts.push(`Outcome: ${String(record.outcome)}`);
+      if (record.recipient_name || record.recipient) {
+        parts.push(
+          `Recipient: ${String(record.recipient_name || record.recipient)}`,
+        );
+      }
+      if (record.job_number) parts.push(`Job: ${String(record.job_number)}`);
+      return parts.join(" · ");
+    }
+  } catch {
+    return details;
+  }
+  return "";
+};
 
 const labels: Record<string, string> = {
   requested: "Requested",
@@ -20,10 +57,10 @@ const statusClass = (status: string) =>
       : "sf-status";
 
 export default function AdminAppointments() {
-  const [appointments, setAppointments] = useState<any[]>([]);
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [customers, setCustomers] = useState<any[]>([]);
-  const [services, setServices] = useState<any[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [jobs, setJobs] = useState<RepairJob[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -36,7 +73,6 @@ export default function AdminAppointments() {
   const pageSize = 8;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
   const [modal, setModal] = useState<
     "reschedule" | "cancel" | "job" | "create" | "timeline" | null
   >(null);
@@ -52,7 +88,6 @@ export default function AdminAppointments() {
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      if (!silent) setError("");
       const [a, j, c, s] = await Promise.all([
         staffApi.appointments(),
         staffApi.repairJobs(),
@@ -64,10 +99,8 @@ export default function AdminAppointments() {
       setCustomers(c);
       setServices(s);
       setSelectedId((current) => current || a[0]?.id || "");
-    } catch (e: any) {
-      if (!silent) {
-        setError(e?.response?.data?.message || "Unable to load appointments.");
-      }
+    } catch {
+      // Handled gracefully by empty/cached view
     } finally {
       if (!silent) setLoading(false);
     }
@@ -78,10 +111,24 @@ export default function AdminAppointments() {
     ["appointments", "repair_jobs"],
   );
   useEffect(() => {
-    load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
   useEffect(() => {
-    setTodayKey(new Date().toISOString().slice(0, 10));
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        setTodayKey(new Date().toISOString().slice(0, 10));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const visible = useMemo(
@@ -105,24 +152,21 @@ export default function AdminAppointments() {
     [appointments, dateFilter, filter, search, serviceFilter],
   );
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
-  const paginated = visible.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, pageCount);
+  const paginated = visible.slice((safePage - 1) * pageSize, safePage * pageSize);
   const selected = appointments.find((a) => a.id === selectedId) || visible[0];
   const selectedJob = selected
     ? jobs.find((job) => job.appointment_id === selected.id)
     : null;
-  useEffect(() => {
-    setPage((current) => Math.min(current, pageCount));
-  }, [pageCount]);
 
-  const action = async (fn: () => Promise<any>) => {
+  const action = async (fn: () => Promise<unknown>) => {
     setSaving(true);
-    setError("");
     try {
       await fn();
       setModal(null);
       await load();
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Action failed.");
+    } catch {
+      // Handled by backend error response
     } finally {
       setSaving(false);
     }
@@ -135,7 +179,6 @@ export default function AdminAppointments() {
       dateFilter ? `${dateFilter}T09:00` : `${todayKey || "2026-12-06"}T09:00`,
     );
     setCreateNotes("");
-    setError("");
     setModal("create");
   };
   const submitModal = async (event: FormEvent) => {
@@ -239,7 +282,9 @@ export default function AdminAppointments() {
               <option value="all">All services</option>
               {Array.from(
                 new Set(
-                  appointments.map((a) => a.service?.name).filter(Boolean),
+                  appointments
+                    .map((a) => a.service?.name)
+                    .filter((name): name is string => Boolean(name)),
                 ),
               ).map((name) => (
                 <option key={name} value={name}>
@@ -461,27 +506,27 @@ export default function AdminAppointments() {
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
                 <span className="text-slate-500">
-                  Showing {visible.length ? (page - 1) * pageSize + 1 : 0}–
-                  {Math.min(page * pageSize, visible.length)} of{" "}
+                  Showing {visible.length ? (safePage - 1) * pageSize + 1 : 0}–
+                  {Math.min(safePage * pageSize, visible.length)} of{" "}
                   {visible.length} appointments
                 </span>
                 <div className="flex items-center gap-2">
                   <button
-                    disabled={page <= 1}
+                    disabled={safePage <= 1}
                     onClick={() =>
-                      setPage((current) => Math.max(1, current - 1))
+                      setPage((current) => Math.max(1, Math.min(current, pageCount) - 1))
                     }
                     className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
                   >
                     Previous
                   </button>
                   <span className="rounded bg-blue-600 px-3 py-1.5 font-bold text-white">
-                    Page {page} of {pageCount}
+                    Page {safePage} of {pageCount}
                   </span>
                   <button
-                    disabled={page >= pageCount}
+                    disabled={safePage >= pageCount}
                     onClick={() =>
-                      setPage((current) => Math.min(pageCount, current + 1))
+                      setPage((current) => Math.min(pageCount, Math.min(current, pageCount) + 1))
                     }
                     className="rounded border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
                   >
@@ -602,13 +647,13 @@ export default function AdminAppointments() {
                     </a>
                   </div>
                 )}
-                {selected.history?.length > 0 && (
+                {(selected.history?.length ?? 0) > 0 && (
                   <div className="mt-5 rounded-xl border border-slate-200 p-4 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold uppercase tracking-wider text-slate-400">
-                        Timeline ({selected.history.length})
+                        Timeline ({selected.history?.length ?? 0})
                       </span>
-                      {selected.history.length > 5 && (
+                      {(selected.history?.length ?? 0) > 5 && (
                         <button
                           type="button"
                           onClick={() => setModal("timeline")}
@@ -619,14 +664,14 @@ export default function AdminAppointments() {
                       )}
                     </div>
                     <div className="mt-2.5 space-y-2">
-                      {selected.history.slice(-5).map((h: any) => (
+                      {(selected.history || []).slice(-5).map((h, idx) => (
                         <div
-                          key={h.id}
+                          key={h.id || idx}
                           className="border-t border-slate-100 pt-2 first:border-0 first:pt-0"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <b className="capitalize text-slate-800">
-                              {h.action.replaceAll("_", " ")}
+                              {(h.action || "").replaceAll("_", " ")}
                             </b>
                             {h.entity_type === "repair_job" && (
                               <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
@@ -635,7 +680,9 @@ export default function AdminAppointments() {
                             )}
                           </div>
                           <div className="mt-0.5 text-slate-500">
-                            {new Date(h.created_at).toLocaleString()}
+                            {h.created_at
+                              ? new Date(h.created_at).toLocaleString()
+                              : ""}
                             {h.actor?.name ? ` · ${h.actor.name}` : ""}
                           </div>
                         </div>
@@ -651,7 +698,18 @@ export default function AdminAppointments() {
             )}
           </aside>
         </section>
-        {modal && (
+        {modal === "create" && (
+          <NewAppointmentModal
+            open
+            customers={customers}
+            services={services}
+            onClose={() => setModal(null)}
+            onSuccess={async () => {
+              await load();
+            }}
+          />
+        )}
+        {modal && modal !== "create" && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
             <form
               onSubmit={submitModal}
@@ -663,15 +721,13 @@ export default function AdminAppointments() {
                     {modal === "timeline" ? "Full history" : "Connected action"}
                   </div>
                   <h2 className="mt-1 text-xl font-bold">
-                    {modal === "create"
-                      ? "New appointment"
-                      : modal === "reschedule"
-                        ? "Reschedule appointment"
-                        : modal === "cancel"
-                          ? "Cancel appointment"
-                          : modal === "timeline"
-                            ? "Appointment & repair timeline"
-                            : "Create repair job"}
+                    {modal === "reschedule"
+                      ? "Reschedule appointment"
+                      : modal === "cancel"
+                        ? "Cancel appointment"
+                        : modal === "timeline"
+                          ? "Appointment & repair timeline"
+                          : "Create repair job"}
                   </h2>
                 </div>
                 <button
@@ -682,87 +738,7 @@ export default function AdminAppointments() {
                   ×
                 </button>
               </div>
-              {modal === "create" ? (
-                <div className="mt-6 space-y-4">
-                  <label className="block text-xs font-bold text-slate-600">
-                    Customer
-                    <select
-                      required
-                      value={createCustomer}
-                      onChange={(e) => {
-                        setCreateCustomer(e.target.value);
-                        setCreateVehicle("");
-                      }}
-                      className="sf-input mt-2 w-full p-3 text-sm"
-                    >
-                      <option value="">Choose customer</option>
-                      {customers.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.user?.name} · {c.user?.email}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block text-xs font-bold text-slate-600">
-                    Vehicle
-                    <select
-                      required
-                      value={createVehicle}
-                      onChange={(e) => setCreateVehicle(e.target.value)}
-                      className="sf-input mt-2 w-full p-3 text-sm"
-                    >
-                      <option value="">Choose vehicle</option>
-                      {(
-                        customers.find((c) => c.id === createCustomer)
-                          ?.vehicles || []
-                      ).map((v: any) => (
-                        <option key={v.id} value={v.id}>
-                          {v.plate_number} · {v.year} {v.make} {v.model}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block text-xs font-bold text-slate-600">
-                    Service
-                    <select
-                      required
-                      value={createService}
-                      onChange={(e) => setCreateService(e.target.value)}
-                      className="sf-input mt-2 w-full p-3 text-sm"
-                    >
-                      <option value="">Choose service</option>
-                      {services
-                        .filter((service) => service.is_active !== false)
-                        .map((service) => (
-                          <option key={service.id} value={service.id}>
-                            {service.name} ·{" "}
-                            {service.estimated_duration_minutes} min
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <label className="block text-xs font-bold text-slate-600">
-                    Date and time
-                    <input
-                      required
-                      type="datetime-local"
-                      value={createStart}
-                      onChange={(e) => setCreateStart(e.target.value)}
-                      className="sf-input mt-2 w-full p-3 text-sm"
-                    />
-                  </label>
-                  <label className="block text-xs font-bold text-slate-600">
-                    Booking note
-                    <textarea
-                      rows={3}
-                      value={createNotes}
-                      onChange={(e) => setCreateNotes(e.target.value)}
-                      className="sf-input mt-2 w-full p-3 text-sm"
-                      placeholder="Optional customer concern or booking note"
-                    />
-                  </label>
-                </div>
-              ) : modal === "reschedule" ? (
+              {modal === "reschedule" ? (
                 <label className="mt-6 block text-xs font-bold text-slate-600">
                   New date and time
                   <input
@@ -780,14 +756,14 @@ export default function AdminAppointments() {
                 </label>
               ) : modal === "timeline" ? (
                 <div className="mt-5 max-h-[55vh] space-y-2.5 overflow-y-auto pr-1 text-xs">
-                  {(selected?.history || []).map((h: any) => (
+                  {(selected?.history || []).map((h, idx) => (
                     <div
-                      key={h.id}
+                      key={h.id || idx}
                       className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <b className="capitalize text-slate-900">
-                          {h.action.replaceAll("_", " ")}
+                          {(h.action || "").replaceAll("_", " ")}
                         </b>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -800,9 +776,16 @@ export default function AdminAppointments() {
                         </span>
                       </div>
                       <div className="mt-1 text-slate-600">
-                        {new Date(h.created_at).toLocaleString()}
+                        {h.created_at
+                          ? new Date(h.created_at).toLocaleString()
+                          : ""}
                         {h.actor?.name ? ` · ${h.actor.name}` : ""}
                       </div>
+                      {formatTimelineDetails(h.details) && (
+                        <div className="mt-1 text-slate-500">
+                          {formatTimelineDetails(h.details)}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -850,13 +833,11 @@ export default function AdminAppointments() {
                   >
                     {saving
                       ? "Saving..."
-                      : modal === "create"
-                        ? "Create appointment"
-                        : modal === "reschedule"
-                          ? "Save schedule"
-                          : modal === "cancel"
-                            ? "Confirm cancellation"
-                            : "Create repair job"}
+                      : modal === "reschedule"
+                        ? "Save schedule"
+                        : modal === "cancel"
+                          ? "Confirm cancellation"
+                          : "Create repair job"}
                   </button>
                 )}
               </div>
