@@ -105,7 +105,6 @@ export class OperationsService {
           parts_used: { orderBy: { created_at: 'asc' } },
           labor_entries: { orderBy: { created_at: 'asc' } },
           notes: {
-            where: { visibility: 'customer' },
             select: { id: true, note: true, created_at: true, visibility: true },
             orderBy: { created_at: 'asc' },
           },
