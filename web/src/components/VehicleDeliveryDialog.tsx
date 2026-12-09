@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import type { RepairJob } from "@/lib/types";
 
 type DeliveryPayload = {
   recipient_type: "registered_customer" | "authorized_representative";
@@ -11,7 +12,7 @@ type DeliveryPayload = {
 };
 
 type Props = {
-  job: any;
+  job: RepairJob;
   isSaving: boolean;
   error: string;
   onClose: () => void;
@@ -29,15 +30,29 @@ export default function VehicleDeliveryDialog({ job, isSaving, error, onClose, o
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const revisions = job.estimate?.revisions || [];
   const currentRevision = revisions[revisions.length - 1];
-  const approvedItems = (currentRevision?.items || []).filter((item: any) => item.decision === "approved");
-  const breakdown = useMemo(() => approvedItems.reduce((result: { labor: number; parts: number }, item: any) => {
-    const amount = Number(item.quantity || 0) * Number(item.unit_price || 0);
-    if (item.item_type === "labor") result.labor += amount;
-    else result.parts += amount;
-    return result;
-  }, { labor: 0, parts: 0 }), [approvedItems]);
+  const approvedItems = useMemo(
+    () =>
+      (currentRevision?.items || []).filter(
+        (item) => item.decision === "approved",
+      ),
+    [currentRevision],
+  );
+  const breakdown = useMemo(
+    () =>
+      approvedItems.reduce(
+        (result: { labor: number; parts: number }, item) => {
+          const amount = Number(item.quantity || 0) * Number(item.unit_price || 0);
+          if (item.item_type === "labor") result.labor += amount;
+          else result.parts += amount;
+          return result;
+        },
+        { labor: 0, parts: 0 },
+      ),
+    [approvedItems],
+  );
   const inspection = job.quality_inspections?.[0];
-  const workNotes = job.notes?.filter((note: any) => note.visibility === "customer") || [];
+  const workNotes =
+    job.notes?.filter((note) => note.visibility === "customer") || [];
   const ready = Boolean(recipientName.trim()) && (recipientType !== "authorized_representative" || Boolean(relationship.trim())) && identityConfirmed;
 
   const submit = () => {
@@ -65,24 +80,24 @@ export default function VehicleDeliveryDialog({ job, isSaving, error, onClose, o
       <section className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-emerald-950">Final inspection</h3><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase text-emerald-800">{inspection?.outcome || "No recorded result"}</span></div>
         {inspection && <p className="mt-1 text-xs text-emerald-900">Attempt {inspection.attempt_number} · {inspection.inspector?.name || "Assigned inspector"} · {inspection.submitted_at ? new Date(inspection.submitted_at).toLocaleString() : "Not submitted"}</p>}
-        {inspection?.checklist_items?.length ? <div className="mt-3 grid gap-2 md:grid-cols-2">{inspection.checklist_items.map((check: any) => <div key={check.id} className="rounded-lg bg-white p-3 text-xs"><b>{check.label}</b><span className="ml-2 text-emerald-800">{check.result || "No result"}</span>{check.notes && <p className="mt-1 text-slate-600">{check.notes}</p>}</div>)}</div> : <p className="mt-2 text-sm text-emerald-900">No checklist details are available.</p>}
+        {inspection?.checklist_items?.length ? <div className="mt-3 grid gap-2 md:grid-cols-2">{inspection.checklist_items.map((check) => <div key={check.id} className="rounded-lg bg-white p-3 text-xs"><b>{check.label}</b><span className="ml-2 text-emerald-800">{check.result || "No result"}</span>{check.notes && <p className="mt-1 text-slate-600">{check.notes}</p>}</div>)}</div> : <p className="mt-2 text-sm text-emerald-900">No checklist details are available.</p>}
       </section>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-200 p-4">
           <h3 className="font-bold">Completed work</h3>
           <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{job.work_performed || "No completion summary recorded."}</p>
-          {workNotes.length > 0 && <div className="mt-3 space-y-2">{workNotes.map((note: any) => <p key={note.id} className="rounded-lg bg-blue-50 p-2 text-xs text-blue-900">Customer update: {note.note}</p>)}</div>}
+          {workNotes.length > 0 && <div className="mt-3 space-y-2">{workNotes.map((note) => <p key={note.id} className="rounded-lg bg-blue-50 p-2 text-xs text-blue-900">Customer-visible note: {note.note}</p>)}</div>}
         </section>
         <section className="rounded-xl border border-slate-200 p-4">
           <h3 className="font-bold">Parts and labor recorded</h3>
           <div className="mt-2">
             <p className="text-xs font-bold uppercase text-slate-500">Parts</p>
-            {job.parts_used?.length ? <ul className="mt-1 space-y-1 text-sm text-slate-700">{job.parts_used.map((part: any) => <li key={part.id}>{part.quantity} × {part.part_name}{part.part_number ? ` (${part.part_number})` : ""}</li>)}</ul> : <p className="mt-1 text-xs text-slate-500">No parts entries.</p>}
+            {job.parts_used?.length ? <ul className="mt-1 space-y-1 text-sm text-slate-700">{job.parts_used.map((part) => <li key={part.id}>{part.quantity} × {part.part_name}{part.part_number ? ` (${part.part_number})` : ""}</li>)}</ul> : <p className="mt-1 text-xs text-slate-500">No parts entries.</p>}
           </div>
           <div className="mt-3">
             <p className="text-xs font-bold uppercase text-slate-500">Labor</p>
-            {job.labor_entries?.length ? <ul className="mt-1 space-y-1 text-sm text-slate-700">{job.labor_entries.map((labor: any) => <li key={labor.id}>{labor.description} · {labor.minutes_worked} min</li>)}</ul> : <p className="mt-1 text-xs text-slate-500">No labor entries.</p>}
+            {job.labor_entries?.length ? <ul className="mt-1 space-y-1 text-sm text-slate-700">{job.labor_entries.map((labor) => <li key={labor.id}>{labor.description} · {labor.minutes_worked} min</li>)}</ul> : <p className="mt-1 text-xs text-slate-500">No labor entries.</p>}
           </div>
         </section>
       </div>
@@ -90,7 +105,7 @@ export default function VehicleDeliveryDialog({ job, isSaving, error, onClose, o
       <section className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
         <h3 className="font-bold text-blue-950">Approved repair-cost summary</h3>
         <p className="mt-1 text-xs text-blue-900">Based on approved items in the current estimate revision. This is a repair-cost summary, not an invoice or payment-status record.</p>
-        <div className="mt-3 space-y-1">{approvedItems.length ? approvedItems.map((item: any) => <div key={item.id} className="flex justify-between gap-3 text-sm"><span>{item.description} · {item.item_type} · qty {item.quantity}</span><b>{money(Number(item.quantity || 0) * Number(item.unit_price || 0))}</b></div>) : <p className="text-sm text-slate-600">No approved estimate items in the current revision.</p>}</div>
+        <div className="mt-3 space-y-1">{approvedItems.length ? approvedItems.map((item) => <div key={item.id} className="flex justify-between gap-3 text-sm"><span>{item.description} · {item.item_type} · qty {item.quantity}</span><b>{money(Number(item.quantity || 0) * Number(item.unit_price || 0))}</b></div>) : <p className="text-sm text-slate-600">No approved estimate items in the current revision.</p>}</div>
         <div className="mt-3 grid gap-2 border-t border-blue-200 pt-3 text-sm sm:grid-cols-3"><div>Labor <b className="ml-1">{money(breakdown.labor)}</b></div><div>Parts <b className="ml-1">{money(breakdown.parts)}</b></div><div>Total <b className="ml-1">{money(breakdown.labor + breakdown.parts)}</b></div></div>
       </section>
 
