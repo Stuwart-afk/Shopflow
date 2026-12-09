@@ -4,19 +4,22 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
 import { staffApi } from "@/lib/api";
+import { getErrorMessage, type InspectionReport } from "@/lib/types";
 
 export default function AdvisorInspectionReview({ jobId }: { jobId: string }) {
-  const [report, setReport] = useState<any>(null);
+  const [report, setReport] = useState<InspectionReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   useEffect(() => {
     staffApi
       .getInspectionReport(jobId)
       .then(setReport)
-      .catch((requestError: any) =>
+      .catch((requestError: unknown) =>
         setError(
-          requestError.response?.data?.message ||
+          getErrorMessage(
+            requestError,
             "Unable to load submitted inspection report.",
+          ),
         ),
       )
       .finally(() => setLoading(false));
@@ -75,8 +78,8 @@ export default function AdvisorInspectionReview({ jobId }: { jobId: string }) {
                 </div>
               </div>
               <div className="mt-6 space-y-4">
-                {report.findings?.map((finding: any, index: number) => (
-                  <article className="sf-card p-5" key={finding.id}>
+                {report.findings?.map((finding, index) => (
+                  <article className="sf-card p-5" key={finding.id || index}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <h2 className="font-bold">
                         Finding {index + 1}: {finding.component}
