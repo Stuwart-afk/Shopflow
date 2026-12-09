@@ -57,6 +57,7 @@ export default function ReportsPage() {
   const [mechanic, setMechanic] = useState("all");
   const [service, setService] = useState("all");
   const [page, setPage] = useState(1);
+  const [printedAt, setPrintedAt] = useState("");
   const pageSize = 5;
   const load = async () => {
     setLoading(true);
@@ -220,7 +221,10 @@ export default function ReportsPage() {
           <div className="sf-no-print flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                setPrintedAt(new Date().toLocaleString());
+                setTimeout(() => window.print(), 30);
+              }}
               disabled={loading}
               className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400 disabled:opacity-50"
             >
@@ -237,7 +241,7 @@ export default function ReportsPage() {
           </div>
         </div>
         <div className="mt-2 hidden text-xs text-slate-500 print:block">
-          Printed {new Date().toLocaleString()}
+          {printedAt ? `Printed ${printedAt}` : "Printed report"}
           {from || to ? ` · Date range: ${from || "Start"} to ${to || "Today"}` : ""}
           {status !== "all" ? ` · Status: ${status}` : ""}
         </div>
