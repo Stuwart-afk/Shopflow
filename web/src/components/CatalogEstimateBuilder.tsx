@@ -6,11 +6,32 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
 import { staffApi } from "@/lib/api";
 import {
+  getErrorMessage,
+  type InspectionFinding,
+  type InspectionReport,
+  type Money,
+  type Part,
+  type RepairJob,
+  type Service,
+  type ServiceCategory,
+} from "@/lib/types";
+import {
   currentEstimateItems,
   formatPeso,
   statusBadgeClass,
   statusLabel,
 } from "@/lib/workflow";
+
+type CatalogEntry = {
+  id: string;
+  name: string;
+  description?: string | null;
+  labor_price?: Money;
+  unit_price?: Money;
+  part_number?: string | null;
+  category?: ServiceCategory | null;
+  estimated_duration_minutes?: number;
+};
 
 type EstimateDraftItem = {
   key: string;
@@ -32,9 +53,9 @@ let draftKeySeq = 1;
 const nextDraftKey = () => `draft-${draftKeySeq++}`;
 
 function createBlankItem(
-  job: any,
+  job: RepairJob | null,
   itemType: "labor" | "part",
-  finding?: any,
+  finding?: InspectionFinding,
 ): EstimateDraftItem {
   if (finding) {
     return {
@@ -78,10 +99,10 @@ function isSourceIncomplete(item: EstimateDraftItem): boolean {
 
 export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
   const router = useRouter();
-  const [job, setJob] = useState<any>(null);
-  const [report, setReport] = useState<any>(null);
-  const [catalogServices, setCatalogServices] = useState<any[]>([]);
-  const [catalogParts, setCatalogParts] = useState<any[]>([]);
+  const [job, setJob] = useState<RepairJob | null>(null);
+  const [report, setReport] = useState<InspectionReport | null>(null);
+  const [catalogServices, setCatalogServices] = useState<Service[]>([]);
+  const [catalogParts, setCatalogParts] = useState<Part[]>([]);
   const [description, setDescription] = useState("");
   const [items, setItems] = useState<EstimateDraftItem[]>([]);
   const [editingSourceKeys, setEditingSourceKeys] = useState<Record<string, boolean>>({});
@@ -99,7 +120,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
         staffApi.servicesActive(),
         staffApi.partsActive(),
       ]);
-      const foundJob = (workspace.jobs || []).find((entry: any) => entry.id === jobId);
+      const foundJob = (workspace.jobs || []).find((entry) => entry.id === jobId);
       if (!foundJob) {
         setError("Repair job not found.");
         setLoading(false);
@@ -114,18 +135,25 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
       const existingItems = currentEstimateItems(foundJob);
       setItems(
         existingItems.length
-          ? existingItems.map((item: any) => ({
-              key: item.id || nextDraftKey(),
-              description: item.description || "",
-              quantity: Number(item.quantity || 1),
-              unit_price: Number(item.unit_price || 0),
-              item_type: item.item_type === "part" ? "part" : "labor",
-              catalog_service_id: item.catalog_service_id || undefined,
-              catalog_part_id: item.catalog_part_id || undefined,
-              source_type: item.source_type || "documented_requirement",
-              source_id: item.source_id || undefined,
-              source_label: item.source_label || "Documented requirement",
-            }))
+          ? existingItems.map((item) => {
+              const normalizedSource: EstimateDraftItem["source_type"] =
+                item.source_type === "requested_service" ||
+                item.source_type === "inspection_finding"
+                  ? item.source_type
+                  : "documented_requirement";
+              return {
+                key: item.id || nextDraftKey(),
+                description: item.description || "",
+                quantity: Number(item.quantity || 1),
+                unit_price: Number(item.unit_price || 0),
+                item_type: item.item_type === "part" ? "part" : "labor",
+                catalog_service_id: item.catalog_service_id || undefined,
+                catalog_part_id: item.catalog_part_id || undefined,
+                source_type: normalizedSource,
+                source_id: item.source_id || undefined,
+                source_label: item.source_label || "Documented requirement",
+              };
+            })
           : [createBlankItem(foundJob, "labor")],
       );
       if (foundJob.inspection_report?.status === "submitted") {
@@ -137,17 +165,21 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
       } else {
         setReport(foundJob.inspection_report || null);
       }
-    } catch (e: any) {
-      setError(
-        e?.response?.data?.message || "Unable to load estimate workspace.",
-      );
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to load estimate workspace."));
     } finally {
       setLoading(false);
     }
   }, [jobId]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
   const laborItems = useMemo(
@@ -193,12 +225,12 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
 
   const [picker, setPicker] = useState<{
     itemType: "labor" | "part";
-    finding?: any;
+    finding?: InspectionFinding;
   } | null>(null);
 
   const isEditable = job?.status === "inspection";
 
-  const addItem = (itemType: "labor" | "part", finding?: any) => {
+  const addItem = (itemType: "labor" | "part", finding?: InspectionFinding) => {
     if (!job || !isEditable) return;
     setPicker({ itemType, finding });
   };
@@ -277,8 +309,8 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
         })),
       });
       router.push(`/advisor/repair-jobs/${job.id}`);
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to send estimate.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to send estimate."));
     } finally {
       setSaving(false);
     }
@@ -323,12 +355,23 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
               </p>
             )}
           </div>
-          {job?.estimate && (
-            <span className={statusBadgeClass(job.estimate.status)}>
-              Current: {statusLabel(job.estimate.status)} · v
-              {job.estimate.revisions?.length || 1}
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {job && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="sf-no-print rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+              >
+                Print Estimate
+              </button>
+            )}
+            {job?.estimate && (
+              <span className={statusBadgeClass(job.estimate.status)}>
+                Current: {statusLabel(job.estimate.status)} · v
+                {job.estimate.revisions?.length || 1}
+              </span>
+            )}
+          </div>
         </div>
 
         {loading ? (
@@ -370,7 +413,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
 
                 {report?.findings?.length ? (
                   <div className="mt-4 space-y-3">
-                    {report.findings.map((finding: any, idx: number) => {
+                    {report.findings.map((finding, idx: number) => {
                       const isSafety = ["high", "critical"].includes(finding.severity);
                       const linkedCount = items.filter(
                         (item) =>
@@ -639,7 +682,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                     </div>
                   </div>
                 </div>
-                {job.estimate?.revisions?.length > 0 && (
+                {(job.estimate?.revisions?.length ?? 0) > 0 && (
                   <p className="mt-3 border-t border-blue-200/70 pt-2.5 text-xs text-blue-900">
                     Previous revisions and decisions stay in history. Sending creates a new revision requiring fresh customer approval.
                   </p>
@@ -648,7 +691,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
 
               </fieldset>
 
-              <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="sf-no-print flex flex-wrap items-center justify-end gap-2">
                 <Link
                   href={`/advisor/repair-jobs/${job.id}`}
                   className={
@@ -707,9 +750,9 @@ function CatalogPickerModal({
   onAdd,
 }: {
   itemType: "labor" | "part";
-  initialFinding?: any;
-  catalogList: any[];
-  findings: any[];
+  initialFinding?: InspectionFinding;
+  catalogList: CatalogEntry[];
+  findings: InspectionFinding[];
   requestedServiceId: string;
   requestedServiceName: string;
   onClose: () => void;
@@ -721,7 +764,7 @@ function CatalogPickerModal({
     initialFinding ? "inspection_finding" : "requested_service",
   );
   const [sourceId, setSourceId] = useState<string>(
-    initialFinding ? initialFinding.id : requestedServiceId,
+    initialFinding ? initialFinding.id || "" : requestedServiceId,
   );
   const [sourceLabel, setSourceLabel] = useState<string>(
     initialFinding
@@ -740,7 +783,7 @@ function CatalogPickerModal({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return catalogList;
-    return catalogList.filter((entry: any) =>
+    return catalogList.filter((entry) =>
       `${entry.name || ""} ${entry.description || ""} ${entry.part_number || ""} ${entry.category?.name || ""}`
         .toLowerCase()
         .includes(q),
@@ -748,7 +791,7 @@ function CatalogPickerModal({
   }, [catalogList, search]);
 
   const selectedEntries = useMemo(
-    () => catalogList.filter((entry: any) => (selectedQty[entry.id] || 0) > 0),
+    () => catalogList.filter((entry) => (selectedQty[entry.id] || 0) > 0),
     [catalogList, selectedQty],
   );
 
@@ -765,7 +808,7 @@ function CatalogPickerModal({
 
   const handleConfirm = () => {
     if (!selectedEntries.length) return;
-    const draftItems: EstimateDraftItem[] = selectedEntries.map((entry: any) => ({
+    const draftItems: EstimateDraftItem[] = selectedEntries.map((entry) => ({
       key: nextDraftKey(),
       description: entry.name || "",
       quantity: Math.max(1, Number(selectedQty[entry.id] || 1)),
@@ -868,7 +911,7 @@ function CatalogPickerModal({
                 value={sourceId}
                 onChange={(event) => {
                   const found = findings.find(
-                    (f: any) => f.id === event.target.value,
+                    (f) => f.id === event.target.value,
                   );
                   setSourceId(event.target.value);
                   setSourceLabel(
@@ -877,7 +920,7 @@ function CatalogPickerModal({
                 }}
                 className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
               >
-                {findings.map((finding: any) => (
+                {findings.map((finding) => (
                   <option key={finding.id} value={finding.id}>
                     {finding.component}: {finding.result}
                   </option>
@@ -904,7 +947,7 @@ function CatalogPickerModal({
                 No active {itemType === "labor" ? "services" : "parts"} match &ldquo;{search}&rdquo;.
               </div>
             ) : (
-              filtered.map((entry: any) => {
+              filtered.map((entry) => {
                 const qty = selectedQty[entry.id] || 0;
                 const checked = qty > 0;
                 const price = Number(entry.labor_price ?? entry.unit_price ?? 0);
@@ -1011,8 +1054,8 @@ function EstimateLineRow({
   onRemove,
 }: {
   item: EstimateDraftItem;
-  catalogList: any[];
-  findings: any[];
+  catalogList: CatalogEntry[];
+  findings: InspectionFinding[];
   requestedServiceId: string;
   requestedServiceName: string;
   canRemove: boolean;
@@ -1040,7 +1083,7 @@ function EstimateLineRow({
           }
           onChange={(event) => {
             const selected = catalogList.find(
-              (entry: any) => entry.id === event.target.value,
+              (entry) => entry.id === event.target.value,
             );
             onUpdate({
               description: selected?.name || "",
@@ -1058,7 +1101,7 @@ function EstimateLineRow({
           <option value="">
             Choose an active {item.item_type === "labor" ? "service" : "part"}...
           </option>
-          {catalogList.map((entry: any) => (
+          {catalogList.map((entry) => (
             <option key={entry.id} value={entry.id}>
               {entry.name} · {formatPeso(entry.labor_price || entry.unit_price || 0)}
             </option>
@@ -1159,7 +1202,7 @@ function EstimateLineRow({
                 value={item.source_id || ""}
                 onChange={(event) => {
                   const finding = findings.find(
-                    (candidate: any) => candidate.id === event.target.value,
+                    (candidate) => candidate.id === event.target.value,
                   );
                   onUpdate({
                     source_id: event.target.value,
@@ -1171,7 +1214,7 @@ function EstimateLineRow({
                 className="sf-input mt-1 w-full p-2 text-xs font-normal"
               >
                 <option value="">Select submitted finding...</option>
-                {findings.map((finding: any) => (
+                {findings.map((finding) => (
                   <option key={finding.id} value={finding.id}>
                     {finding.component} · {finding.severity}
                   </option>
