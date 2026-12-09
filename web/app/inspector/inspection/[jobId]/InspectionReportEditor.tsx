@@ -6,6 +6,12 @@ import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import SuccessModal from "@/components/SuccessModal";
 import api, { staffApi } from "@/lib/api";
+import {
+  getErrorMessage,
+  type InspectionFinding,
+  type InspectionReport,
+  type RepairJob,
+} from "@/lib/types";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
 type Finding = {
@@ -27,9 +33,27 @@ const blank = (): Finding => ({
   source: "requested_service",
 });
 
+const toFinding = (item: InspectionFinding): Finding => ({
+  id: item.id,
+  component: item.component,
+  description: item.description,
+  result: item.result,
+  severity:
+    item.severity === "medium" ||
+    item.severity === "high" ||
+    item.severity === "critical"
+      ? item.severity
+      : "low",
+  recommendation: item.recommendation,
+  source:
+    item.source === "discovered_issue"
+      ? "discovered_issue"
+      : "requested_service",
+});
+
 export default function InspectionReportEditor({ jobId }: { jobId: string }) {
-  const [job, setJob] = useState<any>(null);
-  const [report, setReport] = useState<any>(null);
+  const [job, setJob] = useState<RepairJob | null>(null);
+  const [report, setReport] = useState<InspectionReport | null>(null);
   const [findings, setFindings] = useState<Finding[]>([blank()]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -39,9 +63,13 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
 
   useEffect(() => {
     Promise.all([
-      api.get("/repair-jobs/inspector-assigned").catch(() => ({ data: [] })),
-      staffApi.getInspectionReport(jobId).catch((requestError: any) => {
-        if (requestError.response?.status !== 404) {
+      api
+        .get<RepairJob[]>("/repair-jobs/inspector-assigned")
+        .catch(() => ({ data: [] as RepairJob[] })),
+      staffApi.getInspectionReport(jobId).catch((requestError: unknown) => {
+        const status = (requestError as { response?: { status?: number } })
+          ?.response?.status;
+        if (status !== 404) {
           throw requestError;
         }
         return null;
@@ -49,18 +77,19 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
     ])
       .then(([assignedRes, data]) => {
         const matched = (assignedRes?.data || []).find(
-          (entry: any) => entry.id === jobId,
+          (entry) => entry.id === jobId,
         );
         setJob(matched || null);
         if (data) {
           setReport(data);
-          setFindings(data?.findings?.length ? data.findings : [blank()]);
+          setFindings(
+            data?.findings?.length ? data.findings.map(toFinding) : [blank()],
+          );
         }
       })
-      .catch((requestError: any) => {
+      .catch((requestError: unknown) => {
         setError(
-          requestError.response?.data?.message ||
-            "Unable to load inspection report.",
+          getErrorMessage(requestError, "Unable to load inspection report."),
         );
       })
       .finally(() => setLoading(false));
@@ -95,12 +124,11 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
         ? await staffApi.updateInspectionReport(jobId, findings)
         : await staffApi.createInspectionReport(jobId, findings);
       setReport(saved);
-      setFindings(saved.findings);
+      setFindings((saved.findings || []).map(toFinding));
       setMessage("Draft saved.");
-    } catch (requestError: any) {
+    } catch (requestError: unknown) {
       setError(
-        requestError.response?.data?.message ||
-          "Unable to save inspection draft.",
+        getErrorMessage(requestError, "Unable to save inspection draft."),
       );
     } finally {
       setSaving(false);
@@ -123,12 +151,11 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
     try {
       const submitted = await staffApi.submitInspectionReport(jobId);
       setReport(submitted);
-      setFindings(submitted.findings);
+      setFindings((submitted.findings || []).map(toFinding));
       setMessage("Inspection report submitted to the Service Advisor.");
-    } catch (requestError: any) {
+    } catch (requestError: unknown) {
       setError(
-        requestError.response?.data?.message ||
-          "Unable to submit inspection report.",
+        getErrorMessage(requestError, "Unable to submit inspection report."),
       );
     } finally {
       setSaving(false);
@@ -243,6 +270,65 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
             </div>
           ) : (
             <div className="mt-6 space-y-5">
+              {!readOnly && (
+                <section className="sf-card p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="sf-kicker">Quick inspection templates</div>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Insert standard multi-point findings to inspect faster.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          {
+                            label: "+ Standard Safety Check",
+                            rows: [
+                              { component: "Braking system", description: "Front & rear brake pads, rotors, and brake fluid level.", result: "Inspected — check pad thickness", severity: "medium", recommendation: "Quote replacement if pads are below 3mm.", source: "discovered_issue" },
+                              { component: "Tires & wheels", description: "Tread depth, uneven wear, and tire pressure across all 4 wheels.", result: "Inspected — tread and pressure checked", severity: "low", recommendation: "Rotate or align wheels if uneven wear is observed.", source: "discovered_issue" },
+                              { component: "Lights & wipers", description: "Headlights, brake lights, signals, and wiper blades.", result: "Checked functional operation", severity: "low", recommendation: "Replace worn bulbs or wiper blades if needed.", source: "discovered_issue" },
+                            ],
+                          },
+                          {
+                            label: "+ Brakes & Suspension",
+                            rows: [
+                              { component: "Front & rear brakes", description: "Brake pads, calipers, lines, and rotor surface condition.", result: "Measured pad wear and checked for leaks", severity: "high", recommendation: "Replace worn brake components before road release.", source: "discovered_issue" },
+                              { component: "Suspension & steering", description: "Control arm bushings, ball joints, tie rods, and shock absorbers.", result: "Checked for play, noise, or fluid seepage", severity: "medium", recommendation: "Address worn suspension joints affecting handling.", source: "discovered_issue" },
+                            ],
+                          },
+                          {
+                            label: "+ Engine & Electrical",
+                            rows: [
+                              { component: "Engine & fluids", description: "Engine oil level/condition, coolant, belts, and hoses.", result: "Fluid levels and belt condition inspected", severity: "medium", recommendation: "Service overdue fluids or cracked hoses.", source: "discovered_issue" },
+                              { component: "Battery & charging", description: "Battery cranking health, terminals, and alternator output.", result: "Voltage and terminal condition tested", severity: "low", recommendation: "Clean terminals or replace weak battery.", source: "discovered_issue" },
+                            ],
+                          },
+                        ] as { label: string; rows: Finding[] }[]
+                      ).map((tpl) => (
+                        <button
+                          key={tpl.label}
+                          type="button"
+                          onClick={() =>
+                            setFindings((current) => [
+                              ...current.filter(
+                                (item) =>
+                                  item.component.trim() ||
+                                  item.description.trim() ||
+                                  item.result.trim(),
+                              ),
+                              ...tpl.rows.map((r) => ({ ...r })),
+                            ])
+                          }
+                          className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                        >
+                          {tpl.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              )}
               {findings.map((finding, index) => {
                 const isSafety = ["high", "critical"].includes(finding.severity);
                 return (
