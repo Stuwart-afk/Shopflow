@@ -3,10 +3,15 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
-import ConfirmDialog from "@/components/ConfirmDialog";
 import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
 import SuccessModal from "@/components/SuccessModal";
 import { staffApi } from "@/lib/api";
+import {
+  getErrorMessage,
+  type EstimateItem,
+  type RepairJob,
+  type StaffUser,
+} from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
   WORKFLOW_STAGES,
@@ -23,10 +28,10 @@ import {
 type HubTab = "overview" | "inspection" | "estimate" | "mechanic" | "quality";
 
 export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
-  const [job, setJob] = useState<any>(null);
-  const [mechanics, setMechanics] = useState<any[]>([]);
-  const [inspectors, setInspectors] = useState<any[]>([]);
-  const [allJobs, setAllJobs] = useState<any[]>([]);
+  const [job, setJob] = useState<RepairJob | null>(null);
+  const [mechanics, setMechanics] = useState<StaffUser[]>([]);
+  const [inspectors, setInspectors] = useState<StaffUser[]>([]);
+  const [allJobs, setAllJobs] = useState<RepairJob[]>([]);
   const [tab, setTab] = useState<HubTab>("overview");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -37,6 +42,9 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [deliveryError, setDeliveryError] = useState("");
   const [returnConfirmOpen, setReturnConfirmOpen] = useState(false);
+  const [returnReason, setReturnReason] = useState("");
+  const [chatInput, setChatInput] = useState("");
+  const [chatSending, setChatSending] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -47,18 +55,22 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
         staffApi.repairJobs(),
         staffApi.inspectors(),
       ]);
-      const wsJob = (workspace.jobs || []).find((entry: any) => entry.id === jobId);
-      const fullJob = (jobList || []).find((entry: any) => entry.id === jobId);
-      if (!wsJob && !fullJob) {
+      const wsJob = (workspace.jobs || []).find((entry) => entry.id === jobId);
+      const fullJob = (jobList || []).find((entry) => entry.id === jobId);
+      const baseJob = fullJob ?? wsJob;
+      if (!baseJob) {
         setError("Repair job not found.");
         setJob(null);
         return;
       }
-      const merged = {
+      const merged: RepairJob = {
+        ...baseJob,
         ...(fullJob || {}),
         ...(wsJob || {}),
-        assigned_inspector: fullJob?.assigned_inspector || wsJob?.assigned_inspector,
-        status_history: fullJob?.status_history || wsJob?.status_history || [],
+        assigned_inspector:
+          fullJob?.assigned_inspector || wsJob?.assigned_inspector,
+        status_history:
+          fullJob?.status_history || wsJob?.status_history || [],
       };
       setJob(merged);
       setAllJobs(workspace.jobs || jobList || []);
@@ -83,8 +95,8 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
           setTab("quality");
         }
       }
-    } catch (e: any) {
-      if (!silent) setError(e?.response?.data?.message || "Unable to load repair job.");
+    } catch (e: unknown) {
+      if (!silent) setError(getErrorMessage(e, "Unable to load repair job."));
     } finally {
       if (!silent) setLoading(false);
     }
@@ -93,10 +105,16 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
   useRealtimeSync(() => load(true), ["repair_jobs", "estimates"]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
-  const runAction = async (fn: () => Promise<any>, successMessage: string) => {
+  const runAction = async (fn: () => Promise<unknown>, successMessage: string) => {
     setSaving(true);
     setError("");
     setNotice("");
@@ -104,8 +122,8 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
       await fn();
       setNotice(successMessage);
       await load();
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Action failed.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Action failed."));
     } finally {
       setSaving(false);
     }
@@ -114,32 +132,32 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
   const items = useMemo(() => currentEstimateItems(job), [job]);
   const revision = useMemo(() => currentEstimateRevision(job), [job]);
   const approvedItems = useMemo(
-    () => items.filter((item: any) => item.decision === "approved"),
+    () => items.filter((item) => item.decision === "approved"),
     [items],
   );
   const rejectedItems = useMemo(
-    () => items.filter((item: any) => item.decision === "rejected"),
+    () => items.filter((item) => item.decision === "rejected"),
     [items],
   );
   const deferredItems = useMemo(
-    () => items.filter((item: any) => item.decision === "deferred"),
+    () => items.filter((item) => item.decision === "deferred"),
     [items],
   );
   const pendingItems = useMemo(
-    () => items.filter((item: any) => !item.decision || item.decision === "pending"),
+    () => items.filter((item) => !item.decision || item.decision === "pending"),
     [items],
   );
   const blockReason = useMemo(() => (job ? scheduleBlockReason(job) : null), [job]);
   const currentStage = stageIndex(job?.status);
   const latestQc = job?.quality_inspections?.[0] || null;
   const approvedTotal = approvedItems.reduce(
-    (sum: number, item: any) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+    (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
     0,
   );
 
   const mechanicWorkload = (id: string) =>
     allJobs.filter(
-      (candidate: any) =>
+      (candidate) =>
         candidate.assigned_mechanic_id === id &&
         !["delivered", "cancelled"].includes(candidate.status),
     ).length;
@@ -163,10 +181,8 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
       setDeliveryOpen(false);
       setNotice("Vehicle delivery recorded.");
       await load();
-    } catch (e: any) {
-      setDeliveryError(
-        e?.response?.data?.message || "Unable to record delivery.",
-      );
+    } catch (e: unknown) {
+      setDeliveryError(getErrorMessage(e, "Unable to record delivery."));
     } finally {
       setSaving(false);
     }
@@ -175,7 +191,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
   return (
     <StaffFrame role="advisor" active="Repair jobs">
       <main className="sf-page p-5 lg:p-8 xl:p-10">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="sf-no-print flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 text-xs font-bold">
             <Link href="/advisor/repair-jobs" className="text-blue-600 hover:underline">
               ← Back to repair jobs
@@ -185,14 +201,25 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
               Overview
             </Link>
           </div>
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={loading}
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-blue-400"
-          >
-            {loading ? "Refreshing..." : "Refresh"}
-          </button>
+          <div className="flex items-center gap-2">
+            {job && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-blue-400"
+              >
+                Print Job Sheet
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void load()}
+              disabled={loading}
+              className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-blue-400"
+            >
+              {loading ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -418,7 +445,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                             className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
                           >
                             <option value="">Select inspector</option>
-                            {inspectors.map((person: any) => (
+                            {inspectors.map((person) => (
                               <option key={person.id} value={person.id}>
                                 {person.name} · {person.active_jobs} active jobs
                               </option>
@@ -467,7 +494,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                             {statusLabel(job.inspection_report.status)}
                           </span>
                         </div>
-                        {job.inspection_report.findings.map((finding: any, idx: number) => (
+                        {job.inspection_report.findings.map((finding, idx) => (
                           <div
                             key={finding.id || idx}
                             className="rounded-xl border border-slate-200 p-4 text-xs"
@@ -623,7 +650,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                             className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
                           >
                             <option value="">Choose an active mechanic</option>
-                            {mechanics.map((mechanic: any) => (
+                            {mechanics.map((mechanic) => (
                               <option key={mechanic.id} value={mechanic.id}>
                                 {mechanic.name} · {mechanicWorkload(mechanic.id)} active jobs
                               </option>
@@ -691,7 +718,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                           </div>
                           {job.labor_entries?.length ? (
                             <ul className="mt-2 space-y-1.5 text-slate-700">
-                              {job.labor_entries.map((entry: any) => (
+                              {job.labor_entries.map((entry) => (
                                 <li key={entry.id}>
                                   <b>{entry.description}</b> · {entry.minutes_worked} min
                                 </li>
@@ -707,7 +734,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                           </div>
                           {job.parts_used?.length ? (
                             <ul className="mt-2 space-y-1.5 text-slate-700">
-                              {job.parts_used.map((part: any) => (
+                              {job.parts_used.map((part) => (
                                 <li key={part.id}>
                                   {part.quantity} × <b>{part.part_name}</b>
                                 </li>
@@ -777,9 +804,9 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                             {statusLabel(latestQc.outcome || latestQc.status)}
                           </span>
                         </div>
-                        {latestQc.checklist_items?.length > 0 && (
+                        {(latestQc.checklist_items?.length ?? 0) > 0 && (
                           <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                            {latestQc.checklist_items.map((check: any) => (
+                            {(latestQc.checklist_items || []).map((check) => (
                               <div
                                 key={check.id}
                                 className={`rounded-lg border p-3 text-xs ${
@@ -888,11 +915,86 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                   </div>
                 </div>
 
-                {job.status_history?.length > 0 && (
+                <div className="sf-card p-5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="sf-kicker">Customer & workshop chat</div>
+                    <span className="text-[11px] text-slate-400">
+                      {(job.notes || []).length} msg
+                    </span>
+                  </div>
+                  <div className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1">
+                    {(job.notes || []).length === 0 ? (
+                      <p className="text-slate-500">
+                        No messages with the customer yet.
+                      </p>
+                    ) : (
+                      (job.notes || []).map((n) => (
+                        <div
+                          key={n.id}
+                          className={`rounded-xl p-2.5 ${
+                            n.author?.role === "customer"
+                              ? "border border-blue-200 bg-blue-50/80"
+                              : "border border-slate-100 bg-slate-50"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <b className="text-slate-800">
+                              {n.author?.name || "Workshop"} (
+                              {String(n.author?.role || "staff").replaceAll("_", " ")})
+                            </b>
+                            <span className="text-slate-400">
+                              {new Date(n.created_at).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-slate-700">{n.note}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <form
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      if (!chatInput.trim() || !job) return;
+                      setChatSending(true);
+                      try {
+                        await staffApi.postRepairMessage(
+                          job.id,
+                          chatInput.trim(),
+                        );
+                        setChatInput("");
+                        await load(true);
+                      } catch (e: unknown) {
+                        setError(getErrorMessage(e, "Unable to send message."));
+                      } finally {
+                        setChatSending(false);
+                      }
+                    }}
+                    className="sf-no-print mt-3 flex gap-2"
+                  >
+                    <input
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder="Reply to customer..."
+                      className="sf-input flex-1 px-2.5 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={chatSending || !chatInput.trim()}
+                      className="sf-primary rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40"
+                    >
+                      {chatSending ? "..." : "Send"}
+                    </button>
+                  </form>
+                </div>
+
+                {(job.status_history?.length ?? 0) > 0 && (
                   <div className="sf-card p-5 text-xs">
                     <div className="sf-kicker">Workflow timeline</div>
                     <div className="mt-3 space-y-3 border-l-2 border-blue-200 pl-3.5">
-                      {job.status_history.map((entry: any) => (
+                      {(job.status_history || []).map((entry) => (
                         <div key={entry.id}>
                           <div className="font-bold text-slate-900">
                             {statusLabel(entry.new_status)}
@@ -922,23 +1024,74 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
           onSubmit={handleDeliverySubmit}
         />
       )}
-      <ConfirmDialog
-        open={returnConfirmOpen}
-        title={`Return ${job?.job_number || "job"} to mechanic?`}
-        description="The repair job will move back to In Progress so the mechanic can make corrections before final inspection."
-        confirmLabel="Return to mechanic"
-        tone="warning"
-        busy={saving}
-        onCancel={() => setReturnConfirmOpen(false)}
-        onConfirm={() => {
-          setReturnConfirmOpen(false);
-          if (!job) return;
-          void runAction(
-            () => staffApi.updateRepairJobStatus(job.id, "in_progress"),
-            "Job returned to mechanic.",
-          );
-        }}
-      />
+      {returnConfirmOpen && job && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !saving && setReturnConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <span className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              Return to mechanic
+            </span>
+            <h2 className="mt-3 text-lg font-bold text-slate-900">
+              Return {job.job_number} to mechanic?
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              The repair job will move back to In Progress so the mechanic can make corrections before final inspection.
+            </p>
+            <label className="mt-4 block text-xs font-bold text-slate-600">
+              Reason / instructions for mechanic
+              <textarea
+                autoFocus
+                rows={3}
+                value={returnReason}
+                onChange={(e) => setReturnReason(e.target.value)}
+                placeholder="Explain what needs to be re-checked or corrected..."
+                className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+              />
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  setReturnConfirmOpen(false);
+                  setReturnReason("");
+                }}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  const reasonText = returnReason.trim();
+                  setReturnConfirmOpen(false);
+                  setReturnReason("");
+                  void runAction(
+                    () =>
+                      staffApi.updateRepairJobStatus(
+                        job.id,
+                        "in_progress",
+                        reasonText || undefined,
+                      ),
+                    "Job returned to mechanic.",
+                  );
+                }}
+                className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                {saving ? "Returning..." : "Return to mechanic"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </StaffFrame>
   );
 }
@@ -981,7 +1134,7 @@ function EstimateBucket({
   title: string;
   tone: "emerald" | "amber" | "red" | "slate";
   empty: string;
-  items: any[];
+  items: EstimateItem[];
 }) {
   const borderClass =
     tone === "emerald"
@@ -1001,7 +1154,7 @@ function EstimateBucket({
         <p className="mt-1.5 text-xs text-slate-400">{empty}</p>
       ) : (
         <div className="mt-2 space-y-2">
-          {items.map((item: any) => (
+          {items.map((item) => (
             <div key={item.id} className={`rounded-xl border p-3 text-xs ${borderClass}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <b className="text-sm text-slate-900">{item.description}</b>
