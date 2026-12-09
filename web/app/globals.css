@@ -199,6 +199,29 @@
 
 @media (max-width: 1023px) {
   .sf-page {
-    min-height: calc(100vh - 112px);
+    min-height: calc(100vh - 68px);
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .sf-sidebar,
+  .sf-topbar,
+  .sf-no-print {
+    display: none !important;
+  }
+  .sf-shell,
+  .sf-main,
+  .sf-page {
+    min-height: 0 !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+  .sf-card {
+    box-shadow: none !important;
+    break-inside: avoid;
   }
 }
