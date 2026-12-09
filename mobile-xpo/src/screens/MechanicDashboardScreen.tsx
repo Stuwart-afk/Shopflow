@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,17 +14,21 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "../api";
+import { authStorage } from "../lib/authStorage";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 import ProfileScreen from "./ProfileScreen";
 import MechanicJobDetailModal from "./mechanic/MechanicJobDetailModal";
 import {
+  advisorReturnReason,
   approvedEstimateItems,
+  isAdvisorReturnedJob,
   isQcReturnedJob,
+  isReturnedJob,
   sortMechanicJobs,
 } from "./mechanic/mechanicHelpers";
 
 type MechanicTab = "today" | "jobs" | "updates" | "profile";
-type JobFilterTab = "active" | "scheduled" | "submitted";
+type JobFilterTab = "active" | "scheduled" | "on_hold" | "qc" | "completed";
 
 const PAGE_SIZE = 6;
 
@@ -66,6 +71,16 @@ export default function MechanicDashboardScreen({ navigation }: any) {
   useFocusEffect(
     useCallback(() => {
       void load();
+      const poll = setInterval(() => {
+        void load();
+      }, 10_000);
+      const sub = AppState.addEventListener("change", (state) => {
+        if (state === "active") void load();
+      });
+      return () => {
+        clearInterval(poll);
+        sub.remove();
+      };
     }, [load]),
   );
 
@@ -78,20 +93,26 @@ export default function MechanicDashboardScreen({ navigation }: any) {
     () => sortedJobs.filter((j) => j.status === "scheduled"),
     [sortedJobs],
   );
-  const submittedJobs = useMemo(
+  const onHoldJobs = useMemo(
+    () => sortedJobs.filter((j) => j.status === "on_hold"),
+    [sortedJobs],
+  );
+  const qcPendingJobs = useMemo(
     () =>
       sortedJobs.filter((j) =>
-        [
-          "completed_for_quality_check",
-          "quality_check",
-          "ready_for_pickup",
-          "delivered",
-        ].includes(j.status),
+        ["completed_for_quality_check", "quality_check"].includes(j.status),
       ),
     [sortedJobs],
   );
-  const qcReturnedJobs = useMemo(
-    () => sortedJobs.filter(isQcReturnedJob),
+  const completedJobs = useMemo(
+    () =>
+      sortedJobs.filter((j) =>
+        ["ready_for_pickup", "delivered"].includes(j.status),
+      ),
+    [sortedJobs],
+  );
+  const returnedJobs = useMemo(
+    () => sortedJobs.filter(isReturnedJob),
     [sortedJobs],
   );
   const unreadNotifs = useMemo(
@@ -99,10 +120,12 @@ export default function MechanicDashboardScreen({ navigation }: any) {
     [notifications],
   );
 
-  const currentJob = activeJobs[0] || scheduledJobs[0] || null;
+  const currentJob = activeJobs[0] || scheduledJobs[0] || onHoldJobs[0] || null;
   const nextJob =
     (currentJob
-      ? [...activeJobs, ...scheduledJobs].find((j) => j.id !== currentJob.id)
+      ? [...activeJobs, ...scheduledJobs, ...onHoldJobs].find(
+          (j) => j.id !== currentJob.id,
+        )
       : null) || null;
 
   const filteredJobs = useMemo(() => {
@@ -111,7 +134,11 @@ export default function MechanicDashboardScreen({ navigation }: any) {
         ? activeJobs
         : jobFilter === "scheduled"
           ? scheduledJobs
-          : submittedJobs;
+          : jobFilter === "on_hold"
+            ? onHoldJobs
+            : jobFilter === "qc"
+              ? qcPendingJobs
+              : completedJobs;
     const q = search.trim().toLowerCase();
     if (!q) return base;
     return base.filter((j) => {
@@ -128,7 +155,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
         .toLowerCase();
       return text.includes(q);
     });
-  }, [activeJobs, scheduledJobs, submittedJobs, jobFilter, search]);
+  }, [activeJobs, scheduledJobs, onHoldJobs, qcPendingJobs, completedJobs, jobFilter, search]);
 
   const pageCount = Math.max(1, Math.ceil(filteredJobs.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount);
@@ -151,12 +178,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
   });
 
   const logout = async () => {
-    await AsyncStorage.multiRemove([
-      "access_token",
-      "user",
-      "user_role",
-      "user_name",
-    ]);
+    await authStorage.clearSession();
     navigation.replace("Login");
   };
 
@@ -262,11 +284,45 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                 </View>
                 <View style={styles.kpiCard}>
                   <Text style={[styles.kpiNum, { color: SF_COLORS.success }]}>
-                    {submittedJobs.length}
+                    {qcPendingJobs.length + completedJobs.length}
                   </Text>
                   <Text style={styles.kpiLabel}>Handed off</Text>
                 </View>
               </View>
+
+              {/* Priority Rework Banner if QC or Advisor returned any job */}
+              {returnedJobs.length > 0 && (
+                <View style={styles.reworkBanner}>
+                  <View style={styles.reworkHeader}>
+                    <Ionicons
+                      name="warning-outline"
+                      size={18}
+                      color={SF_COLORS.danger}
+                    />
+                    <Text style={styles.reworkTitle}>
+                      {returnedJobs.length} job
+                      {returnedJobs.length === 1 ? "" : "s"} returned for
+                      attention
+                    </Text>
+                  </View>
+                  <Text style={styles.reworkText}>
+                    {returnedJobs[0].job_number} ·{" "}
+                    {returnedJobs[0].vehicle?.make}{" "}
+                    {returnedJobs[0].vehicle?.model}{" "}
+                    {isAdvisorReturnedJob(returnedJobs[0])
+                      ? `was returned by Advisor${advisorReturnReason(returnedJobs[0]) ? `: ${advisorReturnReason(returnedJobs[0])}` : "."}`
+                      : "needs QC rework before pickup."}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.reworkBtn}
+                    onPress={() => setSelectedJobId(returnedJobs[0].id)}
+                  >
+                    <Text style={styles.reworkBtnText}>
+                      Open returned job →
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
 
               {/* Current Job Dark Hero Card */}
               {currentJob ? (
@@ -275,9 +331,13 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                     <Text style={styles.heroKicker}>
                       {isQcReturnedJob(currentJob)
                         ? "QC RETURNED · PRIORITY"
-                        : currentJob.status === "in_progress"
-                          ? "CURRENT JOB"
-                          : "NEXT SCHEDULED JOB"}
+                        : isAdvisorReturnedJob(currentJob)
+                          ? "ADVISOR RETURNED · PRIORITY"
+                          : currentJob.status === "in_progress"
+                            ? "CURRENT JOB"
+                            : currentJob.status === "on_hold"
+                              ? "PAUSED ON HOLD"
+                              : "NEXT SCHEDULED JOB"}
                     </Text>
                     <View style={styles.heroBadge}>
                       <Text style={styles.heroBadgeText}>
@@ -341,19 +401,23 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                   </Text>
                 </View>
                 <View style={styles.workloadRow}>
-                  <Text style={styles.muted}>QC returned for fix</Text>
+                  <Text style={styles.muted}>Returned for rework</Text>
                   <Text
                     style={[
                       styles.workloadVal,
-                      qcReturnedJobs.length > 0 && { color: SF_COLORS.danger },
+                      returnedJobs.length > 0 && { color: SF_COLORS.danger },
                     ]}
                   >
-                    {qcReturnedJobs.length}
+                    {returnedJobs.length}
                   </Text>
                 </View>
                 <View style={styles.workloadRow}>
-                  <Text style={styles.muted}>Submitted for final QC</Text>
-                  <Text style={styles.workloadVal}>{submittedJobs.length}</Text>
+                  <Text style={styles.muted}>Paused on hold</Text>
+                  <Text style={styles.workloadVal}>{onHoldJobs.length}</Text>
+                </View>
+                <View style={styles.workloadRow}>
+                  <Text style={styles.muted}>Awaiting final QC</Text>
+                  <Text style={styles.workloadVal}>{qcPendingJobs.length}</Text>
                 </View>
               </View>
 
@@ -422,12 +486,19 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                 ) : null}
               </View>
 
-              <View style={styles.segmentWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.segmentScroll}
+                contentContainerStyle={styles.segmentWrap}
+              >
                 {(
                   [
                     ["active", `Active (${activeJobs.length})`],
                     ["scheduled", `Scheduled (${scheduledJobs.length})`],
-                    ["submitted", `Submitted (${submittedJobs.length})`],
+                    ["on_hold", `On Hold (${onHoldJobs.length})`],
+                    ["qc", `Awaiting QC (${qcPendingJobs.length})`],
+                    ["completed", `Completed (${completedJobs.length})`],
                   ] as const
                 ).map(([key, label]) => (
                   <TouchableOpacity
@@ -451,7 +522,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                     </Text>
                   </TouchableOpacity>
                 ))}
-              </View>
+              </ScrollView>
 
               {pagedJobs.length === 0 ? (
                 <View style={styles.emptyCard}>
@@ -469,12 +540,15 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                 pagedJobs.map((job) => {
                   const meta = statusMeta(job.status);
                   const qcReturned = isQcReturnedJob(job);
+                  const advisorReturned = isAdvisorReturnedJob(job);
+                  const returnReason = advisorReturnReason(job);
+                  const anyReturned = qcReturned || advisorReturned;
                   return (
                     <TouchableOpacity
                       key={job.id}
                       style={[
                         styles.jobCard,
-                        qcReturned && styles.jobCardReturned,
+                        anyReturned && styles.jobCardReturned,
                       ]}
                       activeOpacity={0.85}
                       onPress={() => setSelectedJobId(job.id)}
@@ -510,6 +584,18 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                           />
                           <Text style={styles.qcAlertText}>
                             Returned from QC · corrections required
+                          </Text>
+                        </View>
+                      ) : advisorReturned ? (
+                        <View style={styles.qcAlertPill}>
+                          <Ionicons
+                            name="arrow-undo-circle"
+                            size={15}
+                            color={SF_COLORS.danger}
+                          />
+                          <Text style={styles.qcAlertText} numberOfLines={2}>
+                            Returned by Advisor
+                            {returnReason ? `: ${returnReason}` : " · review notes"}
                           </Text>
                         </View>
                       ) : null}
@@ -565,28 +651,32 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                 QC feedback and assignment alerts.
               </Text>
 
-              {qcReturnedJobs.length > 0 ? (
+              {returnedJobs.length > 0 ? (
                 <>
                   <Text style={styles.sectionHeading}>
-                    Action required · QC returned
+                    Action required · Returned jobs
                   </Text>
-                  {qcReturnedJobs.map((job) => (
-                    <TouchableOpacity
-                      key={job.id}
-                      style={styles.returnedAlertCard}
-                      onPress={() => setSelectedJobId(job.id)}
-                    >
-                      <Text style={styles.returnedTitle}>
-                        {job.job_number} · {job.vehicle?.make}{" "}
-                        {job.vehicle?.model}
-                      </Text>
-                      <Text style={styles.returnedDesc}>
-                        Failed QC Attempt #
-                        {job.quality_inspections?.[0]?.attempt_number}. Tap to
-                        review failed checks.
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                  {returnedJobs.map((job) => {
+                    const isAdv = isAdvisorReturnedJob(job);
+                    const advReason = advisorReturnReason(job);
+                    return (
+                      <TouchableOpacity
+                        key={job.id}
+                        style={styles.returnedAlertCard}
+                        onPress={() => setSelectedJobId(job.id)}
+                      >
+                        <Text style={styles.returnedTitle}>
+                          {job.job_number} · {job.vehicle?.make}{" "}
+                          {job.vehicle?.model}
+                        </Text>
+                        <Text style={styles.returnedDesc}>
+                          {isAdv
+                            ? `Returned by Advisor${advReason ? `: ${advReason}` : ". Tap to review work details."}`
+                            : `Failed QC Attempt #${job.quality_inspections?.[0]?.attempt_number}. Tap to review failed checks.`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </>
               ) : null}
 
@@ -653,7 +743,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
         ).map(([key, label, activeIcon, idleIcon]) => {
           const active = tab === key;
           const badgeCount =
-            key === "updates" ? unreadNotifs + qcReturnedJobs.length : 0;
+            key === "updates" ? unreadNotifs + returnedJobs.length : 0;
           return (
             <TouchableOpacity
               key={key}
@@ -746,6 +836,40 @@ const styles = StyleSheet.create({
   },
   errorText: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.danger },
   retryText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue, marginTop: 8 },
+  reworkBanner: {
+    backgroundColor: SF_COLORS.dangerSoft,
+    borderColor: "#FECACA",
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+  },
+  reworkHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  reworkTitle: {
+    ...SF_TYPE.cardTitle,
+    color: SF_COLORS.danger,
+  },
+  reworkText: {
+    ...SF_TYPE.secondary,
+    color: SF_COLORS.text,
+    marginTop: 6,
+  },
+  reworkBtn: {
+    marginTop: 10,
+    alignSelf: "flex-start",
+    backgroundColor: SF_COLORS.danger,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  reworkBtnText: {
+    ...SF_TYPE.buttonSmall,
+    color: "#FFFFFF",
+  },
   kpiRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
   kpiCard: {
     flex: 1,
@@ -868,16 +992,19 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   searchInput: { flex: 1, ...SF_TYPE.input, color: SF_COLORS.text },
+  segmentScroll: {
+    marginBottom: 14,
+  },
   segmentWrap: {
     flexDirection: "row",
     backgroundColor: "#E2E8F0",
     borderRadius: 10,
     padding: 3,
-    marginBottom: 14,
+    gap: 4,
   },
   segmentBtn: {
-    flex: 1,
     paddingVertical: 9,
+    paddingHorizontal: 14,
     alignItems: "center",
     borderRadius: 8,
   },
