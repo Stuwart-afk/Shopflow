@@ -1,4 +1,5 @@
 import { Controller, Get, Req, Res } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -46,6 +47,7 @@ function isMetricsRequestAllowed(request: Request): boolean {
 }
 
 @Controller()
+@SkipThrottle()
 export class MonitoringController {
   constructor(
     private readonly prisma: PrismaService,
