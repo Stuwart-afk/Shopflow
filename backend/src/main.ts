@@ -14,8 +14,29 @@ async function bootstrap() {
   const metricsService = app.get(MetricsService);
   app.use(createHttpMetricsMiddleware(metricsService));
 
-    app.enableCors({
-    origin: '*',
+  const allowedOrigins = (
+    process.env.CORS_ORIGINS ||
+    'http://localhost:3000,http://127.0.0.1:3000'
+  )
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  app.enableCors({
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      if (
+        !origin ||
+        allowedOrigins.includes('*') ||
+        allowedOrigins.includes(origin)
+      ) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      }
+    },
     credentials: true,
   });
 
