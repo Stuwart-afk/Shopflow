@@ -17,6 +17,7 @@ import {
   AssignRepairJobDto,
   AddQualityInspectionCheckDto,
   CompleteDeliveryDto,
+  CreateJobMessageDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
   UpdateQualityInspectionDto,
@@ -228,5 +229,20 @@ export class RepairJobController {
     @Body() dto: CreateJobNoteDto,
   ) {
     return this.jobs.addNote(req.user.userId, req.user.role, id, dto);
+  }
+
+  @Post(':id/messages')
+  @Roles(Role.CUSTOMER, Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
+  postMessage(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: CreateJobMessageDto,
+  ) {
+    return this.jobs.postCustomerThreadMessage(
+      req.user.userId,
+      req.user.role,
+      id,
+      dto.message,
+    );
   }
 }
