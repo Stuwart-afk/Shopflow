@@ -22,6 +22,41 @@ type Finding = {
   recommendation: string;
   source: string;
 };
+const FINDING_PRESETS = [
+  {
+    label: "Brake Pads Worn",
+    component: "Brake system",
+    description: "Brake pads are below safe thickness threshold.",
+    result: "attention_needed",
+    severity: "high",
+    recommendation: "Replace brake pads and inspect rotors.",
+  },
+  {
+    label: "Fluid Leak",
+    component: "Engine / Underbody",
+    description: "Visible fluid seepage detected during inspection.",
+    result: "attention_needed",
+    severity: "medium",
+    recommendation: "Clean area, trace leak source, and replace worn seal/gasket.",
+  },
+  {
+    label: "Battery Weak",
+    component: "Battery & Charging",
+    description: "Battery state-of-health / voltage tested low.",
+    result: "attention_needed",
+    severity: "medium",
+    recommendation: "Recommend battery replacement and charging system check.",
+  },
+  {
+    label: "No Extra Issues",
+    component: "General inspection",
+    description: "Vehicle inspected; no additional defects found beyond requested service.",
+    result: "pass",
+    severity: "low",
+    recommendation: "Proceed with customer-requested service only.",
+  },
+] as const;
+
 const emptyFinding = (): Finding => ({
   component: "",
   description: "",
@@ -162,6 +197,47 @@ export default function InspectionReportScreen({ route, navigation }: any) {
               </Text>
             ) : null}
           </View>
+          {!readOnly ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+              {FINDING_PRESETS.map((preset) => (
+                <TouchableOpacity
+                  key={preset.label}
+                  onPress={() =>
+                    setFindings((items) =>
+                      items.map((item, i) =>
+                        i === index
+                          ? {
+                              ...item,
+                              component: preset.component,
+                              description: preset.description,
+                              result: preset.result,
+                              severity: preset.severity,
+                              recommendation: preset.recommendation,
+                              source:
+                                preset.label === "No Extra Issues"
+                                  ? "requested_service"
+                                  : "discovered_issue",
+                            }
+                          : item,
+                      ),
+                    )
+                  }
+                  style={{
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: "#BFDBFE",
+                    backgroundColor: "#EFF6FF",
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: "#1D4ED8" }}>
+                    + {preset.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
           <Field
             label="Component"
             value={finding.component}
