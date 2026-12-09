@@ -8,17 +8,20 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
+import { NotificationService } from '../notification/notification.service.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
 import { CreateStaffAppointmentDto } from './dto/create-staff-appointment.dto.js';
 import { RescheduleAppointmentDto } from './dto/reschedule-appointment.dto.js';
 
 const BOOKABLE_STATUSES = ['requested', 'confirmed'];
+const CUSTOMER_CHANGE_CUTOFF_MS = 2 * 60 * 60 * 1000;
 
 @Injectable()
 export class AppointmentService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
 
   private async audit(
@@ -39,7 +42,19 @@ export class AppointmentService {
     this.realtime?.emit('appointments', action, appointmentId);
   }
 
-  private async notifyCustomer(userId: string, type: string, message: string) {
+  private async notifyCustomer(
+    userId: string,
+    type: string,
+    message: string,
+    emailSubject?: string,
+  ) {
+    if (this.notifications) {
+      await this.notifications.notifyUser(userId, type, message, {
+        emailSubject,
+        pushTitle: emailSubject ?? 'ShopFlow Appointment Update',
+      });
+      return;
+    }
     await this.prisma.notification.create({
       data: { user_id: userId, type, message },
     });
@@ -179,6 +194,14 @@ export class AppointmentService {
       include: { vehicle: true, service: true, services: { include: { service: true }, orderBy: { sort_order: 'asc' } } },
     });
     this.realtime?.emit('appointments', 'appointment_requested', created.id);
+    if (this.notifications) {
+      void this.notifications.notifyRoles(
+        ['service_advisor', 'admin'],
+        'appointment_requested',
+        `New booking request from customer for ${created.vehicle?.plate_number || 'vehicle'} on ${startAt.toLocaleString()}.`,
+        'New Booking Request',
+      );
+    }
     return created;
   }
 
@@ -227,7 +250,7 @@ export class AppointmentService {
     return appointment;
   }
 
-  async cancel(userId: string, appointmentId: string) {
+  async cancel(userId: string, appointmentId: string, reason?: string) {
     const appointment = await this.getMine(userId, appointmentId);
     if (appointment.repair_job) {
       throw new BadRequestException(
@@ -239,13 +262,112 @@ export class AppointmentService {
         'Only requested or confirmed appointments can be cancelled',
       );
     }
+    if (
+      new Date(appointment.start_at).getTime() - Date.now() <
+      CUSTOMER_CHANGE_CUTOFF_MS
+    ) {
+      throw new BadRequestException(
+        'Appointments within 2 hours of start time must be cancelled through the workshop',
+      );
+    }
     const cancelled = await this.prisma.appointment.update({
       where: { id: appointment.id },
-      data: { status: 'cancelled' },
+      data: {
+        status: 'cancelled',
+        cancellation_reason: reason?.trim() || 'Cancelled by customer',
+      },
       include: { vehicle: true, service: true },
     });
     this.realtime?.emit('appointments', 'appointment_cancelled', appointment.id);
+    if (this.notifications) {
+      void this.notifications.notifyRoles(
+        ['service_advisor', 'admin'],
+        'appointment_cancelled',
+        `Customer cancelled appointment for ${cancelled.vehicle?.plate_number || 'vehicle'}.`,
+        'Appointment Cancelled',
+      );
+    }
     return cancelled;
+  }
+
+  async rescheduleMine(
+    userId: string,
+    appointmentId: string,
+    dto: RescheduleAppointmentDto,
+  ) {
+    const appointment = await this.getMine(userId, appointmentId);
+    if (appointment.repair_job) {
+      throw new BadRequestException(
+        'Checked-in or completed appointments cannot be rescheduled',
+      );
+    }
+    if (!BOOKABLE_STATUSES.includes(appointment.status)) {
+      throw new BadRequestException(
+        'Only requested or confirmed appointments can be rescheduled',
+      );
+    }
+    if (
+      new Date(appointment.start_at).getTime() - Date.now() <
+      CUSTOMER_CHANGE_CUTOFF_MS
+    ) {
+      throw new BadRequestException(
+        'Appointments within 2 hours of start time must be rescheduled through the workshop',
+      );
+    }
+
+    const startAt = new Date(dto.start_at);
+    if (Number.isNaN(startAt.getTime()) || startAt <= new Date()) {
+      throw new BadRequestException(
+        'Appointment must be scheduled in the future',
+      );
+    }
+    const durationMinutes = appointment.services?.length
+      ? appointment.services.reduce(
+          (sum, item) => sum + item.service.estimated_duration_minutes,
+          0,
+        )
+      : appointment.service.estimated_duration_minutes;
+    const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
+    await this.validateConfiguredSlot(startAt, endAt, appointment.id);
+
+    const conflict = await this.prisma.appointment.findFirst({
+      where: {
+        id: { not: appointment.id },
+        vehicle_id: appointment.vehicle_id,
+        status: { in: BOOKABLE_STATUSES },
+        start_at: { lt: endAt },
+        end_at: { gt: startAt },
+      },
+    });
+    if (conflict) {
+      throw new ConflictException(
+        'This vehicle already has an appointment during that time',
+      );
+    }
+
+    const updated = await this.prisma.appointment.update({
+      where: { id: appointment.id },
+      data: {
+        start_at: startAt,
+        end_at: endAt,
+        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+      },
+      include: {
+        vehicle: true,
+        service: true,
+        services: { include: { service: true }, orderBy: { sort_order: 'asc' } },
+      },
+    });
+    this.realtime?.emit('appointments', 'appointment_rescheduled', appointment.id);
+    if (this.notifications) {
+      void this.notifications.notifyRoles(
+        ['service_advisor', 'admin'],
+        'appointment_rescheduled',
+        `Customer rescheduled appointment for ${updated.vehicle?.plate_number || 'vehicle'} to ${startAt.toLocaleString()}.`,
+        'Appointment Rescheduled',
+      );
+    }
+    return updated;
   }
 
   async listForStaff() {
@@ -263,8 +385,26 @@ export class AppointmentService {
     const jobIds = appointments
       .map((appointment) => appointment.repair_job?.id)
       .filter((id): id is string => Boolean(id));
+    const MILESTONE_ACTIONS = [
+      'appointment_created_by_staff',
+      'appointment_confirmed',
+      'appointment_rescheduled',
+      'appointment_cancelled',
+      'repair_job_created',
+      'appointment_checked_in',
+      'inspection_submitted',
+      'estimate_sent',
+      'estimate_decision_submitted',
+      'estimate_approved',
+      'repair_status_changed',
+      'repair_returned_to_work',
+      'quality_inspection_submitted',
+      'quality_inspection_passed',
+      'vehicle_delivered',
+    ];
     const history = await this.prisma.auditLog.findMany({
       where: {
+        action: { in: MILESTONE_ACTIONS },
         OR: [
           {
             entity_type: 'appointment',
@@ -363,6 +503,7 @@ export class AppointmentService {
       customer.user_id,
       'appointment_confirmed',
       `Your ShopFlow appointment was booked for ${startAt.toLocaleString()}.`,
+      'ShopFlow Appointment Confirmed',
     );
     return appointment;
   }
@@ -394,6 +535,7 @@ export class AppointmentService {
       appointment.customer.user_id,
       'appointment_confirmed',
       'Your ShopFlow appointment was confirmed.',
+      'ShopFlow Appointment Confirmed',
     );
     return updated;
   }
@@ -438,6 +580,7 @@ export class AppointmentService {
       appointment.customer.user_id,
       'appointment_cancelled',
       `Your ShopFlow appointment was cancelled by the workshop. Reason: ${reason.trim()}`,
+      'ShopFlow Appointment Cancelled',
     );
     return updated;
   }
@@ -449,7 +592,11 @@ export class AppointmentService {
   ) {
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
-      include: { service: true, repair_job: { select: { id: true } } },
+      include: {
+        service: true,
+        services: { include: { service: true } },
+        repair_job: { select: { id: true } },
+      },
     });
     if (!appointment) throw new NotFoundException('Appointment not found');
     if (appointment.repair_job) {
@@ -468,10 +615,13 @@ export class AppointmentService {
         'Appointment must be scheduled in the future',
       );
     }
-    const endAt = new Date(
-      startAt.getTime() +
-        appointment.service.estimated_duration_minutes * 60_000,
-    );
+    const durationMinutes = appointment.services?.length
+      ? appointment.services.reduce(
+          (sum, item) => sum + item.service.estimated_duration_minutes,
+          0,
+        )
+      : appointment.service.estimated_duration_minutes;
+    const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
     await this.validateConfiguredSlot(startAt, endAt, appointmentId);
     const conflict = await this.prisma.appointment.findFirst({
       where: {
@@ -506,6 +656,7 @@ export class AppointmentService {
         customer.user_id,
         'appointment_rescheduled',
         `Your appointment was moved to ${startAt.toLocaleString()}.`,
+        'ShopFlow Appointment Rescheduled',
       );
     return updated;
   }
