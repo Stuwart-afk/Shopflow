@@ -14,18 +14,26 @@ export const REPAIR_JOB_TRANSITIONS: Record<string, string[]> = {
   cancelled: [],
 };
 
+export const MECHANIC_PROPOSAL_PREFIX = '[MECHANIC_PROPOSAL]';
+
 export function assertInspectionSubmittedForEstimate(job: {
   status: string;
   inspection_report?: { status?: string | null } | null;
+  hasMechanicRevisionProposal?: boolean;
 }) {
-  if (job.status !== 'inspection') {
+  if (job.status !== 'inspection' && job.status !== 'on_hold') {
     throw new BadRequestException(
-      'Estimates can only be sent for repair jobs in inspection',
+      'Estimates can only be sent for repair jobs in inspection or on hold after a mechanic proposal',
     );
   }
   if (job.inspection_report?.status !== 'submitted') {
     throw new BadRequestException(
       'An inspection report must be submitted by the vehicle inspector before preparing an estimate',
+    );
+  }
+  if (job.status === 'on_hold' && !job.hasMechanicRevisionProposal) {
+    throw new BadRequestException(
+      'A mechanic additional-work proposal is required before revising an estimate while on hold',
     );
   }
 }
