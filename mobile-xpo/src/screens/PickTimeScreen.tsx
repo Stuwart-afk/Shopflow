@@ -82,11 +82,16 @@ export default function PickTimeScreen({ route, navigation }: any) {
     const closeMinutes = closeHour * 60 + closeMinute;
     const totalDuration = services.reduce((total: number, item: any) => total + Number(item.estimated_duration_minutes || 0), 0);
     const latestStart = closeMinutes - totalDuration;
+    const now = new Date();
+    const isToday = date?.toDateString() === now.toDateString();
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
     return Array.from(
       { length: Math.max(0, Math.floor((latestStart - openMinutes) / 30) + 1) },
-      (_, index) => formatTime(openMinutes + index * 30),
-    );
-  }, [selectedHours, services]);
+      (_, index) => openMinutes + index * 30,
+    )
+      .filter((minutes) => !isToday || minutes > nowMinutes)
+      .map((minutes) => formatTime(minutes));
+  }, [date, selectedHours, services]);
 
   useEffect(() => {
     if (!times.includes(time)) setTime(times[0] || "");
@@ -130,7 +135,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
     <View style={styles.screen}>
       <Header code="SCHEDULE SLOT" />
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Pick a time that works.</Text>
+        <Text style={styles.title}>Pick a drop-off time.</Text>
         <Text style={styles.step}>BOOK A SERVICE / 02 OF 03</Text>
         {error ? (
           <View style={styles.error}>
@@ -224,8 +229,9 @@ export default function PickTimeScreen({ route, navigation }: any) {
                 </Text>
               )}
               <Text style={styles.help}>
-                The workshop checks availability, closed dates, capacity, and
-                conflicts again before confirming.
+                Preferred drop-off time only — actual completion depends on
+                inspection and your estimate approval. The workshop checks
+                capacity and vehicle conflicts before confirming.
               </Text>
             </View>
             <View style={styles.summary}>
@@ -233,7 +239,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
                 Your booking / {vehicle.make} {vehicle.model}
               </Text>
               <Text style={styles.muted}>
-                Selected slot /{" "}
+                Preferred drop-off /{" "}
                 {date?.toLocaleDateString("en-US", {
                   day: "numeric",
                   month: "short",
