@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
+import { authStorage } from '../lib/authStorage';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
 import { useDialog } from '../components/DialogProvider';
 
@@ -24,9 +24,7 @@ export default function RegisterScreen({ navigation }: any) {
     try {
       await axios.post(`${API_URL}/auth/register`, { name: name.trim(), email: email.trim(), password });
       const login = await axios.post(`${API_URL}/auth/login`, { email: email.trim(), password });
-      await AsyncStorage.setItem('access_token', login.data.access_token);
-      await AsyncStorage.setItem('user', JSON.stringify(login.data.user));
-      await AsyncStorage.setItem('user_name', login.data.user.name);
+      await authStorage.saveSession(login.data.access_token, login.data.user);
       navigation.replace('CustomerShell');
     } catch (error: any) {
       const message = error.response?.data?.message ?? 'Could not create your account.';
