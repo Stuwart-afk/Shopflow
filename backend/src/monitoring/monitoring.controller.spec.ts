@@ -9,6 +9,8 @@ import {
 
 const METRICS_TOKEN = 'shopflow-test-token-abcdefghijklmnopqrstuvwxyz';
 
+const asResponse = (mock: object) => mock as unknown as Response;
+
 async function withMetricsToken<T>(
   token: string | undefined,
   run: () => Promise<T>,
@@ -59,7 +61,7 @@ describe('MonitoringController.health', () => {
     return {
       status: vi.fn().mockReturnThis(),
       json: vi.fn(),
-    } as unknown as Response;
+    };
   }
 
   function makeController(queryRaw: ReturnType<typeof vi.fn>) {
@@ -76,7 +78,7 @@ describe('MonitoringController.health', () => {
       socket: { remoteAddress: '127.0.0.1' },
     } as unknown as Request;
 
-    await controller.health(request, response);
+    await controller.health(request, asResponse(response));
 
     expect(queryRaw).toHaveBeenCalledOnce();
     expect(response.status).toHaveBeenCalledWith(200);
@@ -95,7 +97,7 @@ describe('MonitoringController.health', () => {
       socket: { remoteAddress: '::1' },
     } as unknown as Request;
 
-    await controller.health(request, response);
+    await controller.health(request, asResponse(response));
 
     expect(response.status).toHaveBeenCalledWith(503);
     expect(response.json).toHaveBeenCalledWith(
@@ -114,7 +116,7 @@ describe('MonitoringController.health', () => {
       socket: { remoteAddress: '192.168.1.20' },
     } as unknown as Request;
 
-    await controller.health(request, response);
+    await controller.health(request, asResponse(response));
 
     expect(queryRaw).not.toHaveBeenCalled();
     expect(response.status).toHaveBeenCalledWith(404);
@@ -142,7 +144,7 @@ describe('MonitoringController.metricsEndpoint', () => {
       json: vi.fn(),
       setHeader: vi.fn(),
       end: vi.fn(),
-    } as unknown as Response;
+    };
   }
 
   it('serves metrics to loopback without a token', async () => {
@@ -150,7 +152,7 @@ describe('MonitoringController.metricsEndpoint', () => {
       const { controller, getMetricsText } = makeController();
       const response = makeResponse();
 
-      await controller.metricsEndpoint(makeRequest('127.0.0.1'), response);
+      await controller.metricsEndpoint(makeRequest('127.0.0.1'), asResponse(response));
 
       expect(getMetricsText).toHaveBeenCalledOnce();
       expect(response.setHeader).toHaveBeenCalledWith(
@@ -168,7 +170,7 @@ describe('MonitoringController.metricsEndpoint', () => {
 
       await controller.metricsEndpoint(
         makeRequest('172.20.0.3', `Bearer ${METRICS_TOKEN}`),
-        response,
+        asResponse(response),
       );
 
       expect(getMetricsText).toHaveBeenCalledOnce();
@@ -181,7 +183,7 @@ describe('MonitoringController.metricsEndpoint', () => {
       const { controller, getMetricsText } = makeController();
       const response = makeResponse();
 
-      await controller.metricsEndpoint(makeRequest('172.20.0.3'), response);
+      await controller.metricsEndpoint(makeRequest('172.20.0.3'), asResponse(response));
 
       expect(getMetricsText).not.toHaveBeenCalled();
       expect(response.status).toHaveBeenCalledWith(404);
@@ -199,7 +201,7 @@ describe('MonitoringController.metricsEndpoint', () => {
           '172.20.0.3',
           `Bearer ${METRICS_TOKEN.replace('shopflow', 'wrongflo')}`,
         ),
-        response,
+        asResponse(response),
       );
 
       expect(getMetricsText).not.toHaveBeenCalled();
