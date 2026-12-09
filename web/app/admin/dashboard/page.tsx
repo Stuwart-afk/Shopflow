@@ -494,9 +494,9 @@ function Metric({
   tone?: "warning" | "success";
 }) {
   return (
-    <div className="sf-card p-4">
+    <div className="sf-card min-w-0 p-4">
       <div
-        className={`text-3xl font-bold ${tone === "warning" ? "text-amber-600" : tone === "success" ? "text-emerald-700" : "text-slate-900"}`}
+        className={`break-words text-2xl font-bold leading-tight tabular-nums xl:text-[26px] ${tone === "warning" ? "text-amber-600" : tone === "success" ? "text-emerald-700" : "text-slate-900"}`}
       >
         {value}
       </div>
