@@ -43,8 +43,22 @@ export class AppointmentController {
 
   @Post(':id/cancel')
   @Roles(Role.CUSTOMER)
-  cancel(@Req() req: any, @Param('id') id: string) {
-    return this.appointments.cancel(req.user.userId, id);
+  cancel(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body?: { reason?: string },
+  ) {
+    return this.appointments.cancel(req.user.userId, id, body?.reason);
+  }
+
+  @Patch('me/:id/reschedule')
+  @Roles(Role.CUSTOMER)
+  rescheduleMine(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: RescheduleAppointmentDto,
+  ) {
+    return this.appointments.rescheduleMine(req.user.userId, id, dto);
   }
 
   @Get()
