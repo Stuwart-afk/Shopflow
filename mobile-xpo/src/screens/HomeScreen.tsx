@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
+  AppState,
   View,
   Text,
   StyleSheet,
@@ -36,9 +37,9 @@ export default function HomeScreen({ navigation }: any) {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     try {
-      setErrorMessage('');
+      if (!silent) setErrorMessage('');
       const token = await authStorage.getToken();
       const name = await AsyncStorage.getItem('user_name');
 
@@ -85,19 +86,33 @@ export default function HomeScreen({ navigation }: any) {
         handleLogout();
         return;
       }
-      const msg = error?.response?.data?.message;
-      setErrorMessage(
-        Array.isArray(msg)
-          ? msg.join(', ')
-          : msg || 'Connection error. Is the backend running?',
-      );
-      setIsLoading(false);
+      if (!silent) {
+        const msg = error?.response?.data?.message;
+        setErrorMessage(
+          Array.isArray(msg)
+            ? msg.join(', ')
+            : msg || 'Connection error. Is the backend running?',
+        );
+        setIsLoading(false);
+      }
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      void loadData();
+      void loadData(false);
+      const poll = setInterval(() => {
+        if (AppState.currentState === 'active') {
+          void loadData(true);
+        }
+      }, 5000);
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') void loadData(true);
+      });
+      return () => {
+        clearInterval(poll);
+        sub.remove();
+      };
     }, [loadData]),
   );
 
@@ -144,7 +159,7 @@ export default function HomeScreen({ navigation }: any) {
       <View style={styles.center}>
         <Ionicons name="alert-circle-outline" size={48} color="red" />
         <Text style={styles.errorText}>{errorMessage}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={loadData}>
+        <TouchableOpacity style={styles.retryButton} onPress={() => void loadData(false)}>
           <Text style={styles.retryText}>Retry</Text>
         </TouchableOpacity>
       </View>
