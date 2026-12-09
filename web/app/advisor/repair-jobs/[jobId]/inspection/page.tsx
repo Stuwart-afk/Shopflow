@@ -1,4 +1,4 @@
-import AdvisorInspectionReview from './AdvisorInspectionReview';
+import AdvisorInspectionReview from "@/components/AdvisorInspectionReview";
 
 export const instant = false;
 
