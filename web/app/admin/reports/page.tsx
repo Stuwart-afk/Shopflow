@@ -217,14 +217,29 @@ export default function ReportsPage() {
               Business revenue, estimate approval conversion, quality pass rates, and turnaround performance.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={exportReport}
-            disabled={loading || !filtered.length}
-            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-50"
-          >
-            ↓ Export CSV
-          </button>
+          <div className="sf-no-print flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              disabled={loading}
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400 disabled:opacity-50"
+            >
+              Print report
+            </button>
+            <button
+              type="button"
+              onClick={exportReport}
+              disabled={loading || !filtered.length}
+              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-50"
+            >
+              ↓ Export CSV
+            </button>
+          </div>
+        </div>
+        <div className="mt-2 hidden text-xs text-slate-500 print:block">
+          Printed {new Date().toLocaleString()}
+          {from || to ? ` · Date range: ${from || "Start"} to ${to || "Today"}` : ""}
+          {status !== "all" ? ` · Status: ${status}` : ""}
         </div>
         {error && (
           <div className="mt-5 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
@@ -238,7 +253,7 @@ export default function ReportsPage() {
             </button>
           </div>
         )}
-        <section className="mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <section className="sf-no-print mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <label className="text-xs font-bold text-slate-500">
             DATE FROM
             <input
