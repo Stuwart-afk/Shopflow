@@ -97,7 +97,18 @@ function isSourceIncomplete(item: EstimateDraftItem): boolean {
   return false;
 }
 
-export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
+export default function CatalogEstimateBuilder({
+  jobId,
+  role = "advisor",
+}: {
+  jobId: string;
+  role?: "admin" | "advisor";
+}) {
+  const basePath = role === "admin" ? "/admin" : "/advisor";
+  const estimatesHref =
+    role === "admin" ? "/admin/operations" : "/advisor/estimates";
+  const estimatesLabel = role === "admin" ? "Live operations" : "Estimates";
+  const frameActive = role === "admin" ? "Live operations" : "Estimates";
   const router = useRouter();
   const [job, setJob] = useState<RepairJob | null>(null);
   const [report, setReport] = useState<InspectionReport | null>(null);
@@ -228,7 +239,8 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
     finding?: InspectionFinding;
   } | null>(null);
 
-  const isEditable = job?.status === "inspection";
+  const inspectionSubmitted = job?.inspection_report?.status === "submitted";
+  const isEditable = job?.status === "inspection" && inspectionSubmitted;
 
   const addItem = (itemType: "labor" | "part", finding?: InspectionFinding) => {
     if (!job || !isEditable) return;
@@ -308,7 +320,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
           catalog_part_id: item.catalog_part_id || undefined,
         })),
       });
-      router.push(`/advisor/repair-jobs/${job.id}`);
+      router.push(`${basePath}/repair-jobs/${job.id}`);
     } catch (e: unknown) {
       setError(getErrorMessage(e, "Unable to send estimate."));
     } finally {
@@ -317,19 +329,19 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
   };
 
   return (
-    <StaffFrame role="advisor" active="Estimates">
+    <StaffFrame role={role} active={frameActive}>
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-3 text-xs font-bold">
-              <Link href="/advisor/estimates" className="text-blue-600 hover:underline">
-                Estimates
+              <Link href={estimatesHref} className="text-blue-600 hover:underline">
+                {estimatesLabel}
               </Link>
               {job && (
                 <>
                   <span className="text-slate-300">/</span>
                   <Link
-                    href={`/advisor/repair-jobs/${job.id}`}
+                    href={`${basePath}/repair-jobs/${job.id}`}
                     className="text-blue-600 hover:underline"
                   >
                     {job.job_number} Hub
@@ -495,11 +507,25 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
 
               {!isEditable && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                  <div className="font-bold text-sm">Read-only estimate</div>
+                  <div className="font-bold text-sm">
+                    {job.status === "inspection" && !inspectionSubmitted
+                      ? "Inspection report required first"
+                      : "Read-only estimate"}
+                  </div>
                   <p className="mt-1">
-                    This repair job is currently{" "}
-                    <b>{statusLabel(job.status)}</b>. Estimates can only be
-                    prepared or revised while a job is in <b>Inspection</b>.
+                    {job.status === "inspection" && !inspectionSubmitted ? (
+                      <>
+                        An assigned <b>Vehicle Inspector</b> must submit
+                        inspection findings and recommendations before an
+                        estimate can be prepared or sent.
+                      </>
+                    ) : (
+                      <>
+                        This repair job is currently{" "}
+                        <b>{statusLabel(job.status)}</b>. Estimates can only be
+                        prepared or revised while a job is in <b>Inspection</b>.
+                      </>
+                    )}
                   </p>
                 </div>
               )}
@@ -693,7 +719,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
 
               <div className="sf-no-print flex flex-wrap items-center justify-end gap-2">
                 <Link
-                  href={`/advisor/repair-jobs/${job.id}`}
+                  href={`${basePath}/repair-jobs/${job.id}`}
                   className={
                     isEditable
                       ? "rounded-lg border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
