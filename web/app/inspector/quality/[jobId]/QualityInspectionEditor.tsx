@@ -7,6 +7,12 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import SuccessModal from "@/components/SuccessModal";
 import { staffApi } from "@/lib/api";
 import {
+  getErrorMessage,
+  type ChecklistItem,
+  type QualityInspectionAttempt,
+  type RepairJob,
+} from "@/lib/types";
+import {
   currentEstimateItems,
   statusBadgeClass,
   statusLabel,
@@ -21,9 +27,18 @@ type Check = {
   failure_reason?: string | null;
 };
 
+const toCheck = (item: ChecklistItem): Check => ({
+  id: item.id,
+  label: item.label,
+  is_required: Boolean(item.is_required),
+  result: item.result === "pass" || item.result === "fail" ? item.result : null,
+  notes: item.notes,
+  failure_reason: item.failure_reason,
+});
+
 export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
-  const [job, setJob] = useState<any>(null);
-  const [attempt, setAttempt] = useState<any>(null);
+  const [job, setJob] = useState<RepairJob | null>(null);
+  const [attempt, setAttempt] = useState<QualityInspectionAttempt | null>(null);
   const [checks, setChecks] = useState<Check[]>([]);
   const [notes, setNotes] = useState("");
   const [extraLabel, setExtraLabel] = useState("");
@@ -32,6 +47,7 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [validationError, setValidationError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -40,13 +56,12 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
       setJob(data);
       const latest = data.quality_inspections?.[0] ?? null;
       setAttempt(latest);
-      setChecks(latest?.checklist_items ?? []);
+      setChecks((latest?.checklist_items ?? []).map(toCheck));
       setNotes(latest?.notes ?? "");
       setError("");
-    } catch (requestError: any) {
+    } catch (requestError: unknown) {
       setError(
-        requestError.response?.data?.message ||
-          "Unable to load final inspection.",
+        getErrorMessage(requestError, "Unable to load final inspection."),
       );
     } finally {
       setLoading(false);
@@ -54,7 +69,13 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
   }, [jobId]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
   const start = async () => {
@@ -63,10 +84,9 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
     try {
       await staffApi.startQualityInspection(jobId);
       await load();
-    } catch (requestError: any) {
+    } catch (requestError: unknown) {
       setError(
-        requestError.response?.data?.message ||
-          "Unable to start final inspection.",
+        getErrorMessage(requestError, "Unable to start final inspection."),
       );
     } finally {
       setSaving(false);
@@ -101,13 +121,11 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
         })),
       });
       setAttempt(saved);
-      setChecks(saved.checklist_items ?? []);
+      setChecks((saved.checklist_items ?? []).map(toCheck));
       setMessage("Draft saved.");
       return true;
-    } catch (requestError: any) {
-      setError(
-        requestError.response?.data?.message || "Unable to save the draft.",
-      );
+    } catch (requestError: unknown) {
+      setError(getErrorMessage(requestError, "Unable to save the draft."));
       return false;
     } finally {
       setSaving(false);
@@ -124,12 +142,10 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
         extraLabel.trim(),
       );
       setAttempt(saved);
-      setChecks(saved.checklist_items ?? []);
+      setChecks((saved.checklist_items ?? []).map(toCheck));
       setExtraLabel("");
-    } catch (requestError: any) {
-      setError(
-        requestError.response?.data?.message || "Unable to add the check.",
-      );
+    } catch (requestError: unknown) {
+      setError(getErrorMessage(requestError, "Unable to add the check."));
     } finally {
       setSaving(false);
     }
@@ -138,7 +154,9 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
   const submit = () => {
     if (!attempt || !canEdit) return;
     if (checks.some((check) => check.is_required && !check.result)) {
-      setError("Mark every required check pass or fail before submitting.");
+      const msg = "Mark every required check pass or fail before submitting.";
+      setError(msg);
+      setValidationError(msg);
       return;
     }
     if (
@@ -148,9 +166,10 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
           (check.failure_reason ?? "").trim().length < 15,
       )
     ) {
-      setError(
-        "Each failed check needs a meaningful reason of at least 15 characters.",
-      );
+      const msg =
+        "Each failed check needs a meaningful reason of at least 15 characters.";
+      setError(msg);
+      setValidationError(msg);
       return;
     }
     setConfirmOpen(true);
@@ -170,10 +189,9 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
           : "Inspection failed; job returned for corrections.",
       );
       await load();
-    } catch (requestError: any) {
+    } catch (requestError: unknown) {
       setError(
-        requestError.response?.data?.message ||
-          "Unable to submit final inspection.",
+        getErrorMessage(requestError, "Unable to submit final inspection."),
       );
     } finally {
       setSaving(false);
@@ -181,7 +199,7 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
   };
 
   const approvedScope = currentEstimateItems(job).filter(
-    (item: any) => item.decision === "approved",
+    (item) => item.decision === "approved",
   );
 
   return (
@@ -224,6 +242,36 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
             message={message}
             onClose={() => setMessage("")}
           />
+          {validationError && (
+            <div
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4"
+              role="dialog"
+              aria-modal="true"
+              onClick={() => setValidationError("")}
+            >
+              <div
+                className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <span className="inline-flex rounded-full bg-red-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-red-700">
+                  Validation required
+                </span>
+                <h2 className="mt-3 text-lg font-bold text-slate-900">
+                  Cannot submit final inspection
+                </h2>
+                <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
+                  {validationError}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setValidationError("")}
+                  className="sf-primary mt-5 w-full rounded-lg px-4 py-2.5 text-xs font-bold"
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          )}
 
           {loading ? (
             <div className="sf-card mt-6 p-8 text-sm text-slate-500">
@@ -236,7 +284,7 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
                   <div className="sf-kicker">Approved work scope</div>
                   {approvedScope.length ? (
                     <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
-                      {approvedScope.map((item: any) => (
+                      {approvedScope.map((item) => (
                         <li key={item.id}>
                           ✓ <b>{item.description}</b> ({item.item_type} · qty{" "}
                           {item.quantity})
@@ -254,11 +302,11 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
                   <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700">
                     {job?.work_performed || "No work summary recorded."}
                   </p>
-                  {job?.parts_used?.length > 0 && (
+                  {(job?.parts_used?.length ?? 0) > 0 && (
                     <div className="mt-2 text-xs text-slate-600">
                       <b>Parts used:</b>{" "}
-                      {job.parts_used
-                        .map((p: any) => `${p.quantity}× ${p.part_name}`)
+                      {(job?.parts_used || [])
+                        .map((p) => `${p.quantity}× ${p.part_name}`)
                         .join(", ")}
                     </div>
                   )}
