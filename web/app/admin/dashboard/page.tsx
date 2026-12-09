@@ -4,6 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { staffApi } from "@/lib/api";
+import {
+  getErrorMessage,
+  type Appointment,
+  type Customer,
+  type ReportSummary,
+  type SessionUser,
+  type StaffWorkspace,
+} from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
 import { formatPeso } from "@/lib/workflow";
@@ -30,21 +38,24 @@ const statusClass = (status: string) =>
         )
       ? "sf-status sf-status-warning"
       : "sf-status";
-const person = (value: any) =>
+const person = (value?: {
+  customer?: Customer | null;
+  appointment?: Appointment | null;
+} | null) =>
   value?.customer?.user?.name ||
   value?.appointment?.customer?.user?.name ||
   "Customer";
 
 export default function AdminDashboard() {
   const router = useRouter();
-  const [user, setUser] = useState<any>(null);
-  const [workspace, setWorkspace] = useState<any>({
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [workspace, setWorkspace] = useState<StaffWorkspace>({
     appointments: [],
     jobs: [],
     mechanics: [],
     customers: [],
   });
-  const [summary, setSummary] = useState<any>(null);
+  const [summary, setSummary] = useState<ReportSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [todayKey, setTodayKey] = useState("");
@@ -58,11 +69,10 @@ export default function AdminDashboard() {
       ]);
       setWorkspace(liveData);
       setSummary(report);
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (!silent) {
         setError(
-          e?.response?.data?.message ||
-            "Unable to load the live owner dashboard.",
+          getErrorMessage(e, "Unable to load the live owner dashboard."),
         );
       }
     } finally {
@@ -75,37 +85,42 @@ export default function AdminDashboard() {
     ["appointments", "repair_jobs", "estimates", "users"],
   );
   useEffect(() => {
-    const stored = localStorage.getItem("user");
-    if (!stored) {
-      router.push("/login");
-      return;
-    }
-    try {
-      const parsed = JSON.parse(stored);
-      if (parsed.role !== "admin") {
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setTodayKey(new Date().toDateString());
+      const stored = localStorage.getItem("user");
+      if (!stored) {
         router.push("/login");
         return;
       }
-      setUser(parsed);
-      load();
-    } catch {
-      router.push("/login");
-    }
+      try {
+        const parsed = JSON.parse(stored) as SessionUser;
+        if (parsed.role !== "admin") {
+          router.push("/login");
+          return;
+        }
+        setUser(parsed);
+        void load();
+      } catch {
+        router.push("/login");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load, router]);
-  useEffect(() => {
-    setTodayKey(new Date().toDateString());
-  }, []);
   const activeJobs = useMemo(
     () =>
       workspace.jobs.filter(
-        (job: any) => !["delivered", "cancelled"].includes(job.status),
+        (job) => !["delivered", "cancelled"].includes(job.status),
       ),
     [workspace.jobs],
   );
   const attentionJobs = useMemo(
     () =>
       activeJobs.filter(
-        (job: any) =>
+        (job) =>
           ["awaiting_approval", "on_hold", "quality_check"].includes(
             job.status,
           ) || !job.assigned_mechanic_id,
@@ -117,7 +132,7 @@ export default function AdminDashboard() {
       todayKey
         ? workspace.appointments
             .filter(
-              (item: any) =>
+              (item) =>
                 new Date(item.start_at).toDateString() === todayKey,
             )
             .slice(0, 8)
@@ -128,29 +143,29 @@ export default function AdminDashboard() {
   const openJobs = summary?.openJobs ?? activeJobs.length;
   const awaiting =
     summary?.awaitingApproval ??
-    activeJobs.filter((job: any) => job.status === "awaiting_approval").length;
+    activeJobs.filter((job) => job.status === "awaiting_approval").length;
   const inProgress =
     summary?.inProgress ??
-    activeJobs.filter((job: any) => job.status === "in_progress").length;
+    activeJobs.filter((job) => job.status === "in_progress").length;
   const ready =
     summary?.readyForPickup ??
-    activeJobs.filter((job: any) => job.status === "ready_for_pickup").length;
+    activeJobs.filter((job) => job.status === "ready_for_pickup").length;
   const unassigned = activeJobs.filter(
-    (job: any) => !job.assigned_mechanic_id,
+    (job) => !job.assigned_mechanic_id,
   ).length;
   const holdOrQcJobs = activeJobs.filter(
-    (job: any) =>
+    (job) =>
       job.status === "on_hold" ||
       (job.status === "in_progress" &&
         job.quality_inspections?.[0]?.outcome === "failed"),
   );
   const deliveredCount =
     summary?.completedJobs ??
-    workspace.jobs.filter((job: any) => job.status === "delivered").length;
+    workspace.jobs.filter((job) => job.status === "delivered").length;
   const approvedRevenue = workspace.jobs
-    .filter((job: any) => job.estimate?.status === "approved")
+    .filter((job) => job.estimate?.status === "approved")
     .reduce(
-      (sum: number, job: any) => sum + Number(job.estimate?.total_amount || 0),
+      (sum, job) => sum + Number(job.estimate?.total_amount || 0),
       0,
     );
   if (!user)
@@ -195,6 +210,35 @@ export default function AdminDashboard() {
             <button onClick={() => void load()} className="font-bold underline">
               Try again
             </button>
+          </div>
+        )}
+        {summary && (!summary.hasOperatingHours || summary.activeServiceCount === 0) && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-950">
+            <div>
+              <b className="text-sm">Shop setup checklist incomplete</b>
+              <p className="mt-0.5 text-blue-900">
+                {!summary.hasOperatingHours && "Configure weekly operating hours so customers can pick slots. "}
+                {summary.activeServiceCount === 0 && "Add at least one active service in the catalog."}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {!summary.hasOperatingHours && (
+                <Link
+                  href="/admin/settings"
+                  className="sf-primary rounded-lg px-3.5 py-2 font-bold"
+                >
+                  Configure hours →
+                </Link>
+              )}
+              {summary.activeServiceCount === 0 && (
+                <Link
+                  href="/admin/services"
+                  className="sf-primary rounded-lg px-3.5 py-2 font-bold"
+                >
+                  Add services →
+                </Link>
+              )}
+            </div>
           </div>
         )}
         {holdOrQcJobs.length > 0 && (
@@ -268,7 +312,7 @@ export default function AdminDashboard() {
               <Empty text="No jobs currently need owner attention." />
             ) : (
               <div className="divide-y divide-slate-100">
-                {attentionJobs.slice(0, 6).map((job: any) => (
+                {attentionJobs.slice(0, 6).map((job) => (
                   <div
                     key={job.id}
                     className="flex flex-wrap items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
@@ -305,9 +349,9 @@ export default function AdminDashboard() {
               <Empty text="No active mechanics found." />
             ) : (
               <div className="space-y-4">
-                {workspace.mechanics.map((mechanic: any) => {
+                {workspace.mechanics.map((mechanic) => {
                   const count = activeJobs.filter(
-                    (job: any) => job.assigned_mechanic_id === mechanic.id,
+                    (job) => job.assigned_mechanic_id === mechanic.id,
                   ).length;
                   return (
                     <div key={mechanic.id}>
@@ -368,7 +412,7 @@ export default function AdminDashboard() {
                   No appointments scheduled for today.
                 </div>
               ) : (
-                todayAppointments.map((appointment: any) => (
+                todayAppointments.map((appointment) => (
                   <div
                     key={appointment.id}
                     className="grid grid-cols-[130px_1.4fr_1fr_130px_100px] items-center gap-3 border-t border-slate-100 px-5 py-3 text-xs"
@@ -395,7 +439,7 @@ export default function AdminDashboard() {
                     </span>
                     <span>
                       {workspace.jobs.some(
-                        (job: any) => job.appointment_id === appointment.id,
+                        (job) => job.appointment_id === appointment.id,
                       ) ? (
                         <span className="text-emerald-700">Created</span>
                       ) : (
