@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import { getErrorMessage, type AuditLog, type UserRef } from "@/lib/types";
 import StaffFrame from "@/components/StaffFrame";
 
-const resultFor = (row: any) =>
+const resultFor = (row: AuditLog) =>
   /fail|error/i.test(`${row.action} ${row.details || ""}`)
     ? "Failed"
     : /pending|sent|request/i.test(`${row.action} ${row.details || ""}`)
@@ -22,7 +23,7 @@ const resultClass = (result: string) =>
         : "bg-emerald-50 text-emerald-700";
 const displayAction = (value: string) =>
   value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-const exportCsv = (rows: any[]) => {
+const exportCsv = (rows: AuditLog[]) => {
   const values = [
     ["Timestamp", "Actor", "Action", "Entity", "Result", "Details"],
     ...rows.map((row) => [
@@ -48,7 +49,7 @@ const exportCsv = (rows: any[]) => {
 };
 
 export default function AuditPage() {
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [from, setFrom] = useState("");
@@ -66,20 +67,26 @@ export default function AuditPage() {
       const data = await staffApi.auditLogs();
       setRows(data);
       setSelectedId((current) => current || data[0]?.id || "");
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to load audit records.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to load audit records."));
     } finally {
       setLoading(false);
     }
   };
   useEffect(() => {
-    load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
   const actors = useMemo(
     () =>
       [...new Map(rows.map((row) => [row.actor_id, row.actor])).values()]
-        .filter(Boolean)
-        .sort((a: any, b: any) => a.name.localeCompare(b.name)),
+        .filter((item): item is UserRef => Boolean(item))
+        .sort((a, b) => a.name.localeCompare(b.name)),
     [rows],
   );
   const actions = useMemo(
@@ -106,16 +113,10 @@ export default function AuditPage() {
       }),
     [rows, from, to, actor, action, query],
   );
-  useEffect(() => {
-    setPage(1);
-  }, [from, to, actor, action, query]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, pageCount);
+  const visible = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const selected = filtered.find((row) => row.id === selectedId) || visible[0];
-  useEffect(() => {
-    if (visible[0] && !filtered.some((row) => row.id === selectedId))
-      setSelectedId(visible[0].id);
-  }, [filtered, selectedId, visible]);
   const selectedResult = selected ? resultFor(selected) : "Success";
 
   return (
@@ -164,7 +165,10 @@ export default function AuditPage() {
             <input
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => {
+                setFrom(e.target.value);
+                setPage(1);
+              }}
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
@@ -173,7 +177,10 @@ export default function AuditPage() {
             <input
               type="date"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => {
+                setTo(e.target.value);
+                setPage(1);
+              }}
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
@@ -181,11 +188,14 @@ export default function AuditPage() {
             ACTOR
             <select
               value={actor}
-              onChange={(e) => setActor(e.target.value)}
+              onChange={(e) => {
+                setActor(e.target.value);
+                setPage(1);
+              }}
               className="sf-input mt-2 w-full p-3 text-sm"
             >
               <option value="all">All actors</option>
-              {actors.map((item: any) => (
+              {actors.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
                 </option>
@@ -196,7 +206,10 @@ export default function AuditPage() {
             ACTION / RESULT
             <select
               value={action}
-              onChange={(e) => setAction(e.target.value)}
+              onChange={(e) => {
+                setAction(e.target.value);
+                setPage(1);
+              }}
               className="sf-input mt-2 w-full p-3 text-sm"
             >
               <option value="all">All events</option>
@@ -212,7 +225,10 @@ export default function AuditPage() {
           ENTITY SEARCH
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
             placeholder="Job, user, estimate or AP ID"
             className="sf-input mt-2 w-full p-3 text-sm"
           />
@@ -272,25 +288,25 @@ export default function AuditPage() {
           )}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
             <span className="text-slate-500">
-              Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}–
-              {Math.min(page * pageSize, filtered.length)} of {filtered.length}
+              Showing {filtered.length ? (safePage - 1) * pageSize + 1 : 0}–
+              {Math.min(safePage * pageSize, filtered.length)} of {filtered.length}
             </span>
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((value) => value - 1)}
+                disabled={safePage <= 1}
+                onClick={() => setPage((value) => Math.max(1, Math.min(value, pageCount) - 1))}
                 className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40"
               >
                 Previous
               </button>
               <span className="rounded bg-blue-600 px-3 py-1.5 font-bold text-white">
-                {page} / {pageCount}
+                {safePage} / {pageCount}
               </span>
               <button
                 type="button"
-                disabled={page >= pageCount}
-                onClick={() => setPage((value) => value + 1)}
+                disabled={safePage >= pageCount}
+                onClick={() => setPage((value) => Math.min(pageCount, Math.min(value, pageCount) + 1))}
                 className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40"
               >
                 Next
