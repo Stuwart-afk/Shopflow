@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SvgXml } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../api';
+import { authStorage } from '../lib/authStorage';
 import { formatPeso, SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from '../theme';
 
 
@@ -27,13 +28,18 @@ export default function HomeScreen({ navigation }: any) {
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [activeJob, setActiveJob] = useState<any>(null);
   const [upcomingAppointment, setUpcomingAppointment] = useState<any>(null);
+  const [bookingSettings, setBookingSettings] = useState<{
+    operating_hours?: Array<{ day_of_week: number; open_time: string; close_time: string; is_closed: boolean }>;
+    closed_days?: Array<{ date: string; reason?: string | null }>;
+  } | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
   const loadData = useCallback(async () => {
     try {
-      const token = await AsyncStorage.getItem('access_token');
+      setErrorMessage('');
+      const token = await authStorage.getToken();
       const name = await AsyncStorage.getItem('user_name');
 
       if (name) setUserName(name);
@@ -43,13 +49,15 @@ export default function HomeScreen({ navigation }: any) {
         return;
       }
 
-      const [vehicleResponse, jobs, appointments, notifications] = await Promise.all([
+      const [vehicleResponse, jobs, appointments, notifications, settings] = await Promise.all([
         api.getVehicles(),
         api.getRepairJobs(),
         api.getAppointments(),
         api.getNotifications(),
+        api.getBookingSettings().catch(() => null),
       ]);
       setVehicles(vehicleResponse);
+      setBookingSettings(settings);
       setActiveJob(jobs.find((job: any) => !['delivered', 'cancelled'].includes(job.status)) ?? null);
       const nowMs = Date.now();
       const nextAppointment =
@@ -77,7 +85,12 @@ export default function HomeScreen({ navigation }: any) {
         handleLogout();
         return;
       }
-      setErrorMessage('Connection error. Is the backend running?');
+      const msg = error?.response?.data?.message;
+      setErrorMessage(
+        Array.isArray(msg)
+          ? msg.join(', ')
+          : msg || 'Connection error. Is the backend running?',
+      );
       setIsLoading(false);
     }
   }, []);
@@ -90,7 +103,7 @@ export default function HomeScreen({ navigation }: any) {
 
   // ── Logout ───────────────────────────────────────────────────
   const handleLogout = async () => {
-    await AsyncStorage.clear();
+    await authStorage.clearSession();
     navigation.replace('Login');
   };
 
@@ -224,25 +237,25 @@ export default function HomeScreen({ navigation }: any) {
             </View>
           </View>
           <Text style={styles.darkCardTitle}>
-            {activeJob.estimate && (activeJob.status === 'awaiting_approval' || activeJob.estimate.status === 'sent')
+            {activeJob.estimate && activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent'
               ? 'Your estimate is ready.'
               : 'Follow your active repair.'}
           </Text>
           <Text style={styles.darkCardDesc}>
             {activeJob.estimate
-              ? `${activeJob.estimate.description} · ${formatPeso(activeJob.estimate.total_amount)}. Review the scope before repair work starts.`
+              ? `${activeJob.estimate.description} · ${formatPeso(activeJob.estimate.total_amount)}. ${activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent' ? 'Review the scope before repair work starts.' : 'Follow live progress and messages from the workshop.'}`
               : 'Follow the latest inspection, work performed, and customer updates from your repair record.'}
           </Text>
           <TouchableOpacity
             style={styles.blueButton}
             onPress={() =>
-              activeJob.estimate && (activeJob.status === 'awaiting_approval' || activeJob.estimate.status === 'sent')
+              activeJob.estimate && activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent'
                 ? navigation.navigate('EstimateReview', { jobId: activeJob.id })
                 : navigation.navigate('RepairTracking')
             }
           >
             <Text style={styles.blueButtonText}>
-              {activeJob.estimate && (activeJob.status === 'awaiting_approval' || activeJob.estimate.status === 'sent')
+              {activeJob.estimate && activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent'
                 ? 'Review & approve estimate →'
                 : 'Track repair →'}
             </Text>
@@ -274,6 +287,43 @@ export default function HomeScreen({ navigation }: any) {
             <Text style={styles.linkText}>Manage appointment →</Text>
           </TouchableOpacity>
         </View>
+
+        {/* 5b. Shop hours & holidays */}
+        {bookingSettings?.operating_hours?.length ? (() => {
+          const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+          const today = new Date();
+          const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+          const todayHour = bookingSettings.operating_hours.find((h) => h.day_of_week === today.getDay());
+          const todayHoliday = bookingSettings.closed_days?.find((d) => String(d.date).slice(0, 10) === todayIso);
+          const nextHoliday = bookingSettings.closed_days?.find((d) => String(d.date).slice(0, 10) >= todayIso);
+          const ordered = [...bookingSettings.operating_hours].sort((a, b) => ((a.day_of_week + 6) % 7) - ((b.day_of_week + 6) % 7));
+          return (
+            <View style={styles.card}>
+              <View style={styles.hoursHeader}>
+                <Text style={styles.cardTitle}>Shop hours</Text>
+                <View style={[styles.hoursStatusPill, (todayHoliday || todayHour?.is_closed) ? styles.hoursClosedPill : styles.hoursOpenPill]}>
+                  <Text style={[styles.hoursStatusText, (todayHoliday || todayHour?.is_closed) ? styles.hoursClosedText : styles.hoursOpenText]}>
+                    {todayHoliday ? 'Holiday' : todayHour?.is_closed ? 'Closed today' : `Open ${todayHour?.open_time}–${todayHour?.close_time}`}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.hoursGrid}>
+                {ordered.map((h) => (
+                  <View key={h.day_of_week} style={styles.hoursRow}>
+                    <Text style={styles.hoursDay}>{dayNames[h.day_of_week] ?? `Day ${h.day_of_week}`}</Text>
+                    <Text style={styles.hoursVal}>{h.is_closed ? 'Closed' : `${h.open_time} – ${h.close_time}`}</Text>
+                  </View>
+                ))}
+              </View>
+              {nextHoliday ? (
+                <Text style={styles.hoursNote}>
+                  Upcoming closure: {new Date(nextHoliday.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                  {nextHoliday.reason ? ` (${nextHoliday.reason})` : ''}
+                </Text>
+              ) : null}
+            </View>
+          );
+        })() : null}
 
         {/* 6. Book a service button */}
         <TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}>
@@ -537,5 +587,53 @@ const styles = StyleSheet.create({
     color: SF_COLORS.muted,
     ...SF_TYPE.caption,
     marginTop: 14,
+  },
+  hoursHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  hoursStatusPill: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  hoursOpenPill: {
+    backgroundColor: '#DCFCE7',
+  },
+  hoursClosedPill: {
+    backgroundColor: '#FEE2E2',
+  },
+  hoursStatusText: {
+    ...SF_TYPE.badge,
+  },
+  hoursOpenText: {
+    color: '#15803D',
+  },
+  hoursClosedText: {
+    color: '#B91C1C',
+  },
+  hoursGrid: {
+    gap: 5,
+    marginTop: 4,
+  },
+  hoursRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 2,
+  },
+  hoursDay: {
+    ...SF_TYPE.secondaryMedium,
+    color: SF_COLORS.muted,
+  },
+  hoursVal: {
+    ...SF_TYPE.secondaryMedium,
+    color: SF_COLORS.text,
+  },
+  hoursNote: {
+    ...SF_TYPE.caption,
+    color: '#B45309',
+    marginTop: 10,
   },
 });

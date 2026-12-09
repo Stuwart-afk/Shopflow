@@ -13,9 +13,11 @@ import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../../theme";
 import { useDialog } from "../../components/DialogProvider";
 import {
+  advisorReturnReason,
   approvedEstimateItems,
   decisionLabel,
   excludedEstimateItems,
+  isAdvisorReturnedJob,
   isQcReturnedJob,
   MECHANIC_STATUS_LABELS,
 } from "./mechanicHelpers";
@@ -53,24 +55,54 @@ export default function MechanicJobDetailModal({
   const approved = approvedEstimateItems(job);
   const excluded = excludedEstimateItems(job);
   const qcReturned = isQcReturnedJob(job);
+  const advisorReturned = isAdvisorReturnedJob(job);
+  const advisorReason = advisorReturnReason(job);
   const findings = job.inspection_report?.findings ?? [];
   const history = job.status_history ?? [];
   const hasSummary = Boolean(job.work_performed?.trim());
+  const elapsedMinutes = job.work_started_at
+    ? Math.max(
+        1,
+        Math.round(
+          (Date.now() - new Date(job.work_started_at).getTime()) / 60_000,
+        ),
+      )
+    : null;
+  const elapsedLabel =
+    elapsedMinutes === null
+      ? null
+      : elapsedMinutes >= 60
+        ? `${Math.floor(elapsedMinutes / 60)}h ${elapsedMinutes % 60}m elapsed in bay`
+        : `${elapsedMinutes}m elapsed in bay`;
 
-  const startWork = async () => {
+  const transitionStatus = async (status: string, failTitle: string) => {
     try {
       setStarting(true);
-      await api.updateRepairStatus(job.id, "in_progress");
+      await api.updateRepairStatus(job.id, status);
       await onRefresh();
     } catch (e: any) {
       dialog.alert({
-        title: "Unable to start work",
+        title: failTitle,
         message: e?.response?.data?.message || "Please try again.",
         tone: "danger",
       });
     } finally {
       setStarting(false);
     }
+  };
+
+  const startWork = () => transitionStatus("in_progress", "Unable to start work");
+  const pauseWork = () => {
+    dialog.confirm({
+      title: "Pause work (On hold)?",
+      message:
+        "Use On hold when waiting for parts, special tools, or advisor clarification.",
+      confirmLabel: "Put on hold",
+      tone: "info",
+      onConfirm: () => {
+        void transitionStatus("on_hold", "Unable to put job on hold");
+      },
+    });
   };
 
   return (
@@ -123,6 +155,13 @@ export default function MechanicJobDetailModal({
                 </Text>
               </Text>
             ) : null}
+            {elapsedLabel &&
+            (job.status === "in_progress" || job.status === "on_hold") ? (
+              <Text style={styles.metaLine}>
+                Bay timer:{" "}
+                <Text style={styles.metaStrong}>{elapsedLabel}</Text>
+              </Text>
+            ) : null}
           </View>
 
           {/* Returned for correction alert */}
@@ -153,6 +192,24 @@ export default function MechanicJobDetailModal({
                     </Text>
                   </View>
                 ))}
+            </View>
+          ) : advisorReturned ? (
+            <View style={styles.failBox}>
+              <View style={styles.failHeader}>
+                <Ionicons
+                  name="arrow-undo-circle"
+                  size={20}
+                  color={SF_COLORS.danger}
+                />
+                <Text style={styles.failTitle}>
+                  Returned by Service Advisor
+                </Text>
+              </View>
+              <Text style={styles.failDesc}>
+                {advisorReason
+                  ? `Advisor reason: ${advisorReason}`
+                  : "Returned for mechanic review. Check workshop notes and resubmit for QC once ready."}
+              </Text>
             </View>
           ) : null}
 
@@ -327,7 +384,7 @@ export default function MechanicJobDetailModal({
                 <Text style={styles.primaryBtnText}>Start work →</Text>
               )}
             </TouchableOpacity>
-          ) : job.status === "in_progress" ? (
+          ) : job.status === "on_hold" ? (
             <View style={styles.actionStack}>
               <View style={styles.actionRow}>
                 <TouchableOpacity
@@ -358,29 +415,86 @@ export default function MechanicJobDetailModal({
                 </TouchableOpacity>
               </View>
               <TouchableOpacity
-                style={[
-                  styles.primaryBtn,
-                  !hasSummary && styles.primaryBtnMuted,
-                ]}
-                onPress={() => {
-                  if (!hasSummary) {
-                    dialog.confirm({
-                      title: "Completion summary needed",
-                      message:
-                        "Save your completion summary in 'Work, parts & labor' before submitting for quality inspection.",
-                      confirmLabel: "Open work form",
-                      tone: "info",
-                      onConfirm: () => setWorkOpen(true),
-                    });
-                    return;
-                  }
-                  setQcOpen(true);
-                }}
+                style={[styles.primaryBtn, starting && styles.disabled]}
+                onPress={startWork}
+                disabled={starting}
               >
-                <Text style={styles.primaryBtnText}>
-                  Continue to QC handoff →
-                </Text>
+                {starting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryBtnText}>Resume work →</Text>
+                )}
               </TouchableOpacity>
+            </View>
+          ) : job.status === "in_progress" ? (
+            <View style={styles.actionStack}>
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={styles.secondaryBtn}
+                  onPress={() => setWorkOpen(true)}
+                >
+                  <Ionicons
+                    name="construct-outline"
+                    size={18}
+                    color={SF_COLORS.blue}
+                  />
+                  <Text style={styles.secondaryBtnText}>
+                    Work, parts & labor
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.secondaryBtn}
+                  onPress={() => setNotesOpen(true)}
+                >
+                  <Ionicons
+                    name="chatbubble-outline"
+                    size={18}
+                    color={SF_COLORS.blue}
+                  />
+                  <Text style={styles.secondaryBtnText}>
+                    Notes ({job.notes?.length ?? 0})
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={[styles.holdBtn, starting && styles.disabled]}
+                  onPress={pauseWork}
+                  disabled={starting}
+                >
+                  <Ionicons
+                    name="pause-circle-outline"
+                    size={18}
+                    color="#B45309"
+                  />
+                  <Text style={styles.holdBtnText}>Pause</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.primaryBtn,
+                    { flex: 1 },
+                    !hasSummary && styles.primaryBtnMuted,
+                  ]}
+                  onPress={() => {
+                    if (!hasSummary) {
+                      dialog.confirm({
+                        title: "Completion summary needed",
+                        message:
+                          "Save your completion summary in 'Work, parts & labor' before submitting for quality inspection.",
+                        confirmLabel: "Open work form",
+                        tone: "info",
+                        onConfirm: () => setWorkOpen(true),
+                      });
+                      return;
+                    }
+                    setQcOpen(true);
+                  }}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    Continue to QC →
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ) : (
             <View style={styles.lockedBanner}>
@@ -564,6 +678,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   secondaryBtnText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  holdBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#FCD34D",
+    backgroundColor: "#FEF3C7",
+    height: 50,
+    paddingHorizontal: 14,
+  },
+  holdBtnText: { ...SF_TYPE.buttonSmall, color: "#B45309" },
   primaryBtn: {
     backgroundColor: SF_COLORS.blue,
     borderRadius: 12,

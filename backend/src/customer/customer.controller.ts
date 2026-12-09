@@ -13,6 +13,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { Role } from '../auth/enums/role.enum.js';
 import { CreateCustomerDto } from './dto/create-customer.dto.js';
+import { CreateWalkInDto } from './dto/create-walk-in.dto.js';
 
 @Controller('customers')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -48,6 +49,12 @@ export class CustomerController {
     return {
       data: customers,
     };
+  }
+
+  @Post('walk-in')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  async createWalkIn(@Req() req: any, @Body() dto: CreateWalkInDto) {
+    return this.customerService.createWalkInCustomer(req.user.userId, dto);
   }
 
   @Put('me')

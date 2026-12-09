@@ -1,3 +1,5 @@
+import type { EstimateItem, EstimateRevision, RepairJob } from "@/lib/types";
+
 export const STATUS_LABELS: Record<string, string> = {
   requested: "Requested",
   confirmed: "Confirmed",
@@ -76,26 +78,32 @@ export function formatPeso(value: unknown): string {
   })}`;
 }
 
-export function currentEstimateRevision(job: any) {
+export function currentEstimateRevision(
+  job?: Pick<RepairJob, "estimate"> | null,
+): EstimateRevision | null {
   const revisions = job?.estimate?.revisions || [];
   return revisions.length ? revisions[revisions.length - 1] : null;
 }
 
-export function currentEstimateItems(job: any): any[] {
+export function currentEstimateItems(
+  job?: Pick<RepairJob, "estimate"> | null,
+): EstimateItem[] {
   const revision = currentEstimateRevision(job);
   if (revision?.items) return revision.items;
   return job?.estimate?.items || [];
 }
 
-export function scheduleBlockReason(job: any): string | null {
+export function scheduleBlockReason(
+  job?: Pick<RepairJob, "assigned_mechanic_id" | "estimate"> | null,
+): string | null {
   const items = currentEstimateItems(job);
   if (!job?.assigned_mechanic_id) {
     return "Assign an active mechanic before scheduling.";
   }
-  if (!items.length || !items.some((item: any) => item.decision === "approved")) {
+  if (!items.length || !items.some((item) => item.decision === "approved")) {
     return "At least one item in the current estimate must be customer-approved.";
   }
-  if (items.some((item: any) => !item.decision || item.decision === "pending")) {
+  if (items.some((item) => !item.decision || item.decision === "pending")) {
     return "Resolve all pending estimate decisions before scheduling.";
   }
   return null;

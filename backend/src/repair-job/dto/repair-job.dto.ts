@@ -39,6 +39,7 @@ export class UpdateRepairStatusDto {
   @IsOptional() @IsString() @MaxLength(5000) inspection_findings?: string;
   @IsOptional() @IsString() @MaxLength(5000) work_performed?: string;
   @IsOptional() @IsString() @MaxLength(5000) quality_check_notes?: string;
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
 }
 
 export class AssignRepairJobDto {
@@ -143,4 +144,8 @@ export class UpdateRepairDocumentationDto {
 export class CreateJobNoteDto {
   @IsString() @IsNotEmpty() @MaxLength(3000) note: string;
   @IsOptional() @IsIn(['customer', 'internal']) visibility?: string;
+}
+
+export class CreateJobMessageDto {
+  @IsString() @IsNotEmpty() @MaxLength(2000) message: string;
 }

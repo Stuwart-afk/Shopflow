@@ -2,14 +2,17 @@ import {
   Injectable,
   ConflictException,
   UnauthorizedException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MailService } from '../notification/mail.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Role } from './enums/role.enum.js';
 import { RequestPasswordResetDto, ResetPasswordDto } from './dto/password-reset.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { createHash, randomBytes } from 'node:crypto';
 
 @Injectable()
@@ -17,11 +20,13 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   async register(dto: RegisterDto) {
+    const email = dto.email.toLowerCase().trim();
     const existingUser = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+      where: { email },
     });
 
     if (existingUser) {
@@ -33,8 +38,8 @@ export class AuthService {
 
     const user = await this.prisma.user.create({
       data: {
-        name: dto.name,
-        email: dto.email,
+        name: dto.name.trim(),
+        email,
         password_hash,
         role: Role.CUSTOMER,
         customer: {
@@ -48,8 +53,9 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
+    const email = dto.email.toLowerCase().trim();
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+      where: { email },
     });
 
     if (!user) {
@@ -69,6 +75,14 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    if (user.role === Role.CUSTOMER && this.prisma.customer) {
+      await this.prisma.customer.upsert({
+        where: { user_id: user.id },
+        update: {},
+        create: { user_id: user.id },
+      });
+    }
+
     const payload = { sub: user.id, email: user.email, role: user.role };
     const access_token = this.jwtService.sign(payload);
 
@@ -84,7 +98,9 @@ export class AuthService {
   }
 
   async requestPasswordReset(dto: RequestPasswordResetDto) {
-    const user = await this.prisma.user.findUnique({ where: { email: dto.email.toLowerCase().trim() } });
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email.toLowerCase().trim() },
+    });
     const response: { message: string; reset_token?: string } = {
       message: 'If an account exists for this email, a password reset token has been created.',
     };
@@ -101,9 +117,19 @@ export class AuthService {
       },
     });
 
-    // Email delivery is not configured in this defense build. Returning the token
-    // keeps the local demonstration functional without storing a raw token.
-    return { ...response, reset_token: rawToken };
+    const mailSent = this.mailService?.isConfigured()
+      ? await this.mailService.sendMail({
+          to: user.email,
+          subject: 'ShopFlow Password Reset Code',
+          text: `Hello ${user.name},\n\nUse this password reset token within 30 minutes:\n\n${rawToken}\n\nIf you did not request this, you can safely ignore this email.`,
+        })
+      : false;
+
+    // Never expose raw reset tokens in production or when SMTP delivery succeeded.
+    if (process.env.NODE_ENV !== 'production' && !mailSent) {
+      return { ...response, reset_token: rawToken };
+    }
+    return response;
   }
 
   async resetPassword(dto: ResetPasswordDto) {
@@ -119,5 +145,22 @@ export class AuthService {
       this.prisma.passwordResetToken.delete({ where: { id: token.id } }),
     ]);
     return { message: 'Password reset successfully. You can now sign in.' };
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.is_active) {
+      throw new UnauthorizedException('User account not found');
+    }
+    const matches = await bcrypt.compare(dto.current_password, user.password_hash);
+    if (!matches) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    const password_hash = await bcrypt.hash(dto.new_password, 10);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password_hash },
+    });
+    return { message: 'Password updated successfully.' };
   }
 }

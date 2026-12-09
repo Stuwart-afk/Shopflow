@@ -2,6 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import {
+  getErrorMessage,
+  type QualityInspectionAttempt,
+  type RepairJob,
+  type Service,
+  type StaffUser,
+} from "@/lib/types";
 import StaffFrame from "@/components/StaffFrame";
 
 const statusLabels: Record<string, string> = {
@@ -15,16 +22,16 @@ const statusLabels: Record<string, string> = {
   delivered: "Delivered",
   cancelled: "Cancelled",
 };
-const formatDate = (value: any) =>
+const formatDate = (value?: string | null) =>
   value ? new Date(value).toLocaleDateString() : "—";
-const formatTime = (value: any) =>
+const formatTime = (value?: string | null) =>
   value
     ? new Date(value).toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
       })
     : "—";
-const minutesBetween = (start: any, end: any) =>
+const minutesBetween = (start?: string | null, end?: string | null) =>
   start && end
     ? Math.max(
         0,
@@ -39,9 +46,9 @@ const duration = (minutes: number | null) =>
     : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 
 export default function ReportsPage() {
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [mechanics, setMechanics] = useState<any[]>([]);
-  const [services, setServices] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<RepairJob[]>([]);
+  const [mechanics, setMechanics] = useState<StaffUser[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [from, setFrom] = useState("");
@@ -62,21 +69,25 @@ export default function ReportsPage() {
       setJobs(workspace.jobs || []);
       setMechanics(workspace.mechanics || []);
       setServices(serviceRows || []);
-    } catch (e: any) {
-      setError(
-        e?.response?.data?.message || "Unable to load operational reports.",
-      );
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to load operational reports."));
     } finally {
       setLoading(false);
     }
   };
   useEffect(() => {
-    load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
   const filtered = useMemo(
     () =>
       jobs.filter((job) => {
-        const created = new Date(job.created_at).getTime();
+        const created = new Date(job.created_at || 0).getTime();
         const after = from
           ? created >= new Date(`${from}T00:00:00`).getTime()
           : true;
@@ -93,9 +104,6 @@ export default function ReportsPage() {
       }),
     [jobs, from, to, status, mechanic, service],
   );
-  useEffect(() => {
-    setPage(1);
-  }, [from, to, status, mechanic, service]);
   const delivered = filtered.filter(
     (job) =>
       job.status === "delivered" &&
@@ -120,8 +128,40 @@ export default function ReportsPage() {
     }))
     .filter((item) => item.count > 0);
   const maxCount = Math.max(1, ...distribution.map((item) => item.count));
-  const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const quotedJobs = filtered.filter((job) => job.estimate);
+  const approvedJobs = quotedJobs.filter(
+    (job) => job.estimate?.status === "approved",
+  );
+  const approvedRevenue = approvedJobs.reduce(
+    (sum, job) => sum + Number(job.estimate?.total_amount || 0),
+    0,
+  );
+  const deliveredRevenue = approvedJobs
+    .filter((job) => job.status === "delivered")
+    .reduce((sum, job) => sum + Number(job.estimate?.total_amount || 0), 0);
+  const avgApprovedTicket = approvedJobs.length
+    ? Math.round(approvedRevenue / approvedJobs.length)
+    : 0;
+  const approvalRate = quotedJobs.length
+    ? Math.round((approvedJobs.length / quotedJobs.length) * 100)
+    : 0;
+  const qcFirstAttempts = filtered
+    .map((job) =>
+      (job.quality_inspections || []).find(
+        (q) => q.attempt_number === 1 && q.status === "submitted",
+      ),
+    )
+    .filter((q): q is QualityInspectionAttempt => Boolean(q));
+  const qcFirstPassRate = qcFirstAttempts.length
+    ? Math.round(
+        (qcFirstAttempts.filter((q) => q.outcome === "passed").length /
+          qcFirstAttempts.length) *
+          100,
+      )
+    : 0;
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const visible = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const exportReport = () => {
     const rows = [
       [
@@ -129,6 +169,8 @@ export default function ReportsPage() {
         "Service",
         "Mechanic",
         "Status",
+        "Estimate Status",
+        "Estimate Total (PHP)",
         "Created",
         "Started",
         "Delivered",
@@ -141,6 +183,8 @@ export default function ReportsPage() {
         job.appointment?.service?.name || "",
         job.assigned_mechanic?.name || "Unassigned",
         statusLabels[job.status] || job.status,
+        job.estimate?.status || "none",
+        String(job.estimate?.total_amount ?? 0),
         String(job.created_at),
         String(job.work_started_at || ""),
         String(job.delivered_at || ""),
@@ -165,12 +209,12 @@ export default function ReportsPage() {
       <main className="sf-page min-h-full bg-[#f3f8fc] p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-end justify-between gap-5">
           <div>
-            <div className="sf-kicker">A08 / owner operations</div>
+            <div className="sf-kicker">A08 / owner analytics</div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
-              Operational reports
+              Reports & revenue
             </h1>
             <p className="mt-2 text-sm text-slate-500">
-              Workshop status and elapsed turnaround, not financial performance.
+              Business revenue, estimate approval conversion, quality pass rates, and turnaround performance.
             </p>
           </div>
           <button
@@ -200,7 +244,10 @@ export default function ReportsPage() {
             <input
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => {
+                setFrom(e.target.value);
+                setPage(1);
+              }}
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
@@ -209,7 +256,10 @@ export default function ReportsPage() {
             <input
               type="date"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => {
+                setTo(e.target.value);
+                setPage(1);
+              }}
               className="sf-input mt-2 w-full p-3 text-sm"
             />
           </label>
@@ -217,7 +267,10 @@ export default function ReportsPage() {
             JOB STATUS
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
               className="sf-input mt-2 w-full p-3 text-sm"
             >
               <option value="all">All statuses</option>
@@ -232,7 +285,10 @@ export default function ReportsPage() {
             MECHANIC
             <select
               value={mechanic}
-              onChange={(e) => setMechanic(e.target.value)}
+              onChange={(e) => {
+                setMechanic(e.target.value);
+                setPage(1);
+              }}
               className="sf-input mt-2 w-full p-3 text-sm"
             >
               <option value="all">All mechanics</option>
@@ -248,7 +304,10 @@ export default function ReportsPage() {
           SERVICE
           <select
             value={service}
-            onChange={(e) => setService(e.target.value)}
+            onChange={(e) => {
+              setService(e.target.value);
+              setPage(1);
+            }}
             className="sf-input mt-2 w-full p-3 text-sm"
           >
             <option value="all">All services</option>
@@ -273,7 +332,27 @@ export default function ReportsPage() {
           </div>
         ) : (
           <>
-            <section className="mt-5 grid gap-4 lg:grid-cols-3">
+            <section className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Metric
+                value={`₱${approvedRevenue.toLocaleString()}`}
+                label="Approved revenue"
+                note={`${approvedJobs.length} approved estimate(s)`}
+              />
+              <Metric
+                value={`₱${deliveredRevenue.toLocaleString()}`}
+                label="Delivered revenue"
+                note="Completed & released vehicles"
+              />
+              <Metric
+                value={`₱${avgApprovedTicket.toLocaleString()}`}
+                label="Avg approved ticket"
+                note="Per approved estimate"
+              />
+              <Metric
+                value={`${approvalRate}%`}
+                label="Estimate approval rate"
+                note={`${approvedJobs.length} of ${quotedJobs.length} estimates approved`}
+              />
               <Metric
                 value={String(delivered.length).padStart(2, "0")}
                 label="Delivered jobs"
@@ -288,6 +367,11 @@ export default function ReportsPage() {
                 value={String(open.length).padStart(2, "0")}
                 label="Open jobs"
                 note="Not delivered or cancelled"
+              />
+              <Metric
+                value={`${qcFirstPassRate}%`}
+                label="QC first-pass rate"
+                note={`${qcFirstAttempts.length} initial QC attempts`}
               />
             </section>
             <section className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_1fr]">
@@ -457,26 +541,26 @@ export default function ReportsPage() {
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
                 <span className="text-slate-500">
-                  Showing {filtered.length ? (page - 1) * pageSize + 1 : 0}–
-                  {Math.min(page * pageSize, filtered.length)} of{" "}
+                  Showing {filtered.length ? (safePage - 1) * pageSize + 1 : 0}–
+                  {Math.min(safePage * pageSize, filtered.length)} of{" "}
                   {filtered.length}
                 </span>
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((value) => value - 1)}
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((value) => Math.max(1, Math.min(value, pageCount) - 1))}
                     className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40"
                   >
                     Previous
                   </button>
                   <span className="rounded bg-blue-600 px-3 py-1.5 font-bold text-white">
-                    {page} / {pageCount}
+                    {safePage} / {pageCount}
                   </span>
                   <button
                     type="button"
-                    disabled={page >= pageCount}
-                    onClick={() => setPage((value) => value + 1)}
+                    disabled={safePage >= pageCount}
+                    onClick={() => setPage((value) => Math.min(pageCount, Math.min(value, pageCount) + 1))}
                     className="rounded border bg-white px-3 py-1.5 font-bold disabled:opacity-40"
                   >
                     Next

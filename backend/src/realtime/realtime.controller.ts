@@ -1,4 +1,5 @@
 import { Controller, MessageEvent, Sse, UseGuards } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Observable } from 'rxjs';
 import { JwtAuthGuard } from '../auth/guards/jwt.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -7,6 +8,7 @@ import { Role } from '../auth/enums/role.enum.js';
 import { RealtimeService } from './realtime.service.js';
 
 @Controller('realtime')
+@SkipThrottle()
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class RealtimeController {
   constructor(private readonly realtime: RealtimeService) {}

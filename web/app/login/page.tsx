@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import api from "@/lib/api";
+import { getErrorMessage, type SessionUser } from "@/lib/types";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -13,8 +14,23 @@ export default function LoginPage() {
   const [resetToken, setResetToken] = useState("");
   const [resetPassword, setResetPassword] = useState("");
   const [resetMessage, setResetMessage] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const router = useRouter();
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled || typeof window === "undefined") return;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("expired") === "1") {
+        setSessionExpired(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -22,7 +38,10 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const response = await api.post("/auth/login", {
+      const response = await api.post<{
+        access_token: string;
+        user: SessionUser;
+      }>("/auth/login", {
         email,
         password,
       });
@@ -50,8 +69,8 @@ export default function LoginPage() {
       } else {
         router.push("/advisor/dashboard");
       }
-    } catch (err: any) {
-      setError(err.response?.data?.message || "Login failed");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Login failed"));
     } finally {
       setLoading(false);
     }
@@ -62,19 +81,20 @@ export default function LoginPage() {
     setResetMessage("");
     setLoading(true);
     try {
-      const response = await api.post("/auth/request-password-reset", {
+      const response = await api.post<{
+        reset_token?: string;
+        message?: string;
+      }>("/auth/request-password-reset", {
         email,
       });
       setResetToken(response.data.reset_token || "");
       setResetMessage(
         response.data.reset_token
           ? "Demo reset token created. Use it below to choose a new password."
-          : response.data.message,
+          : response.data.message || "",
       );
-    } catch (err: any) {
-      setError(
-        err.response?.data?.message || "Unable to create a reset request.",
-      );
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Unable to create a reset request."));
     } finally {
       setLoading(false);
     }
@@ -93,8 +113,8 @@ export default function LoginPage() {
       setResetToken("");
       setResetPassword("");
       setResetMessage("Password updated. You can now sign in.");
-    } catch (err: any) {
-      setError(err.response?.data?.message || "Unable to reset the password.");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Unable to reset the password."));
     } finally {
       setLoading(false);
     }
@@ -239,6 +259,12 @@ export default function LoginPage() {
             Welcome to your workday.
           </h2>
         </div>
+
+        {sessionExpired && !error && (
+          <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
+            Your session has expired. Please sign in again.
+          </div>
+        )}
 
         {/* Login Form */}
         <form onSubmit={handleLogin} className="w-full flex flex-col gap-4">

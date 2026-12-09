@@ -2,6 +2,12 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import {
+  getErrorMessage,
+  getErrorPayloadMessage,
+  type StaffUser,
+  type UserRole,
+} from "@/lib/types";
 import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import SuccessModal from "@/components/SuccessModal";
@@ -21,7 +27,7 @@ type StaffRole =
   | "vehicle_inspector";
 
 export default function UsersPage() {
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<StaffUser[]>([]);
   const [originalMap, setOriginalMap] = useState<
     Record<string, { role: string; is_active: boolean }>
   >({});
@@ -35,7 +41,7 @@ export default function UsersPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
   const pageSize = 10;
-  const [confirmRow, setConfirmRow] = useState<any>(null);
+  const [confirmRow, setConfirmRow] = useState<StaffUser | null>(null);
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -54,15 +60,21 @@ export default function UsersPage() {
         snapshot[u.id] = { role: u.role, is_active: Boolean(u.is_active) };
       }
       setOriginalMap(snapshot);
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to load users.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to load users."));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const counts = useMemo(
@@ -87,14 +99,11 @@ export default function UsersPage() {
   }, [rows, search, roleFilter, statusFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(page, pageCount);
   const visibleRows = filteredRows.slice(
-    (page - 1) * pageSize,
-    page * pageSize,
+    (safePage - 1) * pageSize,
+    safePage * pageSize,
   );
-
-  useEffect(() => {
-    setPage((current) => Math.min(current, pageCount));
-  }, [pageCount]);
 
   const createStaff = async (event: FormEvent) => {
     event.preventDefault();
@@ -111,36 +120,37 @@ export default function UsersPage() {
       });
       setSuccess("Staff account created successfully.");
       await load();
-    } catch (e: any) {
+    } catch (e: unknown) {
+      const msg = getErrorPayloadMessage(e);
       setError(
-        Array.isArray(e?.response?.data?.message)
-          ? e.response.data.message.join(", ")
-          : e?.response?.data?.message || "Unable to create staff account.",
+        Array.isArray(msg)
+          ? msg.join(", ")
+          : msg || "Unable to create staff account.",
       );
     } finally {
       setCreating(false);
     }
   };
 
-  const executeSave = async (row: any) => {
+  const executeSave = async (row: StaffUser) => {
     setSavingId(row.id);
     setError("");
     setSuccess("");
     try {
       await staffApi.updateUser(row.id, {
-        role: row.role,
+        role: row.role as UserRole,
         is_active: row.is_active,
       });
       setSuccess(`${row.name}'s access was updated.`);
       await load();
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to update user.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to update user."));
     } finally {
       setSavingId("");
     }
   };
 
-  const requestSave = (row: any) => {
+  const requestSave = (row: StaffUser) => {
     const prev = originalMap[row.id];
     const deactivating = prev?.is_active && !row.is_active;
     const roleChanged = prev && prev.role !== row.role;
@@ -424,26 +434,26 @@ export default function UsersPage() {
           {!loading && filteredRows.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
               <span>
-                Showing {(page - 1) * pageSize + 1}–
-                {Math.min(page * pageSize, filteredRows.length)} of{" "}
+                Showing {(safePage - 1) * pageSize + 1}–
+                {Math.min(safePage * pageSize, filteredRows.length)} of{" "}
                 {filteredRows.length}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={page === 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage === 1}
+                  onClick={() => setPage((p) => Math.max(1, Math.min(p, pageCount) - 1))}
                   className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
                 >
                   Previous
                 </button>
                 <span className="font-semibold text-slate-700">
-                  Page {page} of {pageCount}
+                  Page {safePage} of {pageCount}
                 </span>
                 <button
                   type="button"
-                  disabled={page >= pageCount}
-                  onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                  disabled={safePage >= pageCount}
+                  onClick={() => setPage((p) => Math.min(pageCount, Math.min(p, pageCount) + 1))}
                   className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
                 >
                   Next

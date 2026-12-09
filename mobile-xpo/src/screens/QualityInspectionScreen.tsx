@@ -139,7 +139,13 @@ export default function QualityInspectionScreen({ route, navigation }: any) {
   const submit = () => {
     if (!attempt || !canEdit) return;
     if (checks.some((check) => check.is_required && !check.result)) {
-      setError("Mark every required checklist item pass or fail before submitting.");
+      const msg = "Mark every required checklist item pass or fail before submitting.";
+      setError(msg);
+      dialog.alert({
+        title: "Incomplete checklist",
+        message: msg,
+        tone: "warning",
+      });
       return;
     }
     if (
@@ -149,7 +155,14 @@ export default function QualityInspectionScreen({ route, navigation }: any) {
           (check.failure_reason ?? "").trim().length < 15,
       )
     ) {
-      setError("Each failed item needs a meaningful reason of at least 15 characters.");
+      const msg =
+        "Each failed item needs a meaningful reason of at least 15 characters.";
+      setError(msg);
+      dialog.alert({
+        title: "Failure reason required",
+        message: msg,
+        tone: "warning",
+      });
       return;
     }
     dialog.confirm({

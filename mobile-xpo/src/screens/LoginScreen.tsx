@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -13,9 +13,9 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
 import { api } from '../api';
+import { authStorage } from '../lib/authStorage';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
 import { useDialog } from '../components/DialogProvider';
 
@@ -23,13 +23,19 @@ import { useDialog } from '../components/DialogProvider';
 // iPhone is a real device, so we use the actual Wi-Fi IP.
 // (Android emulator would use 10.0.2.2)
 
-export default function LoginScreen({ navigation }: any) {
+export default function LoginScreen({ navigation, route }: any) {
   const dialog = useDialog();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [obscurePassword, setObscurePassword] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (route?.params?.expired) {
+      setErrorMessage('Your session expired. Please sign in again.');
+    }
+  }, [route?.params?.expired]);
   const [forgotMode, setForgotMode] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [resetToken, setResetToken] = useState('');
@@ -51,11 +57,7 @@ export default function LoginScreen({ navigation }: any) {
 
       const { access_token, user } = response.data;
 
-      // Save to AsyncStorage (React Native's version of SharedPreferences)
-      await AsyncStorage.setItem('access_token', access_token);
-      await AsyncStorage.setItem('user', JSON.stringify(user));
-      await AsyncStorage.setItem('user_role', user.role);
-      await AsyncStorage.setItem('user_name', user.name);
+      await authStorage.saveSession(access_token, user);
 
       // Navigate based on role
       if (user.role === 'customer') {

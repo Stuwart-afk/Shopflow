@@ -54,15 +54,53 @@ type EstimateSeedItem = {
 };
 
 const firstNames = [
-  'Alex', 'Bianca', 'Carlos', 'Diana', 'Ethan', 'Fatima', 'Gabriel', 'Hannah',
-  'Ivan', 'Julia', 'Ken', 'Lara', 'Marco', 'Nina', 'Owen', 'Patricia',
-  'Quinn', 'Rafael', 'Sofia', 'Theo', 'Uma', 'Victor', 'Wendy', 'Xavier',
+  'Alex',
+  'Bianca',
+  'Carlos',
+  'Diana',
+  'Ethan',
+  'Fatima',
+  'Gabriel',
+  'Hannah',
+  'Ivan',
+  'Julia',
+  'Ken',
+  'Lara',
+  'Marco',
+  'Nina',
+  'Owen',
+  'Patricia',
+  'Quinn',
+  'Rafael',
+  'Sofia',
+  'Theo',
+  'Uma',
+  'Victor',
+  'Wendy',
+  'Xavier',
 ];
 
 const lastNames = [
-  'Santos', 'Reyes', 'Cruz', 'Garcia', 'Mendoza', 'Torres', 'Ramos',
-  'Navarro', 'Castillo', 'Flores', 'Aquino', 'Bautista', 'Dela Cruz',
-  'Domingo', 'Fernandez', 'Gonzales', 'Lim', 'Mercado', 'Rivera', 'Tan',
+  'Santos',
+  'Reyes',
+  'Cruz',
+  'Garcia',
+  'Mendoza',
+  'Torres',
+  'Ramos',
+  'Navarro',
+  'Castillo',
+  'Flores',
+  'Aquino',
+  'Bautista',
+  'Dela Cruz',
+  'Domingo',
+  'Fernandez',
+  'Gonzales',
+  'Lim',
+  'Mercado',
+  'Rivera',
+  'Tan',
 ];
 
 const vehicles = [
@@ -94,12 +132,36 @@ const complaints = [
 ];
 
 const inspectionComponents = [
-  ['Braking system', 'Brake pad wear is visible and should be replaced soon.', 'Brake pads measured and hydraulic system checked.'],
-  ['Engine system', 'Minor oil seepage observed around the upper engine area.', 'Engine scan completed and idle performance reviewed.'],
-  ['Suspension', 'Front suspension bushings show signs of wear.', 'Suspension joints and shock absorbers inspected.'],
-  ['Electrical system', 'Battery voltage is below the preferred service level.', 'Battery and charging voltage tested.'],
-  ['Tires and wheels', 'Front tires show uneven wear across the tread.', 'Tire pressure, tread, and wheel alignment checked.'],
-  ['Air conditioning', 'Cabin cooling performance is below normal.', 'Compressor operation and vent temperature checked.'],
+  [
+    'Braking system',
+    'Brake pad wear is visible and should be replaced soon.',
+    'Brake pads measured and hydraulic system checked.',
+  ],
+  [
+    'Engine system',
+    'Minor oil seepage observed around the upper engine area.',
+    'Engine scan completed and idle performance reviewed.',
+  ],
+  [
+    'Suspension',
+    'Front suspension bushings show signs of wear.',
+    'Suspension joints and shock absorbers inspected.',
+  ],
+  [
+    'Electrical system',
+    'Battery voltage is below the preferred service level.',
+    'Battery and charging voltage tested.',
+  ],
+  [
+    'Tires and wheels',
+    'Front tires show uneven wear across the tread.',
+    'Tire pressure, tread, and wheel alignment checked.',
+  ],
+  [
+    'Air conditioning',
+    'Cabin cooling performance is below normal.',
+    'Compressor operation and vent temperature checked.',
+  ],
 ] as const;
 
 const qualityChecks = [
@@ -123,13 +185,20 @@ function startOfWeek(): Date {
   }
 
   const now = new Date();
-  const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const monday = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
   const day = monday.getUTCDay();
   monday.setUTCDate(monday.getUTCDate() - (day === 0 ? 6 : day - 1));
   return monday;
 }
 
-function atDayTime(baseDate: Date, dayOffset: number, hour: number, minute: number): Date {
+function atDayTime(
+  baseDate: Date,
+  dayOffset: number,
+  hour: number,
+  minute: number,
+): Date {
   const value = new Date(baseDate);
   value.setUTCDate(value.getUTCDate() + dayOffset);
   value.setUTCHours(hour, minute, 0, 0);
@@ -150,11 +219,26 @@ function pick<T>(items: readonly T[], index: number): T {
 
 function statusFor(index: number): RepairStatus {
   const distribution: RepairStatus[] = [
-    'received', 'received', 'inspection', 'inspection', 'inspection',
-    'awaiting_approval', 'awaiting_approval', 'scheduled',
-    'in_progress', 'in_progress', 'in_progress', 'in_progress',
-    'completed_for_quality_check', 'quality_check', 'quality_check',
-    'ready_for_pickup', 'delivered', 'delivered', 'delivered', 'on_hold',
+    'received',
+    'received',
+    'inspection',
+    'inspection',
+    'inspection',
+    'awaiting_approval',
+    'awaiting_approval',
+    'scheduled',
+    'in_progress',
+    'in_progress',
+    'in_progress',
+    'in_progress',
+    'completed_for_quality_check',
+    'quality_check',
+    'quality_check',
+    'ready_for_pickup',
+    'delivered',
+    'delivered',
+    'delivered',
+    'on_hold',
   ];
   return distribution[index % distribution.length];
 }
@@ -165,11 +249,51 @@ function statusPath(status: RepairStatus): RepairStatus[] {
     inspection: ['received', 'inspection'],
     awaiting_approval: ['received', 'inspection', 'awaiting_approval'],
     scheduled: ['received', 'inspection', 'awaiting_approval', 'scheduled'],
-    in_progress: ['received', 'inspection', 'awaiting_approval', 'scheduled', 'in_progress'],
-    completed_for_quality_check: ['received', 'inspection', 'awaiting_approval', 'scheduled', 'in_progress', 'completed_for_quality_check'],
-    quality_check: ['received', 'inspection', 'awaiting_approval', 'scheduled', 'in_progress', 'completed_for_quality_check', 'quality_check'],
-    ready_for_pickup: ['received', 'inspection', 'awaiting_approval', 'scheduled', 'in_progress', 'completed_for_quality_check', 'quality_check', 'ready_for_pickup'],
-    delivered: ['received', 'inspection', 'awaiting_approval', 'scheduled', 'in_progress', 'completed_for_quality_check', 'quality_check', 'ready_for_pickup', 'delivered'],
+    in_progress: [
+      'received',
+      'inspection',
+      'awaiting_approval',
+      'scheduled',
+      'in_progress',
+    ],
+    completed_for_quality_check: [
+      'received',
+      'inspection',
+      'awaiting_approval',
+      'scheduled',
+      'in_progress',
+      'completed_for_quality_check',
+    ],
+    quality_check: [
+      'received',
+      'inspection',
+      'awaiting_approval',
+      'scheduled',
+      'in_progress',
+      'completed_for_quality_check',
+      'quality_check',
+    ],
+    ready_for_pickup: [
+      'received',
+      'inspection',
+      'awaiting_approval',
+      'scheduled',
+      'in_progress',
+      'completed_for_quality_check',
+      'quality_check',
+      'ready_for_pickup',
+    ],
+    delivered: [
+      'received',
+      'inspection',
+      'awaiting_approval',
+      'scheduled',
+      'in_progress',
+      'completed_for_quality_check',
+      'quality_check',
+      'ready_for_pickup',
+      'delivered',
+    ],
     on_hold: ['received', 'inspection', 'awaiting_approval', 'on_hold'],
   };
   return paths[status];
@@ -177,7 +301,12 @@ function statusPath(status: RepairStatus): RepairStatus[] {
 
 function actorForStatus(
   step: RepairStatus,
-  actors: { advisorId: string; mechanicId: string; inspectorId: string; customerUserId: string },
+  actors: {
+    advisorId: string;
+    mechanicId: string;
+    inspectorId: string;
+    customerUserId: string;
+  },
 ): string {
   switch (step) {
     case 'received':
@@ -214,44 +343,62 @@ async function main() {
     console.log(`Creating realistic ShopFlow busy-week data: ${runId}`);
     console.log(`Week starts: ${weekStart.toISOString().slice(0, 10)}`);
 
-    const admin = await prisma.user.findUnique({ where: { email: 'admin@admin.com' } });
-    const advisor = await prisma.user.findUnique({ where: { email: 'advisor@advisor.com' } });
+    const admin = await prisma.user.findUnique({
+      where: { email: 'admin@admin.com' },
+    });
+    const advisor = await prisma.user.findUnique({
+      where: { email: 'advisor@advisor.com' },
+    });
     if (!admin || !advisor) {
-      throw new Error('Run the normal prisma/seed.ts first so admin@admin.com and advisor@advisor.com exist.');
+      throw new Error(
+        'Run the normal prisma/seed.ts first so admin@admin.com and advisor@advisor.com exist.',
+      );
     }
 
     const mechanics = [];
     for (let index = 0; index < 8; index += 1) {
-      mechanics.push(await prisma.user.upsert({
-        where: { email: `busy-mechanic-${index + 1}@shopflow.demo` },
-        update: { is_active: true, role: 'mechanic' },
-        create: {
-          name: `Busy Week Mechanic ${index + 1}`,
-          email: `busy-mechanic-${index + 1}@shopflow.demo`,
-          password_hash: passwordHash,
-          role: 'mechanic',
-        },
-      }));
+      mechanics.push(
+        await prisma.user.upsert({
+          where: { email: `busy-mechanic-${index + 1}@shopflow.demo` },
+          update: { is_active: true, role: 'mechanic' },
+          create: {
+            name: `Busy Week Mechanic ${index + 1}`,
+            email: `busy-mechanic-${index + 1}@shopflow.demo`,
+            password_hash: passwordHash,
+            role: 'mechanic',
+          },
+        }),
+      );
     }
 
     const inspectors = [];
     for (let index = 0; index < 3; index += 1) {
-      inspectors.push(await prisma.user.upsert({
-        where: { email: `busy-inspector-${index + 1}@shopflow.demo` },
-        update: { is_active: true, role: 'vehicle_inspector' },
-        create: {
-          name: `Busy Week Inspector ${index + 1}`,
-          email: `busy-inspector-${index + 1}@shopflow.demo`,
-          password_hash: passwordHash,
-          role: 'vehicle_inspector',
-        },
-      }));
+      inspectors.push(
+        await prisma.user.upsert({
+          where: { email: `busy-inspector-${index + 1}@shopflow.demo` },
+          update: { is_active: true, role: 'vehicle_inspector' },
+          create: {
+            name: `Busy Week Inspector ${index + 1}`,
+            email: `busy-inspector-${index + 1}@shopflow.demo`,
+            password_hash: passwordHash,
+            role: 'vehicle_inspector',
+          },
+        }),
+      );
     }
 
-    const services = await prisma.service.findMany({ where: { is_active: true }, take: 100 });
-    const parts = await prisma.part.findMany({ where: { is_active: true }, take: 100 });
+    const services = await prisma.service.findMany({
+      where: { is_active: true },
+      take: 100,
+    });
+    const parts = await prisma.part.findMany({
+      where: { is_active: true },
+      take: 100,
+    });
     if (services.length < 3 || parts.length < 2) {
-      throw new Error('Not enough catalog data. Run the normal prisma/seed.ts first so services and parts exist.');
+      throw new Error(
+        'Not enough catalog data. Run the normal prisma/seed.ts first so services and parts exist.',
+      );
     }
 
     // Continue sequential SF-YYYY-XXXX job numbering cleanly.
@@ -259,10 +406,11 @@ async function main() {
       where: { job_number: { startsWith: `SF-${year}-` } },
       select: { job_number: true },
     });
-    let nextJobSeq = existingSfJobs.reduce((max, row) => {
-      const seq = Number.parseInt(row.job_number.split('-')[2] ?? '0', 10);
-      return Number.isFinite(seq) && seq > max ? seq : max;
-    }, 0) + 1;
+    let nextJobSeq =
+      existingSfJobs.reduce((max, row) => {
+        const seq = Number.parseInt(row.job_number.split('-')[2] ?? '0', 10);
+        return Number.isFinite(seq) && seq > max ? seq : max;
+      }, 0) + 1;
 
     const customers = [];
     const customerVehicles = [];
@@ -282,15 +430,24 @@ async function main() {
       const customer = await prisma.customer.upsert({
         where: { user_id: user.id },
         update: { phone: `09${String(170000000 + index).slice(-9)}` },
-        create: { user_id: user.id, phone: `09${String(170000000 + index).slice(-9)}` },
+        create: {
+          user_id: user.id,
+          phone: `09${String(170000000 + index).slice(-9)}`,
+        },
       });
       customers.push({ user, customer });
 
       const vehicleCount = index % 7 === 0 ? 2 : 1;
-      for (let vehicleIndex = 0; vehicleIndex < vehicleCount; vehicleIndex += 1) {
+      for (
+        let vehicleIndex = 0;
+        vehicleIndex < vehicleCount;
+        vehicleIndex += 1
+      ) {
         const vehicleSpec = pick(vehicles, index + vehicleIndex * 4);
         const vehicle = await prisma.vehicle.upsert({
-          where: { plate_number: `BW${String(index + 1).padStart(3, '0')}${vehicleIndex + 1}` },
+          where: {
+            plate_number: `BW${String(index + 1).padStart(3, '0')}${vehicleIndex + 1}`,
+          },
           update: {},
           create: {
             customer_id: customer.id,
@@ -316,7 +473,9 @@ async function main() {
       const primaryService = pick(services, index * 5 + 1);
       const extraServiceA = pick(services, index * 5 + 2);
       const extraServiceB = pick(services, index * 5 + 3);
-      const selectedServiceIds = [...new Set([primaryService.id, extraServiceA.id, extraServiceB.id])];
+      const selectedServiceIds = [
+        ...new Set([primaryService.id, extraServiceA.id, extraServiceB.id]),
+      ];
 
       const isCancelled = index % 17 === 0;
       const isUpcomingBooking = !isCancelled && index % 11 === 0;
@@ -333,19 +492,28 @@ async function main() {
         startAt = atDayTime(now, futureOffset, 8 + (slot % 8), (slot % 2) * 30);
       } else {
         const dayOffset = index % days;
-        startAt = clampPast(atDayTime(weekStart, dayOffset, 7 + (slot % 10), (slot % 2) * 30), now);
+        startAt = clampPast(
+          atDayTime(weekStart, dayOffset, 7 + (slot % 10), (slot % 2) * 30),
+          now,
+        );
       }
-      const endAt = new Date(startAt.getTime() + (45 + (index % 4) * 30) * 60_000);
+      const endAt = new Date(
+        startAt.getTime() + (45 + (index % 4) * 30) * 60_000,
+      );
 
       const appointmentStatus = isCancelled
         ? 'cancelled'
         : isUpcomingBooking
-          ? (index % 2 === 0 ? 'confirmed' : 'requested')
+          ? index % 2 === 0
+            ? 'confirmed'
+            : 'requested'
           : status === 'delivered'
             ? 'completed'
             : 'checked_in';
 
-      const bookedAt = new Date(startAt.getTime() - (2 + (index % 4)) * 86_400_000);
+      const bookedAt = new Date(
+        startAt.getTime() - (2 + (index % 4)) * 86_400_000,
+      );
       const appointment = await prisma.appointment.create({
         data: {
           customer_id: vehicleRecord.customer.id,
@@ -355,7 +523,9 @@ async function main() {
           end_at: endAt,
           status: appointmentStatus,
           notes: `${runId} booking ${index + 1}: busy-week synthetic appointment.`,
-          cancellation_reason: isCancelled ? 'Customer rescheduled during busy-week demo.' : undefined,
+          cancellation_reason: isCancelled
+            ? 'Customer rescheduled during busy-week demo.'
+            : undefined,
           created_at: bookedAt,
           services: {
             create: selectedServiceIds.map((serviceId, serviceIndex) => ({
@@ -375,32 +545,67 @@ async function main() {
 
       const hasInspector = path.includes('inspection');
       const hasSubmittedInspection = path.some((s) =>
-        ['awaiting_approval', 'scheduled', 'in_progress', 'completed_for_quality_check', 'quality_check', 'ready_for_pickup', 'delivered', 'on_hold'].includes(s),
+        [
+          'awaiting_approval',
+          'scheduled',
+          'in_progress',
+          'completed_for_quality_check',
+          'quality_check',
+          'ready_for_pickup',
+          'delivered',
+          'on_hold',
+        ].includes(s),
       );
       const hasEstimate = hasSubmittedInspection;
       const hasApprovedEstimate = path.some((s) =>
-        ['scheduled', 'in_progress', 'completed_for_quality_check', 'quality_check', 'ready_for_pickup', 'delivered'].includes(s),
+        [
+          'scheduled',
+          'in_progress',
+          'completed_for_quality_check',
+          'quality_check',
+          'ready_for_pickup',
+          'delivered',
+        ].includes(s),
       );
       const hasMechanic = hasApprovedEstimate;
       const hasStartedWork = path.includes('in_progress');
       const hasPassedQc = path.includes('ready_for_pickup');
       const isDelivered = status === 'delivered';
 
-      const checkedInAt = clampPast(new Date(startAt.getTime() + 10 * 60_000), now);
+      const checkedInAt = clampPast(
+        new Date(startAt.getTime() + 10 * 60_000),
+        now,
+      );
       const inspectionSubmittedAt = hasSubmittedInspection
         ? clampPast(new Date(checkedInAt.getTime() + 45 * 60_000), now)
         : undefined;
       const estimateSentAt = hasEstimate
-        ? clampPast(new Date((inspectionSubmittedAt ?? checkedInAt).getTime() + 20 * 60_000), now)
+        ? clampPast(
+            new Date(
+              (inspectionSubmittedAt ?? checkedInAt).getTime() + 20 * 60_000,
+            ),
+            now,
+          )
         : undefined;
       const decisionAt = hasApprovedEstimate
-        ? clampPast(new Date((estimateSentAt ?? checkedInAt).getTime() + 30 * 60_000), now)
+        ? clampPast(
+            new Date((estimateSentAt ?? checkedInAt).getTime() + 30 * 60_000),
+            now,
+          )
         : undefined;
       const workStartedAt = hasStartedWork
-        ? clampPast(new Date((decisionAt ?? checkedInAt).getTime() + 30 * 60_000), now)
+        ? clampPast(
+            new Date((decisionAt ?? checkedInAt).getTime() + 30 * 60_000),
+            now,
+          )
         : undefined;
       const completedAt = hasPassedQc
-        ? clampPast(new Date((workStartedAt ?? checkedInAt).getTime() + 3 * 60 * 60_000), now)
+        ? clampPast(
+            new Date(
+              (workStartedAt ?? checkedInAt).getTime() + 3 * 60 * 60_000,
+            ),
+            now,
+          )
         : undefined;
       const deliveredAt = isDelivered
         ? clampPast(new Date((completedAt ?? now).getTime() + 60 * 60_000), now)
@@ -439,7 +644,10 @@ async function main() {
       // Record exact stage-by-stage status history with the real actor for each transition.
       for (let pathIndex = 0; pathIndex < path.length; pathIndex += 1) {
         const step = path[pathIndex];
-        const stepTime = clampPast(new Date(checkedInAt.getTime() + pathIndex * 35 * 60_000), now);
+        const stepTime = clampPast(
+          new Date(checkedInAt.getTime() + pathIndex * 35 * 60_000),
+          now,
+        );
         await prisma.jobStatusHistory.create({
           data: {
             repair_job_id: job.id,
@@ -462,13 +670,20 @@ async function main() {
           action: 'appointment_checked_in',
           entity_type: 'repair_job',
           entity_id: job.id,
-          details: JSON.stringify({ job_number: job.job_number, appointment_id: appointment.id }),
+          details: JSON.stringify({
+            job_number: job.job_number,
+            appointment_id: appointment.id,
+          }),
           created_at: checkedInAt,
         },
       });
 
       // 1. Inspection Report & Findings (created BEFORE Estimate so findings have real IDs)
-      const createdFindings: { id: string; component: string; result: string }[] = [];
+      const createdFindings: {
+        id: string;
+        component: string;
+        result: string;
+      }[] = [];
       if (hasInspector) {
         const report = await prisma.inspectionReport.create({
           data: {
@@ -481,7 +696,11 @@ async function main() {
         inspectionCreated += 1;
 
         const findingCount = 2 + (index % 2);
-        for (let findingIndex = 0; findingIndex < findingCount; findingIndex += 1) {
+        for (
+          let findingIndex = 0;
+          findingIndex < findingCount;
+          findingIndex += 1
+        ) {
           const component = pick(inspectionComponents, index + findingIndex);
           const finding = await prisma.inspectionFinding.create({
             data: {
@@ -489,9 +708,16 @@ async function main() {
               component: component[0],
               description: component[1],
               result: component[2],
-              severity: findingIndex === 0 && index % 5 === 0 ? 'high' : findingIndex % 2 === 0 ? 'medium' : 'low',
-              recommendation: 'Include recommended labor or replacement part in customer estimate.',
-              source: findingIndex === 0 ? 'requested_service' : 'discovered_issue',
+              severity:
+                findingIndex === 0 && index % 5 === 0
+                  ? 'high'
+                  : findingIndex % 2 === 0
+                    ? 'medium'
+                    : 'low',
+              recommendation:
+                'Include recommended labor or replacement part in customer estimate.',
+              source:
+                findingIndex === 0 ? 'requested_service' : 'discovered_issue',
             },
           });
           createdFindings.push(finding);
@@ -515,31 +741,39 @@ async function main() {
       let revision: { id: string; items: any[] } | null = null;
       if (hasEstimate && estimateSentAt) {
         const isPartialApproval = hasApprovedEstimate && index % 5 === 0;
-        const laborItems: EstimateSeedItem[] = selectedServiceIds.slice(0, 2).map((serviceId) => {
-          const svc = services.find((s) => s.id === serviceId);
-          return {
-            description: svc?.name ?? 'Service',
-            quantity: 1,
-            unit_price: money(svc?.labor_price ?? 0),
-            item_type: 'labor',
-            source_type: 'requested_service',
-            source_id: serviceId,
-            source_label: svc?.name ?? 'Requested service',
-            catalog_service_id: serviceId,
-            approved: true,
-          };
-        });
+        const laborItems: EstimateSeedItem[] = selectedServiceIds
+          .slice(0, 2)
+          .map((serviceId) => {
+            const svc = services.find((s) => s.id === serviceId);
+            return {
+              description: svc?.name ?? 'Service',
+              quantity: 1,
+              unit_price: money(svc?.labor_price ?? 0),
+              item_type: 'labor',
+              source_type: 'requested_service',
+              source_id: serviceId,
+              source_label: svc?.name ?? 'Requested service',
+              catalog_service_id: serviceId,
+              approved: true,
+            };
+          });
 
         const partItems: EstimateSeedItem[] = parts
-          .slice(index % Math.max(1, parts.length - 1), (index % Math.max(1, parts.length - 1)) + 2)
+          .slice(
+            index % Math.max(1, parts.length - 1),
+            (index % Math.max(1, parts.length - 1)) + 2,
+          )
           .map((part, partIdx) => {
-            const linkedFinding = createdFindings[partIdx % Math.max(1, createdFindings.length)];
+            const linkedFinding =
+              createdFindings[partIdx % Math.max(1, createdFindings.length)];
             return {
               description: part.name,
               quantity: 1 + (index % 2),
               unit_price: money(part.unit_price),
               item_type: 'part',
-              source_type: linkedFinding ? 'inspection_finding' : 'requested_service',
+              source_type: linkedFinding
+                ? 'inspection_finding'
+                : 'requested_service',
               source_id: linkedFinding ? linkedFinding.id : primaryService.id,
               source_label: linkedFinding
                 ? `${linkedFinding.component}: ${linkedFinding.result}`
@@ -551,8 +785,14 @@ async function main() {
           });
 
         const allItems = [...laborItems, ...partItems];
-        const fullLabor = laborItems.reduce((s, i) => s + i.unit_price * i.quantity, 0);
-        const fullParts = partItems.reduce((s, i) => s + i.unit_price * i.quantity, 0);
+        const fullLabor = laborItems.reduce(
+          (s, i) => s + i.unit_price * i.quantity,
+          0,
+        );
+        const fullParts = partItems.reduce(
+          (s, i) => s + i.unit_price * i.quantity,
+          0,
+        );
         const approvedLabor = laborItems
           .filter((i) => i.approved)
           .reduce((s, i) => s + i.unit_price * i.quantity, 0);
@@ -568,7 +808,9 @@ async function main() {
             description: `Service & parts estimate for ${vehicleRecord.vehicle.make} ${vehicleRecord.vehicle.model}.`,
             labor_amount: hasApprovedEstimate ? approvedLabor : fullLabor,
             parts_amount: hasApprovedEstimate ? approvedParts : fullParts,
-            total_amount: hasApprovedEstimate ? approvedLabor + approvedParts : fullLabor + fullParts,
+            total_amount: hasApprovedEstimate
+              ? approvedLabor + approvedParts
+              : fullLabor + fullParts,
             status: estimateStatus,
             customer_decision_at: decisionAt,
             created_at: estimateSentAt,
@@ -611,7 +853,11 @@ async function main() {
                 source_label: item.source_label,
                 catalog_service_id: item.catalog_service_id,
                 catalog_part_id: item.catalog_part_id,
-                decision: !hasApprovedEstimate ? 'pending' : item.approved ? 'approved' : 'rejected',
+                decision: !hasApprovedEstimate
+                  ? 'pending'
+                  : item.approved
+                    ? 'approved'
+                    : 'rejected',
                 decision_at: decisionAt,
               })),
             },
@@ -625,7 +871,10 @@ async function main() {
             action: 'estimate_sent',
             entity_type: 'repair_job',
             entity_id: job.id,
-            details: JSON.stringify({ estimate_id: estimate.id, total_amount: fullLabor + fullParts }),
+            details: JSON.stringify({
+              estimate_id: estimate.id,
+              total_amount: fullLabor + fullParts,
+            }),
             created_at: estimateSentAt,
           },
         });
@@ -635,7 +884,10 @@ async function main() {
             await prisma.estimateItemDecision.create({
               data: {
                 revision_item_id: revisionItem.id,
-                decision: revisionItem.decision === 'rejected' ? 'rejected' : 'approved',
+                decision:
+                  revisionItem.decision === 'rejected'
+                    ? 'rejected'
+                    : 'approved',
                 decided_by: vehicleRecord.user.id,
                 decided_at: decisionAt,
               },
@@ -648,7 +900,10 @@ async function main() {
               action: 'estimate_approved',
               entity_type: 'repair_job',
               entity_id: job.id,
-              details: JSON.stringify({ partial: isPartialApproval, approved_total: approvedLabor + approvedParts }),
+              details: JSON.stringify({
+                partial: isPartialApproval,
+                approved_total: approvedLabor + approvedParts,
+              }),
               created_at: decisionAt,
             },
           });
@@ -665,7 +920,9 @@ async function main() {
         );
 
         for (const revPart of approvedPartItems) {
-          const catalogPart = parts.find((p) => p.id === revPart.catalog_part_id);
+          const catalogPart = parts.find(
+            (p) => p.id === revPart.catalog_part_id,
+          );
           await prisma.repairPartUsed.create({
             data: {
               repair_job_id: job.id,
@@ -699,8 +956,16 @@ async function main() {
       //    - On every 4th `in_progress` job: include a historical failed QC attempt #1 (returned for rework!)
       //    - On `completed_for_quality_check` / `quality_check`: draft QC attempt in progress
       //    - On `ready_for_pickup` / `delivered`: submitted passed QC attempt
-      if (status === 'in_progress' && index % 4 === 0 && revision && workStartedAt) {
-        const failedAt = clampPast(new Date(workStartedAt.getTime() + 90 * 60_000), now);
+      if (
+        status === 'in_progress' &&
+        index % 4 === 0 &&
+        revision &&
+        workStartedAt
+      ) {
+        const failedAt = clampPast(
+          new Date(workStartedAt.getTime() + 90 * 60_000),
+          now,
+        );
         const reworkAttempt = await prisma.qualityInspectionAttempt.create({
           data: {
             repair_job_id: job.id,
@@ -716,27 +981,42 @@ async function main() {
           },
         });
         qualityCreated += 1;
-        for (let checkIndex = 0; checkIndex < qualityChecks.length; checkIndex += 1) {
+        for (
+          let checkIndex = 0;
+          checkIndex < qualityChecks.length;
+          checkIndex += 1
+        ) {
           const failed = checkIndex === 2;
           await prisma.qualityInspectionCheck.create({
             data: {
               attempt_id: reworkAttempt.id,
-              estimate_revision_item_id: revision.items[checkIndex % revision.items.length]?.id,
+              estimate_revision_item_id:
+                revision.items[checkIndex % revision.items.length]?.id,
               label: qualityChecks[checkIndex],
               is_required: true,
               result: failed ? 'fail' : 'pass',
               notes: failed ? 'Requires rework before pickup.' : 'Verified.',
-              failure_reason: failed ? 'Fastener torque check did not pass.' : undefined,
+              failure_reason: failed
+                ? 'Fastener torque check did not pass.'
+                : undefined,
             },
           });
         }
       } else if (
-        ['completed_for_quality_check', 'quality_check', 'ready_for_pickup', 'delivered'].includes(status) &&
+        [
+          'completed_for_quality_check',
+          'quality_check',
+          'ready_for_pickup',
+          'delivered',
+        ].includes(status) &&
         revision
       ) {
         const isPassed = hasPassedQc;
         const qcStatus = isPassed ? 'submitted' : 'draft';
-        const qcStart = clampPast(new Date((workStartedAt ?? checkedInAt).getTime() + 2 * 60 * 60_000), now);
+        const qcStart = clampPast(
+          new Date((workStartedAt ?? checkedInAt).getTime() + 2 * 60 * 60_000),
+          now,
+        );
         const attempt = await prisma.qualityInspectionAttempt.create({
           data: {
             repair_job_id: job.id,
@@ -746,17 +1026,24 @@ async function main() {
             attempt_number: 1,
             status: qcStatus,
             outcome: isPassed ? 'passed' : undefined,
-            notes: isPassed ? 'All final quality checks passed.' : 'Quality inspection in progress.',
+            notes: isPassed
+              ? 'All final quality checks passed.'
+              : 'Quality inspection in progress.',
             started_at: qcStart,
             submitted_at: isPassed ? completedAt : undefined,
           },
         });
         qualityCreated += 1;
-        for (let checkIndex = 0; checkIndex < qualityChecks.length; checkIndex += 1) {
+        for (
+          let checkIndex = 0;
+          checkIndex < qualityChecks.length;
+          checkIndex += 1
+        ) {
           await prisma.qualityInspectionCheck.create({
             data: {
               attempt_id: attempt.id,
-              estimate_revision_item_id: revision.items[checkIndex % revision.items.length]?.id,
+              estimate_revision_item_id:
+                revision.items[checkIndex % revision.items.length]?.id,
               label: qualityChecks[checkIndex],
               is_required: true,
               result: isPassed ? 'pass' : undefined,
@@ -838,17 +1125,23 @@ async function main() {
     }
 
     console.log('Realistic busy-week seed complete.');
-    console.log(JSON.stringify({
-      runId,
-      weekStart: weekStart.toISOString().slice(0, 10),
-      customers: customers.length,
-      vehicles: customerVehicles.length,
-      appointments: appointmentCreated,
-      repairJobs: jobCreated,
-      inspectionReports: inspectionCreated,
-      qualityInspections: qualityCreated,
-      delivered,
-    }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          runId,
+          weekStart: weekStart.toISOString().slice(0, 10),
+          customers: customers.length,
+          vehicles: customerVehicles.length,
+          appointments: appointmentCreated,
+          repairJobs: jobCreated,
+          inspectionReports: inspectionCreated,
+          qualityInspections: qualityCreated,
+          delivered,
+        },
+        null,
+        2,
+      ),
+    );
   } finally {
     await prisma.$disconnect();
     await pool.end();

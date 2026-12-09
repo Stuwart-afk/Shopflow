@@ -5,6 +5,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
 import { staffApi } from "@/lib/api";
+import {
+  getErrorMessage,
+  type Appointment,
+  type RepairJob,
+  type SessionUser,
+  type StaffUser,
+} from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
   formatPeso,
@@ -14,10 +21,10 @@ import {
 
 export default function AdvisorDashboard() {
   const router = useRouter();
-  const [user, setUser] = useState<any>(null);
-  const [appointments, setAppointments] = useState<any[]>([]);
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [mechanics, setMechanics] = useState<any[]>([]);
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [jobs, setJobs] = useState<RepairJob[]>([]);
+  const [mechanics, setMechanics] = useState<StaffUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState("");
   const [error, setError] = useState("");
@@ -30,11 +37,9 @@ export default function AdvisorDashboard() {
       setAppointments(workspace.appointments || []);
       setJobs(workspace.jobs || []);
       setMechanics(workspace.mechanics || []);
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (!silent) {
-        setError(
-          e?.response?.data?.message || "Unable to load live workshop data.",
-        );
+        setError(getErrorMessage(e, "Unable to load live workshop data."));
       }
     } finally {
       if (!silent) setLoading(false);
@@ -47,22 +52,29 @@ export default function AdvisorDashboard() {
   );
 
   useEffect(() => {
-    const stored = localStorage.getItem("user");
-    if (!stored) {
-      router.push("/login");
-      return;
-    }
-    try {
-      const parsed = JSON.parse(stored);
-      if (parsed.role !== "service_advisor") {
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      const stored = localStorage.getItem("user");
+      if (!stored) {
         router.push("/login");
         return;
       }
-      setUser(parsed);
-      void load();
-    } catch {
-      router.push("/login");
-    }
+      try {
+        const parsed = JSON.parse(stored) as SessionUser;
+        if (parsed.role !== "service_advisor") {
+          router.push("/login");
+          return;
+        }
+        setUser(parsed);
+        void load();
+      } catch {
+        router.push("/login");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load, router]);
 
   const confirmRequest = async (id: string) => {
@@ -71,8 +83,8 @@ export default function AdvisorDashboard() {
     try {
       await staffApi.confirmAppointment(id);
       await load();
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to confirm booking.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to confirm booking."));
     } finally {
       setSavingId("");
     }

@@ -3,9 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import {
+  getErrorMessage,
+  type Appointment,
+  type Customer,
+  type RepairJob,
+  type Service,
+} from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
 import SuccessModal from "@/components/SuccessModal";
+import NewAppointmentModal from "@/components/NewAppointmentModal";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
 type ModalKind = "reschedule" | "cancel" | "job" | "timeline" | null;
@@ -19,27 +27,47 @@ const dateKey = (value: Date | string) => {
 const formatTimelineDetails = (details?: string | null) => {
   if (!details) return "";
   try {
-    const parsed = JSON.parse(details);
+    const parsed: unknown = JSON.parse(details);
     if (parsed && typeof parsed === "object") {
+      const record = parsed as Record<string, unknown>;
       const parts: string[] = [];
-      if (parsed.old_status && parsed.new_status) {
-        parts.push(`${statusLabel(parsed.old_status)} → ${statusLabel(parsed.new_status)}`);
-      } else if (parsed.new_status) {
-        parts.push(statusLabel(parsed.new_status));
+      if (record.old_status && record.new_status) {
+        parts.push(
+          `${statusLabel(String(record.old_status))} → ${statusLabel(String(record.new_status))}`,
+        );
+      } else if (record.new_status) {
+        parts.push(statusLabel(String(record.new_status)));
       }
-      if (parsed.outcome) parts.push(`Outcome: ${parsed.outcome}`);
-      if (parsed.recipient_name) parts.push(`Recipient: ${parsed.recipient_name}`);
-      return parts.join(" · ") || details;
+      if (record.reason) parts.push(`Reason: ${String(record.reason)}`);
+      if (record.findings !== undefined)
+        parts.push(`${String(record.findings)} inspection finding(s)`);
+      if (record.total_amount !== undefined)
+        parts.push(`Total: ₱${Number(record.total_amount).toLocaleString()}`);
+      if (record.approved_total !== undefined)
+        parts.push(
+          `Approved: ₱${Number(record.approved_total).toLocaleString()}`,
+        );
+      if (record.outcome) parts.push(`Outcome: ${String(record.outcome)}`);
+      if (record.recipient_name || record.recipient) {
+        parts.push(
+          `Recipient: ${String(record.recipient_name || record.recipient)}`,
+        );
+      }
+      if (record.job_number) parts.push(`Job: ${String(record.job_number)}`);
+      return parts.join(" · ");
     }
   } catch {
     return details;
   }
-  return details;
+  return "";
 };
 
 export default function AdvisorAppointments() {
-  const [appointments, setAppointments] = useState<any[]>([]);
-  const [jobs, setJobs] = useState<any[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [jobs, setJobs] = useState<RepairJob[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -62,15 +90,19 @@ export default function AdvisorAppointments() {
     if (!silent) setLoading(true);
     try {
       if (!silent) setError("");
-      const [appointmentData, jobData] = await Promise.all([
+      const [appointmentData, jobData, customerData, serviceData] = await Promise.all([
         staffApi.appointments(),
         staffApi.repairJobs(),
+        staffApi.customers(),
+        staffApi.servicesActive(),
       ]);
       setAppointments(appointmentData);
       setJobs(jobData);
-    } catch (e: any) {
+      setCustomers(customerData);
+      setServices(serviceData);
+    } catch (e: unknown) {
       if (!silent) {
-        setError(e?.response?.data?.message || "Unable to load appointments.");
+        setError(getErrorMessage(e, "Unable to load appointments."));
       }
     } finally {
       if (!silent) setLoading(false);
@@ -83,7 +115,13 @@ export default function AdvisorAppointments() {
   );
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
   const counts = useMemo(
@@ -116,14 +154,11 @@ export default function AdvisorAppointments() {
   }, [appointments, tab, dateFilter, search]);
 
   const pageCount = Math.max(1, Math.ceil(filteredAppointments.length / pageSize));
+  const safePage = Math.min(page, pageCount);
   const paginatedAppointments = filteredAppointments.slice(
-    (page - 1) * pageSize,
-    page * pageSize,
+    (safePage - 1) * pageSize,
+    safePage * pageSize,
   );
-
-  useEffect(() => {
-    setPage((current) => Math.min(current, pageCount));
-  }, [pageCount]);
 
   const selected = useMemo(
     () =>
@@ -159,7 +194,7 @@ export default function AdvisorAppointments() {
     setModal("job");
   };
 
-  const run = async (fn: () => Promise<any>, successMsg?: string) => {
+  const run = async (fn: () => Promise<unknown>, successMsg?: string) => {
     setSaving(true);
     setError("");
     setNotice("");
@@ -168,8 +203,10 @@ export default function AdvisorAppointments() {
       setModal(null);
       if (successMsg) setNotice(successMsg);
       await load();
-    } catch (e: any) {
-      setError(e?.response?.data?.message || e?.message || "Action failed.");
+    } catch (e: unknown) {
+      const fallback =
+        e instanceof Error && e.message ? e.message : "Action failed.";
+      setError(getErrorMessage(e, fallback));
     } finally {
       setSaving(false);
     }
@@ -234,9 +271,16 @@ export default function AdvisorAppointments() {
               </span>
             )}
             <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+            >
+              + New / Walk-in
+            </button>
+            <button
               onClick={() => void load()}
               disabled={loading}
-              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400"
             >
               {loading ? "Refreshing..." : "Refresh"}
             </button>
@@ -431,26 +475,26 @@ export default function AdvisorAppointments() {
             {!loading && filteredAppointments.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs">
                 <span className="text-slate-500">
-                  Showing {(page - 1) * pageSize + 1}–
-                  {Math.min(page * pageSize, filteredAppointments.length)} of{" "}
+                  Showing {(safePage - 1) * pageSize + 1}–
+                  {Math.min(safePage * pageSize, filteredAppointments.length)} of{" "}
                   {filteredAppointments.length}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setPage((current) => Math.max(1, current - 1))}
-                    disabled={page === 1}
+                    onClick={() => setPage((current) => Math.max(1, Math.min(current, pageCount) - 1))}
+                    disabled={safePage === 1}
                     className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
                   >
                     Previous
                   </button>
                   <span className="px-2 font-semibold text-slate-700">
-                    Page {page} / {pageCount}
+                    Page {safePage} / {pageCount}
                   </span>
                   <button
                     type="button"
-                    onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
-                    disabled={page === pageCount}
+                    onClick={() => setPage((current) => Math.min(pageCount, Math.min(current, pageCount) + 1))}
+                    disabled={safePage === pageCount}
                     className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold disabled:opacity-40"
                   >
                     Next
@@ -614,13 +658,13 @@ export default function AdvisorAppointments() {
                   </div>
                 )}
 
-                {selected.history?.length > 0 && (
+                {(selected.history?.length ?? 0) > 0 && (
                   <div className="mt-5 rounded-xl border border-slate-200 p-4 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        Appointment & repair timeline ({selected.history.length})
+                        Appointment & repair timeline ({selected.history?.length ?? 0})
                       </div>
-                      {selected.history.length > 5 && (
+                      {(selected.history?.length ?? 0) > 5 && (
                         <button
                           type="button"
                           onClick={() => setModal("timeline")}
@@ -631,11 +675,11 @@ export default function AdvisorAppointments() {
                       )}
                     </div>
                     <div className="mt-2.5 space-y-2.5">
-                      {selected.history.slice(-5).map((h: any) => (
-                        <div key={h.id} className="border-t border-slate-100 pt-2 first:border-0 first:pt-0">
+                      {(selected.history || []).slice(-5).map((h, idx) => (
+                        <div key={h.id || idx} className="border-t border-slate-100 pt-2 first:border-0 first:pt-0">
                           <div className="flex items-center justify-between gap-2">
                             <b className="capitalize text-slate-800">
-                              {h.action.replaceAll("_", " ")}
+                              {(h.action || "").replaceAll("_", " ")}
                             </b>
                             {h.entity_type === "repair_job" && (
                               <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
@@ -644,7 +688,9 @@ export default function AdvisorAppointments() {
                             )}
                           </div>
                           <div className="mt-0.5 text-xs text-slate-500">
-                            {new Date(h.created_at).toLocaleString()}
+                            {h.created_at
+                              ? new Date(h.created_at).toLocaleString()
+                              : ""}
                             {h.actor?.name ? ` · ${h.actor.name}` : ""}
                             {h.details ? ` · ${formatTimelineDetails(h.details)}` : ""}
                           </div>
@@ -688,14 +734,14 @@ export default function AdvisorAppointments() {
             {modal === "timeline" ? (
               <div className="mt-5 space-y-3">
                 <div className="max-h-[55vh] space-y-2.5 overflow-y-auto pr-1 text-xs">
-                  {(selected.history || []).map((h: any) => (
+                  {(selected.history || []).map((h, idx) => (
                     <div
-                      key={h.id}
+                      key={h.id || idx}
                       className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <b className="capitalize text-slate-900">
-                          {h.action.replaceAll("_", " ")}
+                          {(h.action || "").replaceAll("_", " ")}
                         </b>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -708,7 +754,9 @@ export default function AdvisorAppointments() {
                         </span>
                       </div>
                       <div className="mt-1 text-slate-600">
-                        {new Date(h.created_at).toLocaleString()}
+                        {h.created_at
+                          ? new Date(h.created_at).toLocaleString()
+                          : ""}
                         {h.actor?.name ? ` · ${h.actor.name}` : ""}
                       </div>
                       {h.details && (
@@ -834,6 +882,16 @@ export default function AdvisorAppointments() {
           </div>
         </div>
       )}
+      <NewAppointmentModal
+        open={createOpen}
+        customers={customers}
+        services={services}
+        onClose={() => setCreateOpen(false)}
+        onSuccess={async (msg) => {
+          setNotice(msg);
+          await load();
+        }}
+      />
     </StaffFrame>
   );
 }

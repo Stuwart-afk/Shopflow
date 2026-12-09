@@ -50,8 +50,45 @@ export function isQcReturnedJob(job: any): boolean {
   );
 }
 
+function getLatestAdvisorReturnNote(job: any): { reason: string; createdAt: number } | null {
+  const prefix = "Returned to mechanic by advisor:";
+  const notes = Array.isArray(job?.notes) ? job.notes : [];
+  let latest: { reason: string; createdAt: number } | null = null;
+  for (const note of notes) {
+    const text = typeof note?.note === "string" ? note.note : "";
+    if (!text.startsWith(prefix)) continue;
+    const ts = note?.created_at ? new Date(note.created_at).getTime() : 0;
+    if (!latest || ts >= latest.createdAt) {
+      latest = {
+        reason: text.slice(prefix.length).trim(),
+        createdAt: ts,
+      };
+    }
+  }
+  return latest;
+}
+
+export function advisorReturnReason(job: any): string | null {
+  const latest = getLatestAdvisorReturnNote(job);
+  return latest?.reason || null;
+}
+
+export function isAdvisorReturnedJob(job: any): boolean {
+  if (job?.status !== "in_progress" || isQcReturnedJob(job)) return false;
+  const latest = getLatestAdvisorReturnNote(job);
+  if (!latest) return false;
+  const latestQcTs = job?.quality_inspections?.[0]?.created_at
+    ? new Date(job.quality_inspections[0].created_at).getTime()
+    : 0;
+  return latest.createdAt >= latestQcTs;
+}
+
+export function isReturnedJob(job: any): boolean {
+  return isQcReturnedJob(job) || isAdvisorReturnedJob(job);
+}
+
 export function jobPriorityRank(job: any): number {
-  if (isQcReturnedJob(job)) return 0;
+  if (isReturnedJob(job)) return 0;
   if (job?.status === "in_progress") return 1;
   if (job?.status === "scheduled") return 2;
   if (job?.status === "on_hold") return 3;

@@ -1,4 +1,28 @@
 import axios from "axios";
+import type {
+  Appointment,
+  AuditLog,
+  ClosedDay,
+  Customer,
+  InspectionFinding,
+  InspectionReport,
+  Notification,
+  OperatingHour,
+  Part,
+  PartPayload,
+  PriceHistoryEntry,
+  QualityInspectionAttempt,
+  RepairEstimate,
+  RepairJob,
+  ReportSummary,
+  Service,
+  ServiceCategory,
+  ServiceCategoryPayload,
+  ServicePayload,
+  StaffUser,
+  StaffWorkspace,
+  WalkInCustomerResponse,
+} from "@/lib/types";
 
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001",
@@ -11,9 +35,31 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const url = String(error?.config?.url || "");
+    const isAuthRequest =
+      url.includes("/auth/login") ||
+      url.includes("/auth/register") ||
+      url.includes("/auth/reset-password");
+    if (status === 401 && !isAuthRequest && typeof window !== "undefined") {
+      localStorage.removeItem("access_token");
+      localStorage.removeItem("user");
+      if (!window.location.pathname.startsWith("/login")) {
+        window.location.assign(
+          new URL("/login?expired=1", window.location.origin).toString(),
+        );
+      }
+    }
+    return Promise.reject(error);
+  },
+);
+
 export const staffApi = {
-  async appointments() {
-    return (await api.get("/appointments")).data;
+  async appointments(): Promise<Appointment[]> {
+    return (await api.get<Appointment[]>("/appointments")).data;
   },
   async createStaffAppointment(payload: {
     customer_id: string;
@@ -21,43 +67,60 @@ export const staffApi = {
     service_id: string;
     start_at: string;
     notes?: string;
-  }) {
-    return (await api.post("/appointments/staff", payload)).data;
+  }): Promise<Appointment> {
+    return (await api.post<Appointment>("/appointments/staff", payload)).data;
   },
-  async repairJobs() {
-    return (await api.get("/repair-jobs")).data;
+  async repairJobs(): Promise<RepairJob[]> {
+    return (await api.get<RepairJob[]>("/repair-jobs")).data;
   },
-  async mechanics() {
-    return (await api.get("/repair-jobs/mechanics")).data;
+  async mechanics(): Promise<StaffUser[]> {
+    return (await api.get<StaffUser[]>("/repair-jobs/mechanics")).data;
   },
-  async inspectors() {
-    return (await api.get("/repair-jobs/inspectors")).data;
+  async inspectors(): Promise<StaffUser[]> {
+    return (await api.get<StaffUser[]>("/repair-jobs/inspectors")).data;
   },
-  async customers() {
-    return (await api.get("/customers")).data.data;
+  async customers(): Promise<Customer[]> {
+    return (await api.get<{ data: Customer[] }>("/customers")).data.data;
   },
-  async reportSummary() {
-    return (await api.get("/reports/summary")).data;
+  async reportSummary(params?: { from?: string; to?: string }): Promise<ReportSummary> {
+    return (await api.get<ReportSummary>("/reports/summary", { params })).data;
   },
-  async staffWorkspace() {
-    return (await api.get("/staff/workspace")).data;
+  async staffWorkspace(): Promise<StaffWorkspace> {
+    return (await api.get<StaffWorkspace>("/staff/workspace")).data;
   },
-  async notifications() {
-    return (await api.get("/notifications/me")).data;
+  async notifications(): Promise<Notification[]> {
+    return (await api.get<Notification[]>("/notifications/me")).data;
   },
-  async users() {
-    return (await api.get("/admin/users")).data;
+  async markNotificationRead(id: string): Promise<Notification> {
+    return (await api.post<Notification>(`/notifications/${id}/read`)).data;
+  },
+  async markAllNotificationsRead(): Promise<{ count?: number }> {
+    return (await api.post<{ count?: number }>("/notifications/read-all")).data;
+  },
+  async createWalkInCustomer(payload: {
+    name: string;
+    email: string;
+    phone?: string;
+    plate_number: string;
+    make: string;
+    model: string;
+    year: number;
+  }): Promise<WalkInCustomerResponse> {
+    return (await api.post<WalkInCustomerResponse>("/customers/walk-in", payload)).data;
+  },
+  async users(): Promise<StaffUser[]> {
+    return (await api.get<StaffUser[]>("/admin/users")).data;
   },
   async createStaff(payload: {
     name: string;
     email: string;
     password: string;
     role: "admin" | "service_advisor" | "mechanic" | "vehicle_inspector";
-  }) {
-    return (await api.post("/admin/users", payload)).data;
+  }): Promise<StaffUser> {
+    return (await api.post<StaffUser>("/admin/users", payload)).data;
   },
-  async auditLogs() {
-    return (await api.get("/audit-logs")).data;
+  async auditLogs(): Promise<AuditLog[]> {
+    return (await api.get<AuditLog[]>("/audit-logs")).data;
   },
   async updateUser(
     id: string,
@@ -70,81 +133,90 @@ export const staffApi = {
         | "customer";
       is_active?: boolean;
     },
-  ) {
-    return (await api.patch(`/admin/users/${id}`, payload)).data;
+  ): Promise<StaffUser> {
+    return (await api.patch<StaffUser>(`/admin/users/${id}`, payload)).data;
   },
-  async servicesAll() {
-    return (await api.get("/services/all")).data;
+  async servicesAll(): Promise<Service[]> {
+    return (await api.get<Service[]>("/services/all")).data;
   },
-  async servicesActive() {
-    return (await api.get("/services")).data;
+  async servicesActive(): Promise<Service[]> {
+    return (await api.get<Service[]>("/services")).data;
   },
-  async serviceCategoriesAll() {
-    return (await api.get("/services/categories/all")).data;
+  async serviceCategoriesAll(): Promise<ServiceCategory[]> {
+    return (await api.get<ServiceCategory[]>("/services/categories/all")).data;
   },
-  async createServiceCategory(payload: any) {
-    return (await api.post("/services/categories", payload)).data;
+  async createServiceCategory(payload: ServiceCategoryPayload): Promise<ServiceCategory> {
+    return (await api.post<ServiceCategory>("/services/categories", payload)).data;
   },
-  async updateServiceCategory(id: string, payload: any) {
-    return (await api.patch(`/services/categories/${id}`, payload)).data;
+  async updateServiceCategory(
+    id: string,
+    payload: Partial<ServiceCategoryPayload>,
+  ): Promise<ServiceCategory> {
+    return (await api.patch<ServiceCategory>(`/services/categories/${id}`, payload)).data;
   },
-  async partsAll() {
-    return (await api.get("/services/parts/all")).data;
+  async partsAll(): Promise<Part[]> {
+    return (await api.get<Part[]>("/services/parts/all")).data;
   },
-  async partsActive() {
-    return (await api.get("/services/parts")).data;
+  async partsActive(): Promise<Part[]> {
+    return (await api.get<Part[]>("/services/parts")).data;
   },
-  async createPart(payload: any) {
-    return (await api.post("/services/parts", payload)).data;
+  async createPart(payload: PartPayload): Promise<Part> {
+    return (await api.post<Part>("/services/parts", payload)).data;
   },
-  async updatePart(id: string, payload: any) {
-    return (await api.patch(`/services/parts/${id}`, payload)).data;
+  async updatePart(id: string, payload: Partial<PartPayload>): Promise<Part> {
+    return (await api.patch<Part>(`/services/parts/${id}`, payload)).data;
   },
-  async servicePriceHistory(id: string) {
-    return (await api.get(`/services/${id}/price-history`)).data;
+  async servicePriceHistory(id: string): Promise<PriceHistoryEntry[]> {
+    return (await api.get<PriceHistoryEntry[]>(`/services/${id}/price-history`)).data;
   },
-  async partPriceHistory(id: string) {
-    return (await api.get(`/services/parts/${id}/price-history`)).data;
+  async partPriceHistory(id: string): Promise<PriceHistoryEntry[]> {
+    return (await api.get<PriceHistoryEntry[]>(`/services/parts/${id}/price-history`)).data;
   },
-  async changeServicePrice(id: string, payload: { price: string; reason: string }) {
-    return (await api.post(`/services/${id}/price`, payload)).data;
+  async changeServicePrice(
+    id: string,
+    payload: { price: string; reason: string },
+  ): Promise<Service> {
+    return (await api.post<Service>(`/services/${id}/price`, payload)).data;
   },
-  async changePartPrice(id: string, payload: { price: string; reason: string }) {
-    return (await api.post(`/services/parts/${id}/price`, payload)).data;
+  async changePartPrice(
+    id: string,
+    payload: { price: string; reason: string },
+  ): Promise<Part> {
+    return (await api.post<Part>(`/services/parts/${id}/price`, payload)).data;
   },
-  async createService(payload: any) {
-    return (await api.post("/services", payload)).data;
+  async createService(payload: ServicePayload): Promise<Service> {
+    return (await api.post<Service>("/services", payload)).data;
   },
-  async updateService(id: string, payload: any) {
-    return (await api.patch(`/services/${id}`, payload)).data;
+  async updateService(id: string, payload: Partial<ServicePayload>): Promise<Service> {
+    return (await api.patch<Service>(`/services/${id}`, payload)).data;
   },
-  async deactivateService(id: string) {
-    return (await api.patch(`/services/${id}/deactivate`)).data;
+  async deactivateService(id: string): Promise<Service> {
+    return (await api.patch<Service>(`/services/${id}/deactivate`)).data;
   },
-  async operatingHours() {
-    return (await api.get("/admin/operating-hours")).data;
+  async operatingHours(): Promise<OperatingHour[]> {
+    return (await api.get<OperatingHour[]>("/admin/operating-hours")).data;
   },
-  async saveOperatingHour(payload: any) {
-    return (await api.put("/admin/operating-hours", payload)).data;
+  async saveOperatingHour(payload: OperatingHour): Promise<OperatingHour> {
+    return (await api.put<OperatingHour>("/admin/operating-hours", payload)).data;
   },
-  async closedDays() {
-    return (await api.get("/admin/closed-days")).data;
+  async closedDays(): Promise<ClosedDay[]> {
+    return (await api.get<ClosedDay[]>("/admin/closed-days")).data;
   },
-  async addClosedDay(payload: any) {
-    return (await api.post("/admin/closed-days", payload)).data;
+  async addClosedDay(payload: { date: string; reason?: string }): Promise<ClosedDay> {
+    return (await api.post<ClosedDay>("/admin/closed-days", payload)).data;
   },
-  async removeClosedDay(id: string) {
-    return (await api.delete(`/admin/closed-days/${id}`)).data;
+  async removeClosedDay(id: string): Promise<void> {
+    await api.delete(`/admin/closed-days/${id}`);
   },
-  async confirmAppointment(id: string) {
-    return (await api.post(`/appointments/${id}/confirm`)).data;
+  async confirmAppointment(id: string): Promise<Appointment> {
+    return (await api.post<Appointment>(`/appointments/${id}/confirm`)).data;
   },
-  async cancelAppointment(id: string, reason = "Cancelled by staff") {
-    return (await api.post(`/appointments/${id}/staff-cancel`, { reason }))
+  async cancelAppointment(id: string, reason = "Cancelled by staff"): Promise<Appointment> {
+    return (await api.post<Appointment>(`/appointments/${id}/staff-cancel`, { reason }))
       .data;
   },
-  async rescheduleAppointment(id: string, start_at: string) {
-    return (await api.patch(`/appointments/${id}/reschedule`, { start_at }))
+  async rescheduleAppointment(id: string, start_at: string): Promise<Appointment> {
+    return (await api.patch<Appointment>(`/appointments/${id}/reschedule`, { start_at }))
       .data;
   },
   async createRepairJob(payload: {
@@ -152,73 +224,135 @@ export const staffApi = {
     complaint: string;
     odometer_reading?: number;
     assigned_mechanic_id?: string;
-  }) {
-    return (await api.post("/repair-jobs", payload)).data;
+  }): Promise<RepairJob> {
+    return (await api.post<RepairJob>("/repair-jobs", payload)).data;
   },
-  async assignRepairJob(id: string, mechanic_id: string) {
-    return (await api.patch(`/repair-jobs/${id}/assign`, { mechanic_id })).data;
+  async assignRepairJob(id: string, mechanic_id: string): Promise<RepairJob> {
+    return (await api.patch<RepairJob>(`/repair-jobs/${id}/assign`, { mechanic_id })).data;
   },
-  async updateRepairJobStatus(id: string, status: string) {
-    return (await api.patch(`/repair-jobs/${id}/status`, { status })).data;
-  },
-  async assignInspector(id: string, inspector_id: string) {
+  async updateRepairJobStatus(
+    id: string,
+    status: string,
+    reason?: string,
+  ): Promise<RepairJob> {
     return (
-      await api.patch(`/repair-jobs/${id}/assign-inspector`, { inspector_id })
+      await api.patch<RepairJob>(`/repair-jobs/${id}/status`, {
+        status,
+        ...(reason ? { reason } : {}),
+      })
     ).data;
   },
-  async getInspectionReport(id: string) {
-    return (await api.get(`/repair-jobs/${id}/inspection-report`)).data;
+  async postRepairMessage(id: string, message: string): Promise<RepairJob> {
+    return (await api.post<RepairJob>(`/repair-jobs/${id}/messages`, { message })).data;
   },
-  async createInspectionReport(id: string, findings: any[]) {
+  async assignInspector(id: string, inspector_id: string): Promise<RepairJob> {
     return (
-      await api.post(`/repair-jobs/${id}/inspection-report`, { findings })
+      await api.patch<RepairJob>(`/repair-jobs/${id}/assign-inspector`, { inspector_id })
     ).data;
   },
-  async updateInspectionReport(id: string, findings: any[]) {
+  async getInspectionReport(id: string): Promise<InspectionReport> {
+    return (await api.get<InspectionReport>(`/repair-jobs/${id}/inspection-report`)).data;
+  },
+  async createInspectionReport(
+    id: string,
+    findings: InspectionFinding[],
+  ): Promise<InspectionReport> {
     return (
-      await api.patch(`/repair-jobs/${id}/inspection-report`, { findings })
+      await api.post<InspectionReport>(`/repair-jobs/${id}/inspection-report`, {
+        findings,
+      })
     ).data;
   },
-  async submitInspectionReport(id: string) {
-    return (await api.post(`/repair-jobs/${id}/inspection-report/submit`)).data;
+  async updateInspectionReport(
+    id: string,
+    findings: InspectionFinding[],
+  ): Promise<InspectionReport> {
+    return (
+      await api.patch<InspectionReport>(`/repair-jobs/${id}/inspection-report`, {
+        findings,
+      })
+    ).data;
   },
-  async getQualityInspectionContext(id: string) {
-    return (await api.get(`/repair-jobs/${id}/quality-inspections`)).data;
+  async submitInspectionReport(id: string): Promise<InspectionReport> {
+    return (
+      await api.post<InspectionReport>(`/repair-jobs/${id}/inspection-report/submit`)
+    ).data;
   },
-  async startQualityInspection(id: string) {
-    return (await api.post(`/repair-jobs/${id}/quality-inspections/start`)).data;
+  async getQualityInspectionContext(id: string): Promise<RepairJob> {
+    return (await api.get<RepairJob>(`/repair-jobs/${id}/quality-inspections`)).data;
   },
-  async updateQualityInspection(id: string, attemptId: string, payload: {
-    notes?: string;
-    checklist_items?: {
-      id: string;
-      result?: "pass" | "fail";
+  async startQualityInspection(id: string): Promise<QualityInspectionAttempt> {
+    return (
+      await api.post<QualityInspectionAttempt>(
+        `/repair-jobs/${id}/quality-inspections/start`,
+      )
+    ).data;
+  },
+  async updateQualityInspection(
+    id: string,
+    attemptId: string,
+    payload: {
       notes?: string;
-      failure_reason?: string | null;
-    }[];
-  }) {
-    return (await api.patch(`/repair-jobs/${id}/quality-inspections/${attemptId}`, payload)).data;
+      checklist_items?: {
+        id: string;
+        result?: "pass" | "fail";
+        notes?: string;
+        failure_reason?: string | null;
+      }[];
+    },
+  ): Promise<QualityInspectionAttempt> {
+    return (
+      await api.patch<QualityInspectionAttempt>(
+        `/repair-jobs/${id}/quality-inspections/${attemptId}`,
+        payload,
+      )
+    ).data;
   },
-  async addQualityInspectionCheck(id: string, attemptId: string, label: string) {
-    return (await api.post(`/repair-jobs/${id}/quality-inspections/${attemptId}/checks`, {
-      label,
-      is_required: true,
-    })).data;
+  async addQualityInspectionCheck(
+    id: string,
+    attemptId: string,
+    label: string,
+  ): Promise<QualityInspectionAttempt> {
+    return (
+      await api.post<QualityInspectionAttempt>(
+        `/repair-jobs/${id}/quality-inspections/${attemptId}/checks`,
+        {
+          label,
+          is_required: true,
+        },
+      )
+    ).data;
   },
-  async submitQualityInspection(id: string, attemptId: string) {
-    return (await api.post(`/repair-jobs/${id}/quality-inspections/${attemptId}/submit`)).data;
+  async submitQualityInspection(
+    id: string,
+    attemptId: string,
+  ): Promise<QualityInspectionAttempt> {
+    return (
+      await api.post<QualityInspectionAttempt>(
+        `/repair-jobs/${id}/quality-inspections/${attemptId}/submit`,
+      )
+    ).data;
   },
-  async checkInRepairJob(id: string) {
-    return (await api.post(`/repair-jobs/${id}/check-in`)).data;
+  async checkInRepairJob(id: string): Promise<RepairJob> {
+    return (await api.post<RepairJob>(`/repair-jobs/${id}/check-in`)).data;
   },
-  async completeDelivery(id: string, payload: {
-    recipient_type: "registered_customer" | "authorized_representative";
-    recipient_name: string;
-    recipient_relationship?: string;
-    identity_verification_method: "government_id_sighted" | "customer_account_match" | "pickup_authorization" | "other";
-    advisor_confirmed_identity: boolean;
-  }) {
-    return (await api.post(`/repair-jobs/${id}/complete-delivery`, payload)).data;
+  async completeDelivery(
+    id: string,
+    payload: {
+      recipient_type: "registered_customer" | "authorized_representative";
+      recipient_name: string;
+      recipient_relationship?: string;
+      identity_verification_method:
+        | "government_id_sighted"
+        | "customer_account_match"
+        | "pickup_authorization"
+        | "other";
+      advisor_confirmed_identity: boolean;
+    },
+  ): Promise<RepairJob> {
+    return (
+      await api.post<RepairJob>(`/repair-jobs/${id}/complete-delivery`, payload)
+    ).data;
   },
   async createEstimate(
     id: string,
@@ -241,8 +375,8 @@ export const staffApi = {
         source_label: string;
       }[];
     },
-  ) {
-    return (await api.post(`/repair-jobs/${id}/estimate`, payload)).data;
+  ): Promise<RepairEstimate> {
+    return (await api.post<RepairEstimate>(`/repair-jobs/${id}/estimate`, payload)).data;
   },
 };
 

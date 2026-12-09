@@ -1,10 +1,12 @@
 import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -13,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 import { useDialog } from "../components/DialogProvider";
+import ErrorBanner from "../components/ErrorBanner";
 
 type TabKey = "upcoming" | "past";
 type PastFilter = "all" | "completed" | "cancelled";
@@ -75,19 +78,63 @@ export default function BookingsScreen({ navigation }: any) {
   const [pastSort, setPastSort] = useState<SortOrder>("desc");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [rescheduleTarget, setRescheduleTarget] = useState<any>(null);
+  const [rescheduleInput, setRescheduleInput] = useState("");
+  const [rescheduling, setRescheduling] = useState(false);
 
   const load = async () => {
     try {
+      setLoadError("");
       setItems(await api.getAppointments());
     } catch {
-      dialog.alert({
-        title: "Could not load bookings",
-        message: "Please check your connection and try again.",
-        tone: "danger",
-      });
+      setLoadError("Could not load bookings. Check your connection.");
     } finally {
       setLoading(false);
       setRefreshing(false);
+    }
+  };
+
+  const openReschedule = (booking: any) => {
+    const next = new Date(
+      Math.max(new Date(booking.start_at).getTime(), Date.now()) + 24 * 60 * 60_000,
+    );
+    const localFormatted = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")} ${String(Math.max(8, Math.min(15, next.getHours()))).padStart(2, "0")}:00`;
+    setRescheduleTarget(booking);
+    setRescheduleInput(localFormatted);
+  };
+
+  const submitReschedule = async () => {
+    if (!rescheduleTarget) return;
+    const parsed = new Date(rescheduleInput.trim().replace(" ", "T"));
+    if (Number.isNaN(parsed.getTime())) {
+      dialog.alert({
+        title: "Invalid date/time",
+        message: "Enter date and time as YYYY-MM-DD HH:MM (e.g. 2026-12-10 10:00).",
+        tone: "warning",
+      });
+      return;
+    }
+    setRescheduling(true);
+    try {
+      await api.rescheduleMyAppointment(rescheduleTarget.id, {
+        start_at: parsed.toISOString(),
+      });
+      setRescheduleTarget(null);
+      await load();
+      dialog.alert({
+        title: "Booking rescheduled",
+        message: `Moved to ${parsed.toLocaleString()}.`,
+        tone: "success",
+      });
+    } catch (e: any) {
+      dialog.alert({
+        title: "Unable to reschedule",
+        message: e?.response?.data?.message || "Please choose another open slot.",
+        tone: "danger",
+      });
+    } finally {
+      setRescheduling(false);
     }
   };
 
@@ -188,6 +235,8 @@ export default function BookingsScreen({ navigation }: any) {
           <Ionicons name="add-circle" size={30} color={SF_COLORS.blue} />
         </TouchableOpacity>
       </View>
+
+      <ErrorBanner message={loadError} onRetry={() => void load()} />
 
       <View style={styles.tabs}>
         <TouchableOpacity
@@ -318,9 +367,14 @@ export default function BookingsScreen({ navigation }: any) {
                 </Text>
                 {["requested", "confirmed"].includes(a.status) &&
                 !a.repair_job ? (
-                  <TouchableOpacity onPress={() => cancel(a.id)}>
-                    <Text style={styles.cancel}>Cancel booking</Text>
-                  </TouchableOpacity>
+                  <View style={styles.actionRow}>
+                    <TouchableOpacity onPress={() => openReschedule(a)}>
+                      <Text style={styles.reschedule}>Reschedule</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => cancel(a.id)}>
+                      <Text style={styles.cancel}>Cancel</Text>
+                    </TouchableOpacity>
+                  </View>
                 ) : a.repair_job && a.status !== "completed" ? (
                   <Text style={styles.checkedInTag}>
                     Checked in · {a.repair_job.job_number}
@@ -338,6 +392,50 @@ export default function BookingsScreen({ navigation }: any) {
       >
         <Text style={styles.primaryText}>＋ Book a service</Text>
       </TouchableOpacity>
+
+      <Modal
+        visible={Boolean(rescheduleTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!rescheduling) setRescheduleTarget(null);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Reschedule booking</Text>
+            <Text style={styles.modalSub}>
+              Enter your new preferred date & time (YYYY-MM-DD HH:MM). Changes within 2 hours of start must be handled by the shop.
+            </Text>
+            <TextInput
+              value={rescheduleInput}
+              onChangeText={setRescheduleInput}
+              placeholder="2026-12-10 10:00"
+              placeholderTextColor="#94A3B8"
+              style={styles.modalInput}
+              autoCapitalize="none"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                disabled={rescheduling}
+                onPress={() => setRescheduleTarget(null)}
+                style={styles.modalCancelBtn}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={rescheduling}
+                onPress={submitReschedule}
+                style={styles.modalSaveBtn}
+              >
+                <Text style={styles.modalSaveText}>
+                  {rescheduling ? "Saving..." : "Confirm slot"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -464,7 +562,53 @@ const styles = StyleSheet.create({
     borderTopColor: "#F1F5F9",
   },
   ref: { ...SF_TYPE.mono, color: SF_COLORS.muted },
+  actionRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+  reschedule: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
   cancel: { ...SF_TYPE.buttonSmall, color: SF_COLORS.danger },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+  },
+  modalTitle: { ...SF_TYPE.sectionTitle, color: SF_COLORS.text },
+  modalSub: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 6 },
+  modalInput: {
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    borderRadius: 10,
+    backgroundColor: "#F8FAFC",
+    padding: 12,
+    color: SF_COLORS.text,
+    ...SF_TYPE.input,
+  },
+  modalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 18,
+  },
+  modalCancelBtn: {
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  modalCancelText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.muted },
+  modalSaveBtn: {
+    backgroundColor: SF_COLORS.blue,
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  modalSaveText: { ...SF_TYPE.buttonSmall, color: "#FFFFFF" },
   empty: {
     alignItems: "center",
     backgroundColor: SF_COLORS.card,

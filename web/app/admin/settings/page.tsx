@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import { getErrorMessage, type ClosedDay, type OperatingHour } from "@/lib/types";
 import StaffFrame from "@/components/StaffFrame";
 import SuccessModal from "@/components/SuccessModal";
 
@@ -15,7 +16,7 @@ const days = [
   "Sunday",
 ];
 const dayNumber = (index: number) => (index === 6 ? 0 : index + 1);
-const defaults = (index: number) => ({
+const defaults = (index: number): OperatingHour => ({
   day_of_week: dayNumber(index),
   open_time: "08:00",
   close_time: "17:00",
@@ -24,8 +25,8 @@ const defaults = (index: number) => ({
 });
 
 export default function OperatingHoursPage() {
-  const [hours, setHours] = useState<any[]>([]);
-  const [closed, setClosed] = useState<any[]>([]);
+  const [hours, setHours] = useState<OperatingHour[]>([]);
+  const [closed, setClosed] = useState<ClosedDay[]>([]);
   const [draftClosed, setDraftClosed] = useState<{
     date: string;
     reason: string;
@@ -49,21 +50,25 @@ export default function OperatingHoursPage() {
       setHours(weekly);
       setClosed(closures);
       setDraftClosed(null);
-    } catch (e: any) {
-      setError(
-        e?.response?.data?.message || "Unable to load the operating calendar.",
-      );
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to load the operating calendar."));
     } finally {
       setLoading(false);
     }
   };
   useEffect(() => {
-    load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
-  const rowFor = (index: number) =>
+  const rowFor = (index: number): OperatingHour =>
     hours.find((row) => row.day_of_week === dayNumber(index)) ||
     defaults(index);
-  const updateRow = (index: number, patch: any) =>
+  const updateRow = (index: number, patch: Partial<OperatingHour>) =>
     setHours((current) => [
       ...current.filter((row) => row.day_of_week !== dayNumber(index)),
       { ...rowFor(index), ...patch },
@@ -115,10 +120,9 @@ export default function OperatingHoursPage() {
       if (draftClosed) await staffApi.addClosedDay(draftClosed);
       await load();
       setSuccess("Operating calendar published.");
-    } catch (e: any) {
+    } catch (e: unknown) {
       setError(
-        e?.response?.data?.message ||
-          "Unable to publish the operating calendar.",
+        getErrorMessage(e, "Unable to publish the operating calendar."),
       );
     } finally {
       setSaving(false);
@@ -139,8 +143,8 @@ export default function OperatingHoursPage() {
       await staffApi.removeClosedDay(id);
       setSuccess("Closed date removed.");
       await load();
-    } catch (e: any) {
-      setError(e?.response?.data?.message || "Unable to remove closed date.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Unable to remove closed date."));
     } finally {
       setRemoving(null);
     }
@@ -359,7 +363,7 @@ export default function OperatingHoursPage() {
                 </div>
               ))}
               <p className="mt-4 text-xs leading-5 text-slate-500">
-                Preview uses Monday's published hours and capacity. Closed dates
+                Preview uses Monday&apos;s published hours and capacity. Closed dates
                 override the weekly schedule.
               </p>
             </section>

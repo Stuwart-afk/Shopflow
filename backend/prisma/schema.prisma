@@ -11,9 +11,10 @@ model User {
   name          String
   email         String   @unique
   password_hash String   @map("password_hash")
-  role          String   @default("customer")
-  is_active     Boolean  @default(true)
-  created_at    DateTime @default(now()) @map("created_at")
+  role            String   @default("customer")
+  is_active       Boolean  @default(true)
+  expo_push_token String?  @map("expo_push_token")
+  created_at      DateTime @default(now()) @map("created_at")
   updated_at    DateTime @updatedAt @map("updated_at")
 
   customer                     Customer?

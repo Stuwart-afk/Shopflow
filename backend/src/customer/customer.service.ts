@@ -1,10 +1,14 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCustomerDto } from './dto/create-customer.dto.js';
+import { CreateWalkInDto } from './dto/create-walk-in.dto.js';
 
 @Injectable()
 export class CustomerService {
@@ -100,9 +104,95 @@ export class CustomerService {
       });
       const profile = await tx.customer.update({
         where: { user_id: userId },
-        data: { ...(dto.phone === undefined ? {} : { phone: dto.phone }) },
+        data: dto.phone === undefined ? {} : { phone: dto.phone },
       });
       return { ...user, phone: profile.phone };
+    });
+  }
+
+  async createWalkInCustomer(actorId: string, dto: CreateWalkInDto) {
+    const email = dto.email.toLowerCase().trim();
+    const plate = dto.plate_number.trim().toUpperCase();
+    const name = dto.name.trim();
+
+    const existingUser = await this.prisma.user.findUnique({
+      where: { email },
+      include: { customer: true },
+    });
+    if (existingUser && existingUser.role !== 'customer') {
+      throw new BadRequestException(
+        'This email belongs to a staff account and cannot be used for a walk-in customer',
+      );
+    }
+
+    const existingVehicle = await this.prisma.vehicle.findUnique({
+      where: { plate_number: plate },
+    });
+    if (
+      existingVehicle &&
+      (!existingUser?.customer ||
+        existingVehicle.customer_id !== existingUser.customer.id)
+    ) {
+      throw new ConflictException(
+        `A vehicle with plate number ${plate} is already registered to another customer`,
+      );
+    }
+
+    const tempHash = await bcrypt.hash(randomBytes(16).toString('hex'), 10);
+
+    return this.prisma.$transaction(async (tx) => {
+      let customerId = existingUser?.customer?.id;
+      if (!customerId) {
+        const user =
+          existingUser ??
+          (await tx.user.create({
+            data: {
+              name,
+              email,
+              password_hash: tempHash,
+              role: 'customer',
+            },
+          }));
+        const createdCustomer = await tx.customer.create({
+          data: {
+            user_id: user.id,
+            phone: dto.phone?.trim() || null,
+          },
+        });
+        customerId = createdCustomer.id;
+      }
+
+      const vehicle =
+        existingVehicle ??
+        (await tx.vehicle.create({
+          data: {
+            customer_id: customerId,
+            plate_number: plate,
+            make: dto.make.trim(),
+            model: dto.model.trim(),
+            year: dto.year,
+          },
+        }));
+
+      const customer = await tx.customer.findUnique({
+        where: { id: customerId },
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+          vehicles: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'walk_in_customer_created',
+          entity_type: 'customer',
+          entity_id: customerId,
+          details: JSON.stringify({ name, email, plate_number: plate }),
+        },
+      });
+
+      return { customer, vehicle };
     });
   }
 }

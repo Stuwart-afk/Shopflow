@@ -27,6 +27,10 @@ export class OperationsService {
       onHold,
       ready,
       completed,
+      openHoursCount,
+      activeServiceCount,
+      submittedEstimates,
+      qcAttempts,
     ] = await Promise.all([
       this.prisma.appointment.count(),
       this.prisma.repairJob.count({
@@ -37,7 +41,28 @@ export class OperationsService {
       this.prisma.repairJob.count({ where: { status: 'on_hold' } }),
       this.prisma.repairJob.count({ where: { status: 'ready_for_pickup' } }),
       this.prisma.repairJob.count({ where: { status: 'delivered' } }),
+      this.prisma.operatingHour.count({ where: { is_closed: false } }),
+      this.prisma.service.count({ where: { is_active: true } }),
+      this.prisma.repairEstimate.findMany({
+        select: { status: true, total_amount: true },
+      }),
+      this.prisma.qualityInspectionAttempt.findMany({
+        where: { attempt_number: 1, status: 'submitted' },
+        select: { outcome: true },
+      }),
     ]);
+
+    const approvedEstimates = submittedEstimates.filter(
+      (e) => e.status === 'approved',
+    );
+    const approvalConversionRate = submittedEstimates.length
+      ? Math.round((approvedEstimates.length / submittedEstimates.length) * 100)
+      : 0;
+    const passedFirstQc = qcAttempts.filter((q) => q.outcome === 'passed');
+    const qcFirstPassRate = qcAttempts.length
+      ? Math.round((passedFirstQc.length / qcAttempts.length) * 100)
+      : 0;
+
     return {
       appointments,
       openJobs,
@@ -46,6 +71,10 @@ export class OperationsService {
       onHold,
       readyForPickup: ready,
       completedJobs: completed,
+      hasOperatingHours: openHoursCount > 0,
+      activeServiceCount,
+      approvalConversionRate,
+      qcFirstPassRate,
     };
   }
 
@@ -427,6 +456,28 @@ export class OperationsService {
       if (activeAdminCount <= 1) {
         throw new BadRequestException(
           'At least one active administrator must remain',
+        );
+      }
+    }
+
+    if (
+      target.is_active &&
+      data.is_active === false &&
+      (target.role === 'mechanic' || target.role === 'vehicle_inspector')
+    ) {
+      const activeAssignedCount = await this.prisma.repairJob.count({
+        where: {
+          ...(target.role === 'mechanic'
+            ? { assigned_mechanic_id: id }
+            : { assigned_inspector_id: id }),
+          status: { notIn: ['delivered', 'cancelled'] },
+        },
+      });
+      if (activeAssignedCount > 0) {
+        const label =
+          target.role === 'mechanic' ? 'mechanic' : 'vehicle inspector';
+        throw new BadRequestException(
+          `This ${label} still has ${activeAssignedCount} active repair job(s). Reassign them before deactivating.`,
         );
       }
     }

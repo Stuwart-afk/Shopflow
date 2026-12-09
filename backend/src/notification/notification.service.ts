@@ -1,9 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MailService } from './mail.service.js';
 
 @Injectable()
 export class NotificationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly mailService?: MailService,
+  ) {}
 
   listMine(userId: string) {
     return this.prisma.notification.findMany({
@@ -22,5 +26,99 @@ export class NotificationService {
       where: { id },
       data: { read_at: new Date() },
     });
+  }
+
+  async markAllRead(userId: string) {
+    const result = await this.prisma.notification.updateMany({
+      where: { user_id: userId, read_at: null },
+      data: { read_at: new Date() },
+    });
+    return { updated: result.count };
+  }
+
+  async registerPushToken(userId: string, token: string) {
+    const cleaned = token.trim();
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { expo_push_token: cleaned || null },
+    });
+    return { registered: Boolean(cleaned) };
+  }
+
+  async notifyUser(
+    userId: string,
+    type: string,
+    message: string,
+    options?: {
+      emailSubject?: string;
+      emailText?: string;
+      pushTitle?: string;
+      data?: Record<string, unknown>;
+    },
+  ) {
+    const notification = await this.prisma.notification.create({
+      data: { user_id: userId, type, message },
+    });
+
+    if (this.mailService) {
+      const recipient = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, name: true, expo_push_token: true },
+      });
+      if (recipient) {
+        if (options?.emailSubject) {
+          void this.mailService.sendMail({
+            to: recipient.email,
+            subject: options.emailSubject,
+            text:
+              options.emailText ??
+              `Hello ${recipient.name},\n\n${message}\n\n— ShopFlow Workshop`,
+          });
+        }
+        if (recipient.expo_push_token) {
+          void this.mailService.sendExpoPush(
+            recipient.expo_push_token,
+            options?.pushTitle ?? 'ShopFlow Update',
+            message,
+            options?.data,
+          );
+        }
+      }
+    }
+
+    return notification;
+  }
+
+  async notifyRoles(
+    roles: string[],
+    type: string,
+    message: string,
+    pushTitle = 'ShopFlow Staff Alert',
+  ) {
+    const staffUsers = await this.prisma.user.findMany({
+      where: { role: { in: roles }, is_active: true },
+      select: { id: true, expo_push_token: true },
+    });
+    if (!staffUsers.length) return;
+
+    await this.prisma.notification.createMany({
+      data: staffUsers.map((user) => ({
+        user_id: user.id,
+        type,
+        message,
+      })),
+    });
+
+    if (this.mailService) {
+      for (const staff of staffUsers) {
+        if (staff.expo_push_token) {
+          void this.mailService.sendExpoPush(
+            staff.expo_push_token,
+            pushTitle,
+            message,
+          );
+        }
+      }
+    }
   }
 }
