@@ -4,13 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
 import api from "@/lib/api";
+import { getErrorMessage, type RepairJob } from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
 type InspectorTab = "initial" | "quality" | "completed";
 
 export default function InspectorDashboard() {
-  const [jobs, setJobs] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<RepairJob[]>([]);
   const [tab, setTab] = useState<InspectorTab>("initial");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -19,13 +20,17 @@ export default function InspectorDashboard() {
     if (!silent) setLoading(true);
     try {
       if (!silent) setError("");
-      const response = await api.get("/repair-jobs/inspector-assigned");
+      const response = await api.get<RepairJob[]>(
+        "/repair-jobs/inspector-assigned",
+      );
       setJobs(response.data || []);
-    } catch (requestError: any) {
+    } catch (requestError: unknown) {
       if (!silent) {
         setError(
-          requestError.response?.data?.message ||
+          getErrorMessage(
+            requestError,
             "Unable to load assigned inspections.",
+          ),
         );
       }
     } finally {
@@ -36,7 +41,13 @@ export default function InspectorDashboard() {
   useRealtimeSync(() => load(true), ["repair_jobs"]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
   const initialJobs = useMemo(
