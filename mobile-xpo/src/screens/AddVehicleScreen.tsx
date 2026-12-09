@@ -11,9 +11,8 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_URL } from '../config';
+import { api } from '../api';
+import { authStorage } from '../lib/authStorage';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
 import { useDialog } from '../components/DialogProvider';
 
@@ -75,7 +74,11 @@ export default function AddVehicleScreen({ navigation }: any) {
     setLoading(true);
 
     try {
-      const token = await AsyncStorage.getItem('access_token');
+      const token = await authStorage.getToken();
+      if (!token) {
+        navigation.replace('Login');
+        return;
+      }
 
       // Build the data object to send to the backend.
       // The backend expects: plate_number, make, model, year, odometer
@@ -91,9 +94,7 @@ export default function AddVehicleScreen({ navigation }: any) {
         vehicleData.odometer = parseFloat(odometer);
       }
 
-      await axios.post(`${API_URL}/vehicle`, vehicleData, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.createVehicle(vehicleData);
 
       // Success! Go back to the Vehicles tab.
       // useFocusEffect in VehiclesScreen will automatically
