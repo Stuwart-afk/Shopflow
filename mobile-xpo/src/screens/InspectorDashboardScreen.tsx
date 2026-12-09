@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -6,11 +6,17 @@ import {
   SafeAreaView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
+import { authStorage } from "../lib/authStorage";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
+import ErrorBanner from "../components/ErrorBanner";
+
+type InspectorTab = "initial" | "quality" | "history";
 
 const statusLabels: Record<string, string> = {
   completed_for_quality_check: "Quality inspection pending",
@@ -21,6 +27,7 @@ const statusLabels: Record<string, string> = {
 
 export default function InspectorDashboardScreen({ navigation }: any) {
   const [jobs, setJobs] = useState<any[]>([]);
+  const [tab, setTab] = useState<InspectorTab>("initial");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -38,9 +45,44 @@ export default function InspectorDashboardScreen({ navigation }: any) {
   };
   useFocusEffect(
     useCallback(() => {
-      load();
+      void load();
     }, []),
   );
+
+  const signOut = async () => {
+    await authStorage.clearSession();
+    navigation.replace("Login");
+  };
+
+  const initialJobs = useMemo(
+    () =>
+      jobs.filter(
+        (job) =>
+          ["received", "inspection"].includes(job.status) ||
+          job.inspection_report?.status !== "submitted",
+      ),
+    [jobs],
+  );
+  const qualityJobs = useMemo(
+    () =>
+      jobs.filter(
+        (job) =>
+          ["completed_for_quality_check", "quality_check"].includes(job.status) ||
+          (job.status === "in_progress" &&
+            job.quality_inspections?.[0]?.outcome === "failed"),
+      ),
+    [jobs],
+  );
+  const historyJobs = useMemo(
+    () =>
+      jobs.filter((job) =>
+        ["ready_for_pickup", "delivered"].includes(job.status),
+      ),
+    [jobs],
+  );
+  const visibleJobs =
+    tab === "initial" ? initialJobs : tab === "quality" ? qualityJobs : historyJobs;
+
   if (loading)
     return (
       <SafeAreaView style={styles.center}>
@@ -49,14 +91,50 @@ export default function InspectorDashboardScreen({ navigation }: any) {
     );
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.kicker}>VEHICLE INSPECTOR</Text>
-      <Text style={styles.title}>Assigned inspections</Text>
-      <Text style={styles.subtitle}>Your assigned repair jobs only</Text>
+      <View style={styles.topHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.kicker}>VEHICLE INSPECTOR</Text>
+          <Text style={styles.title}>Assigned inspections</Text>
+          <Text style={styles.subtitle}>Initial diagnostics & final quality checks</Text>
+        </View>
+        <TouchableOpacity style={styles.signOutBtn} onPress={() => void signOut()}>
+          <Ionicons name="log-out-outline" size={16} color={SF_COLORS.danger} />
+          <Text style={styles.signOutText}>Sign out</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.tabRow}>
+        {(
+          [
+            ["initial", `Initial (${initialJobs.length})`],
+            ["quality", `Final QC (${qualityJobs.length})`],
+            ["history", `History (${historyJobs.length})`],
+          ] as const
+        ).map(([key, label]) => (
+          <TouchableOpacity
+            key={key}
+            style={[styles.tabPill, tab === key && styles.tabPillActive]}
+            onPress={() => setTab(key)}
+          >
+            <Text
+              style={[
+                styles.tabPillText,
+                tab === key && styles.tabPillTextActive,
+              ]}
+            >
+              {label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       {error ? (
-        <Text style={styles.error}>{error}</Text>
+        <View style={{ paddingTop: 12 }}>
+          <ErrorBanner message={error} onRetry={() => void load(true)} />
+        </View>
       ) : (
         <FlatList
-          data={jobs}
+          data={visibleJobs}
           keyExtractor={(item) => item.id}
           refreshControl={
             <RefreshControl
@@ -145,6 +223,54 @@ const styles = StyleSheet.create({
   },
   title: { color: "#0F172A", ...SF_TYPE.heroTitle, fontFamily: SF_FONTS.extrabold, marginTop: 8 },
   subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 6 },
+  topHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  signOutBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: 10,
+    backgroundColor: "#FFF1F2",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  signOutText: {
+    ...SF_TYPE.buttonSmall,
+    color: SF_COLORS.danger,
+  },
+  tabRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 16,
+    marginBottom: 4,
+  },
+  tabPill: {
+    flex: 1,
+    alignItems: "center",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    backgroundColor: "#FFFFFF",
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+  },
+  tabPillActive: {
+    backgroundColor: SF_COLORS.blue,
+    borderColor: SF_COLORS.blue,
+  },
+  tabPillText: {
+    ...SF_TYPE.caption,
+    fontFamily: SF_FONTS.bold,
+    color: SF_COLORS.muted,
+  },
+  tabPillTextActive: {
+    color: "#FFFFFF",
+  },
   list: { paddingTop: 24, paddingBottom: 24 },
   card: {
     backgroundColor: "#FFF",
