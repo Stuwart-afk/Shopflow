@@ -131,21 +131,40 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   };
 
   const decideAll = (decision: "approved" | "rejected") => {
+    const pendingItems = items.filter(
+      (i: any) => !i.decision || i.decision === "pending",
+    );
+    const hasPriorDecisions = pendingItems.length < items.length;
     dialog.confirm({
       title:
         decision === "approved"
-          ? "Approve entire estimate?"
+          ? hasPriorDecisions
+            ? "Approve remaining pending items?"
+            : "Approve entire estimate?"
           : "Reject entire estimate?",
       message:
         decision === "approved"
-          ? "This approves all items in the current revision so repair scheduling can proceed."
+          ? hasPriorDecisions
+            ? "This approves only the remaining pending items and keeps your earlier item choices."
+            : "This approves all items in the current revision so repair scheduling can proceed."
           : "The workshop will not perform any work until a revised estimate is discussed.",
-      confirmLabel: decision === "approved" ? "Approve all" : "Reject all",
+      confirmLabel:
+        decision === "approved"
+          ? hasPriorDecisions
+            ? "Approve pending"
+            : "Approve all"
+          : "Reject all",
       tone: decision === "rejected" ? "danger" : "info",
       onConfirm: async () => {
         setSavingId("all");
         try {
-          await api.decideEstimate(job.id, decision);
+          if (decision === "approved" && hasPriorDecisions) {
+            for (const pendingItem of pendingItems) {
+              await api.decideEstimateItem(job.id, pendingItem.id, "approved");
+            }
+          } else {
+            await api.decideEstimate(job.id, decision);
+          }
           await load();
         } catch (e: any) {
           dialog.alert({
@@ -189,6 +208,9 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   }
 
   const estimateMeta = statusMeta(estimate.status);
+  const canDecide =
+    job.status === "awaiting_approval" && estimate.status === "sent";
+  const proposedTotal = currentRevision?.total_amount ?? estimate.total_amount;
 
   return (
     <View style={styles.screen}>
@@ -278,7 +300,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
                 </Text>
               </View>
 
-              {isPending ? (
+              {isPending && canDecide ? (
                 <View style={styles.decisionRow}>
                   <TouchableOpacity
                     disabled={isBusy}
@@ -347,12 +369,12 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
           <View style={styles.grandRow}>
             <Text style={styles.grandLabel}>Full proposed estimate</Text>
             <Text style={styles.grandVal}>
-              {formatPeso(estimate.total_amount)}
+              {formatPeso(proposedTotal)}
             </Text>
           </View>
         </View>
 
-        {estimate.status === "sent" && totals.pendingCount > 0 ? (
+        {canDecide && totals.pendingCount > 0 ? (
           <View style={styles.bulkActions}>
             <TouchableOpacity
               disabled={savingId !== null}
