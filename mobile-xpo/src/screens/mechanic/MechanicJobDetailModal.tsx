@@ -24,6 +24,14 @@ import {
 import MechanicWorkModal from "./MechanicWorkModal";
 import MechanicNotesModal from "./MechanicNotesModal";
 import MechanicQcHandoffModal from "./MechanicQcHandoffModal";
+import VehicleHistoryModal from "../../components/VehicleHistoryModal";
+
+const HOLD_PRESETS = [
+  "Waiting for parts",
+  "Awaiting extra estimate approval",
+  "Bay / lift needed",
+  "Complex tear-down / diagnostics",
+] as const;
 
 type Props = {
   visible: boolean;
@@ -43,6 +51,9 @@ export default function MechanicJobDetailModal({
   const dialog = useDialog();
   const [showFindings, setShowFindings] = useState(false);
   const [showExcluded, setShowExcluded] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [holdModalOpen, setHoldModalOpen] = useState(false);
+  const [holdReason, setHoldReason] = useState<string>(HOLD_PRESETS[0]);
   const [showHistory, setShowHistory] = useState(false);
   const [workOpen, setWorkOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -93,16 +104,26 @@ export default function MechanicJobDetailModal({
 
   const startWork = () => transitionStatus("in_progress", "Unable to start work");
   const pauseWork = () => {
-    dialog.confirm({
-      title: "Pause work (On hold)?",
-      message:
-        "Use On hold when waiting for parts, special tools, or advisor clarification.",
-      confirmLabel: "Put on hold",
-      tone: "info",
-      onConfirm: () => {
-        void transitionStatus("on_hold", "Unable to put job on hold");
-      },
-    });
+    setHoldReason(HOLD_PRESETS[0]);
+    setHoldModalOpen(true);
+  };
+  const confirmPauseWork = async () => {
+    setHoldModalOpen(false);
+    try {
+      setStarting(true);
+      await api.addRepairNote(
+        job.id,
+        `Job paused (On hold): ${holdReason}`,
+        "internal",
+      );
+      await transitionStatus("on_hold", "Unable to put job on hold");
+    } catch (e: any) {
+      dialog.alert(
+        e?.response?.data?.message || "Unable to put job on hold",
+      );
+    } finally {
+      setStarting(false);
+    }
   };
 
   return (
@@ -215,7 +236,28 @@ export default function MechanicJobDetailModal({
 
           {/* Complaint & findings */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Customer concern</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+              <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Customer concern</Text>
+              {job.vehicle_id ? (
+                <TouchableOpacity
+                  onPress={() => setHistoryOpen(true)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    backgroundColor: "#EFF6FF",
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                  }}
+                >
+                  <Ionicons name="time-outline" size={14} color={SF_COLORS.blue} />
+                  <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 12, color: SF_COLORS.blue }}>
+                    Vehicle history
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
             <Text style={styles.body}>
               {job.complaint || "No customer concern recorded."}
             </Text>
@@ -536,6 +578,103 @@ export default function MechanicJobDetailModal({
           onDoneToToday();
         }}
       />
+      <VehicleHistoryModal
+        visible={historyOpen}
+        vehicleId={job.vehicle_id}
+        vehicleTitle={`${job.vehicle?.make || ""} ${job.vehicle?.model || ""} · ${job.vehicle?.plate_number || ""}`}
+        onClose={() => setHistoryOpen(false)}
+      />
+      <Modal
+        visible={holdModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setHoldModalOpen(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(15, 23, 42, 0.55)",
+            justifyContent: "center",
+            padding: 20,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: "#FFFFFF",
+              borderRadius: 16,
+              padding: 18,
+              gap: 10,
+            }}
+          >
+            <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 17, color: SF_COLORS.text }}>
+              Pause work (On hold)
+            </Text>
+            <Text style={{ ...SF_TYPE.secondary, color: SF_COLORS.muted }}>
+              Select a quick reason to notify the advisor:
+            </Text>
+            <View style={{ gap: 8, marginTop: 4 }}>
+              {HOLD_PRESETS.map((preset) => {
+                const active = holdReason === preset;
+                return (
+                  <TouchableOpacity
+                    key={preset}
+                    onPress={() => setHoldReason(preset)}
+                    style={{
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: active ? SF_COLORS.blue : SF_COLORS.border,
+                      backgroundColor: active ? "#EFF6FF" : "#F8FAFC",
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontFamily: active ? SF_FONTS.bold : SF_FONTS.medium,
+                        fontSize: 13,
+                        color: active ? SF_COLORS.blue : SF_COLORS.text,
+                      }}
+                    >
+                      {preset}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
+              <TouchableOpacity
+                onPress={() => setHoldModalOpen(false)}
+                style={{
+                  flex: 1,
+                  alignItems: "center",
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: SF_COLORS.border,
+                  paddingVertical: 11,
+                }}
+              >
+                <Text style={{ fontFamily: SF_FONTS.bold, color: SF_COLORS.text }}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => void confirmPauseWork()}
+                style={{
+                  flex: 1,
+                  alignItems: "center",
+                  borderRadius: 10,
+                  backgroundColor: "#B45309",
+                  paddingVertical: 11,
+                }}
+              >
+                <Text style={{ fontFamily: SF_FONTS.bold, color: "#FFFFFF" }}>
+                  Put on hold
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 }
