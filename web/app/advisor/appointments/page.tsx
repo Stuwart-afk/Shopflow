@@ -7,8 +7,10 @@ import {
   getErrorMessage,
   type Appointment,
   type Customer,
+  type OperatingHour,
   type RepairJob,
   type Service,
+  type StaffUser,
 } from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
@@ -67,6 +69,8 @@ export default function AdvisorAppointments() {
   const [jobs, setJobs] = useState<RepairJob[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [services, setServices] = useState<Service[]>([]);
+  const [mechanics, setMechanics] = useState<StaffUser[]>([]);
+  const [operatingHours, setOperatingHours] = useState<OperatingHour[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -90,16 +94,20 @@ export default function AdvisorAppointments() {
     if (!silent) setLoading(true);
     try {
       if (!silent) setError("");
-      const [appointmentData, jobData, customerData, serviceData] = await Promise.all([
+      const [appointmentData, jobData, customerData, serviceData, mechanicData, settingsData] = await Promise.all([
         staffApi.appointments(),
         staffApi.repairJobs(),
         staffApi.customers(),
         staffApi.servicesActive(),
+        staffApi.mechanics(),
+        staffApi.bookingSettings(),
       ]);
       setAppointments(appointmentData);
       setJobs(jobData);
       setCustomers(customerData);
       setServices(serviceData);
+      setMechanics(mechanicData);
+      setOperatingHours(settingsData.operating_hours || []);
     } catch (e: unknown) {
       if (!silent) {
         setError(getErrorMessage(e, "Unable to load appointments."));
@@ -526,11 +534,117 @@ export default function AdvisorAppointments() {
                   </span>
                 </div>
 
-                {selected.status === "requested" && (
-                  <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                    This booking is a <b>request</b> only. Confirm the slot to allow repair-job creation.
-                  </div>
-                )}
+                {selected.status === "requested" && (() => {
+                  const targetStart = new Date(selected.start_at);
+                  const targetEnd = new Date(selected.end_at);
+                  const targetDay = dateKey(targetStart);
+                  const isToday = targetDay === dateKey(new Date());
+                  const dayRule = operatingHours.find(
+                    (h) => h.day_of_week === targetStart.getDay(),
+                  );
+                  const capacity = dayRule?.capacity ?? 4;
+                  const overlappingConfirmed = appointments.filter(
+                    (a) =>
+                      a.id !== selected.id &&
+                      a.status === "confirmed" &&
+                      new Date(a.start_at) < targetEnd &&
+                      new Date(a.end_at) > targetStart,
+                  ).length;
+                  const dayConfirmed = appointments.filter(
+                    (a) =>
+                      a.id !== selected.id &&
+                      a.status === "confirmed" &&
+                      dateKey(a.start_at) === targetDay,
+                  ).length;
+                  const activeInShop = jobs.filter(
+                    (j) =>
+                      !["ready_for_pickup", "delivered", "cancelled"].includes(
+                        j.status,
+                      ),
+                  );
+                  const activeCarryover = isToday
+                    ? activeInShop.filter((j) => {
+                        const appt = appointments.find(
+                          (a) => a.id === j.appointment_id,
+                        );
+                        return !(
+                          appt &&
+                          appt.status === "confirmed" &&
+                          new Date(appt.start_at) < targetEnd &&
+                          new Date(appt.end_at) > targetStart
+                        );
+                      }).length
+                    : 0;
+                  const activeMechanics = mechanics.filter(
+                    (m) => m.is_active !== false,
+                  );
+                  const busyMechanicIds = new Set(
+                    jobs
+                      .filter((j) => j.status === "in_progress")
+                      .map((j) => j.assigned_mechanic_id)
+                      .filter(Boolean),
+                  );
+                  const freeMechanics = Math.max(
+                    0,
+                    activeMechanics.length - busyMechanicIds.size,
+                  );
+                  const slotUsed = overlappingConfirmed + activeCarryover;
+                  const slotFull = slotUsed >= capacity;
+                  const onHoldCount = jobs.filter(
+                    (j) => j.status === "on_hold",
+                  ).length;
+                  const closeTimeStr = dayRule?.close_time || "17:00";
+                  const [closeH, closeM] = closeTimeStr.split(":").map(Number);
+                  const closingMin = (closeH || 17) * 60 + (closeM || 0);
+                  const endMin =
+                    targetStart.getHours() * 60 +
+                    targetStart.getMinutes() +
+                    Number(selected.service?.estimated_duration_minutes || 60);
+                  const fitsBeforeClose = endMin <= closingMin && freeMechanics > 0 && !slotFull;
+                  return (
+                    <div className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+                      <div>
+                        This booking is a <b>request</b> only. Check workshop
+                        workload below before confirming.
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 border-t border-amber-200/80 pt-2">
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase text-amber-700">
+                            Slot capacity
+                          </span>
+                          <b className={slotFull ? "text-red-700" : ""}>
+                            {slotUsed} / {capacity} used
+                          </b>
+                          <span className="block text-[11px] text-amber-800">
+                            {dayConfirmed} confirmed on this day
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase text-amber-700">
+                            Mechanics {isToday ? "(live)" : "(team)"}
+                          </span>
+                          <b>
+                            {freeMechanics} free / {activeMechanics.length}{" "}
+                            active
+                          </b>
+                          <span className="block text-[11px] text-amber-800">
+                            {activeInShop.length} active · {onHoldCount} on hold
+                          </span>
+                        </div>
+                      </div>
+                      <div className="border-t border-amber-200/80 pt-2 text-[11px] font-semibold">
+                        Same-day outlook:{" "}
+                        <span className={fitsBeforeClose ? "text-emerald-800" : "text-red-700"}>
+                          {slotFull
+                            ? "Slot at capacity — reschedule or free a slot first."
+                            : fitsBeforeClose
+                              ? `Fits before ${closeTimeStr} closing.`
+                              : "Tight workload — confirm only if team can absorb."}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="mt-4 space-y-2.5 rounded-xl bg-slate-50 p-4 text-xs">
                   <DetailRow label="Customer email" value={selected.customer?.user?.email || "—"} />
