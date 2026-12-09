@@ -483,6 +483,8 @@ function makeStatusHarness(options: any = {}) {
       create: vi.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'history-1', ...data })),
     },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
+    jobNote: { create: vi.fn().mockResolvedValue({}) },
+    qualityInspectionAttempt: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     repairEstimate: {
       findUnique: vi.fn().mockResolvedValue({ revisions: [currentRevision] }),
     },
@@ -636,10 +638,20 @@ describe('Phase 9 mechanic execution workflow', () => {
       updatedStatus: 'in_progress',
     });
     await legacyHarness.service.updateStatus(
-      'advisor-1', 'service_advisor', 'job-1', { status: 'in_progress' },
+      'advisor-1', 'service_advisor', 'job-1', { status: 'in_progress', reason: 'Re-check brake line routing' },
     );
     expect(legacyHarness.tx.auditLog.create.mock.calls[0][0].data.action)
       .toBe('repair_returned_to_work');
+    expect(legacyHarness.tx.qualityInspectionAttempt.deleteMany).toHaveBeenCalledWith({
+      where: { repair_job_id: 'job-1', status: 'draft' },
+    });
+    expect(legacyHarness.tx.jobNote.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        repair_job_id: 'job-1',
+        visibility: 'internal',
+        note: 'Returned to mechanic by advisor: Re-check brake line routing',
+      }),
+    });
   });
 });
 
@@ -655,6 +667,7 @@ function makeNoteHarness() {
   };
   const prisma: any = {
     notification: { create: vi.fn() },
+    customer: { findFirst: vi.fn().mockResolvedValue(null) },
     $transaction: vi.fn((callback: any) => callback(tx)),
   };
   return { service: new RepairJobService(prisma), tx, prisma };
@@ -677,6 +690,29 @@ describe('Phase 9 mechanic notes and customer privacy', () => {
     expect(tx.auditLog.create.mock.calls[0][0].data.created_at).toBeInstanceOf(Date);
     expect(tx.auditLog.create.mock.calls[0][0].data.details).toContain(visibility);
     expect(prisma.notification.create).not.toHaveBeenCalled();
+  });
+
+  it('notifies the vehicle owner only for customer-visible notes', async () => {
+    const customerHarness = makeNoteHarness();
+    customerHarness.tx.repairJob.findUnique.mockResolvedValue({
+      id: 'job-1', job_number: 'SF-2026-0001', vehicle_id: 'vehicle-1',
+      status: 'in_progress', assigned_mechanic_id: 'mechanic-new',
+    });
+    customerHarness.prisma.customer.findFirst.mockResolvedValue({ user_id: 'customer-user' });
+    await customerHarness.service.addNote('mechanic-new', 'mechanic', 'job-1', {
+      note: 'Brake pads replaced, road test next.', visibility: 'customer',
+    });
+    expect(customerHarness.prisma.notification.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ user_id: 'customer-user', type: 'repair_message' }),
+    });
+
+    const internalHarness = makeNoteHarness();
+    internalHarness.prisma.customer.findFirst.mockResolvedValue({ user_id: 'customer-user' });
+    await internalHarness.service.addNote('mechanic-new', 'mechanic', 'job-1', {
+      note: 'Internal torque spec reminder.', visibility: 'internal',
+    });
+    expect(internalHarness.prisma.customer.findFirst).not.toHaveBeenCalled();
+    expect(internalHarness.prisma.notification.create).not.toHaveBeenCalled();
   });
 
   it('filters internal notes out of customer-facing repair-job queries', async () => {
@@ -1205,6 +1241,7 @@ describe('RepairJobService partial estimate approval totals', () => {
         findUnique: vi.fn().mockResolvedValue({
           id: 'job-1',
           job_number: 'SF-2026-0009',
+          status: 'awaiting_approval',
           estimate: { id: 'est-1' },
           vehicle: { customer_id: 'cust-1' },
         }),
@@ -1229,5 +1266,55 @@ describe('RepairJobService partial estimate approval totals', () => {
         total_amount: 1500,
       }),
     });
+  });
+
+  it.each(['scheduled', 'in_progress', 'ready_for_pickup', 'delivered'])(
+    'rejects estimate decisions once the job has moved past approval (%s)',
+    async (status) => {
+      const prisma: any = {
+        customer: { findUnique: vi.fn().mockResolvedValue({ id: 'cust-1' }) },
+        repairJob: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'job-1',
+            job_number: 'SF-2026-0009',
+            status,
+            estimate: { id: 'est-1', status: 'approved' },
+            vehicle: { customer_id: 'cust-1' },
+          }),
+        },
+        $transaction: vi.fn(),
+      };
+      const service = new RepairJobService(prisma);
+
+      await expect(
+        service.decideEstimateItem('user-1', 'job-1', {
+          revision_item_id: 'item-1',
+          decision: 'rejected',
+        }),
+      ).rejects.toThrow('awaiting your approval');
+      await expect(
+        service.decideEstimate('user-1', 'job-1', { decision: 'rejected' } as any),
+      ).rejects.toThrow('awaiting your approval');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects new chat messages on closed repair jobs', async () => {
+    const prisma: any = {
+      repairJob: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'job-1',
+          status: 'delivered',
+          vehicle: { customer: { user_id: 'user-1' } },
+        }),
+      },
+      jobNote: { create: vi.fn() },
+    };
+    const service = new RepairJobService(prisma);
+
+    await expect(
+      service.postCustomerThreadMessage('user-1', 'customer', 'job-1', 'Any update?'),
+    ).rejects.toThrow('closed');
+    expect(prisma.jobNote.create).not.toHaveBeenCalled();
   });
 });
