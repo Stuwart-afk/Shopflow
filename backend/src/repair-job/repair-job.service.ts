@@ -1499,11 +1499,24 @@ export class RepairJobService {
             },
           },
         });
-        return delivered;
+        return { delivered, customerUserId: customer.user_id, recipientName, jobNumber: job.job_number };
       })
-      .then((delivered) => {
+      .then(async ({ delivered, customerUserId, recipientName, jobNumber }) => {
         this.realtime?.emit('repair_jobs', 'vehicle_delivered', id);
         this.realtime?.emit('appointments', 'vehicle_delivered', id);
+        if (this.notifications) {
+          await this.notifications
+            .notifyUser(
+              customerUserId,
+              'vehicle_delivered',
+              `Repair job ${jobNumber} has been delivered to ${recipientName} and added to your service history.`,
+              {
+                emailSubject: `ShopFlow Delivery Receipt — ${jobNumber}`,
+                pushTitle: `Vehicle Delivered (${jobNumber})`,
+              },
+            )
+            .catch(() => undefined);
+        }
         return delivered;
       });
   }
@@ -1635,7 +1648,10 @@ export class RepairJobService {
       });
       if (!currentJob) throw new NotFoundException('Repair job not found');
       let hasMechanicRevisionProposal = false;
-      if (currentJob.status === 'on_hold' && typeof tx.jobNote?.findFirst === 'function') {
+      if (
+        currentJob.status === 'on_hold' &&
+        typeof tx.jobNote?.findFirst === 'function'
+      ) {
         const lastRevisionAt = currentJob.estimate?.revisions?.[0]?.created_at;
         const proposalNote = await tx.jobNote.findFirst({
           where: {
@@ -1682,7 +1698,8 @@ export class RepairJobService {
         where: { estimate_id: saved.id },
       });
       const previousRevision =
-        previousRevisions > 0 && typeof tx.estimateRevision.findFirst === 'function'
+        previousRevisions > 0 &&
+        typeof tx.estimateRevision.findFirst === 'function'
           ? await tx.estimateRevision.findFirst({
               where: { estimate_id: saved.id },
               orderBy: { revision_number: 'desc' },
@@ -1838,7 +1855,9 @@ export class RepairJobService {
       }
       const decidedMap = new Map(
         targetItems
-          .filter((i) => !(i.decision === 'approved' && dto.decision === 'rejected'))
+          .filter(
+            (i) => !(i.decision === 'approved' && dto.decision === 'rejected'),
+          )
           .map((i) => [i.id, itemDecision]),
       );
       const effectiveItems = latestRevision.items.map((item) => ({
@@ -1846,20 +1865,28 @@ export class RepairJobService {
         decision: decidedMap.get(item.id) ?? item.decision,
       }));
       const approvedLabor = effectiveItems
-        .filter((item) => item.item_type === 'labor' && item.decision === 'approved')
+        .filter(
+          (item) => item.item_type === 'labor' && item.decision === 'approved',
+        )
         .reduce(
           (sum, item) => sum + Number(item.quantity) * Number(item.unit_price),
           0,
         );
       const approvedParts = effectiveItems
-        .filter((item) => item.item_type === 'part' && item.decision === 'approved')
+        .filter(
+          (item) => item.item_type === 'part' && item.decision === 'approved',
+        )
         .reduce(
           (sum, item) => sum + Number(item.quantity) * Number(item.unit_price),
           0,
         );
-      const hasAnyApproved = effectiveItems.some((i) => i.decision === 'approved');
+      const hasAnyApproved = effectiveItems.some(
+        (i) => i.decision === 'approved',
+      );
       const finalStatus =
-        dto.decision === 'rejected' && hasAnyApproved ? 'approved' : dto.decision;
+        dto.decision === 'rejected' && hasAnyApproved
+          ? 'approved'
+          : dto.decision;
       const updated = await tx.repairEstimate.update({
         where: { repair_job_id: id },
         data: {
@@ -1996,7 +2023,7 @@ export class RepairJobService {
               }),
         },
       });
-      return history;
+      return { history, hasPending, status };
     });
     await this.audit(
       userId,
@@ -2005,10 +2032,12 @@ export class RepairJobService {
       id,
       `${dto.revision_item_id}:${dto.decision}`,
     );
-    await this.notifyActiveAdvisors(
-      `Customer submitted an item decision for repair job ${job.job_number}.`,
-    );
-    return result;
+    if (!result.hasPending) {
+      await this.notifyActiveAdvisors(
+        `Customer finalized estimate response (${result.status}) for repair job ${job.job_number}.`,
+      );
+    }
+    return result.history;
   }
 
   private async notifyActiveAdvisors(message: string) {
