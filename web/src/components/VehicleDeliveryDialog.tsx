@@ -74,7 +74,10 @@ export default function VehicleDeliveryDialog({ job, isSaving, error, onClose, o
           <h2 id="delivery-title" className="mt-2 text-2xl font-bold">Review and record delivery</h2>
           <p className="mt-1 text-sm text-slate-500">{job.job_number} · {job.vehicle?.make} {job.vehicle?.model} · {job.appointment?.customer?.user?.name || "Customer"}</p>
         </div>
-        <button type="button" onClick={onClose} disabled={isSaving} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold disabled:opacity-50">Close</button>
+        <div className="sf-no-print flex items-center gap-2">
+          <button type="button" onClick={() => window.print()} disabled={isSaving} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-blue-400 disabled:opacity-50">Print release slip</button>
+          <button type="button" onClick={onClose} disabled={isSaving} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold disabled:opacity-50">Close</button>
+        </div>
       </div>
 
       <section className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
@@ -121,7 +124,7 @@ export default function VehicleDeliveryDialog({ job, isSaving, error, onClose, o
         <label className="mt-4 flex items-start gap-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700"><input type="checkbox" checked={identityConfirmed} onChange={(event) => setIdentityConfirmed(event.target.checked)} className="mt-1" /><span>I, the responsible advisor, attest that I performed the selected verification and confirmed the recipient is authorized. This is an advisor-recorded attestation, not automated identity verification.</span></label>
       </section>
       {error && <div className="mt-4 rounded-lg border border-red-100 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-      <div className="mt-6 flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} disabled={isSaving} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Cancel</button><button type="button" disabled={!ready || isSaving || inspection?.outcome !== "passed"} onClick={submit} className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">{isSaving ? "Recording…" : "Confirm and record delivery"}</button></div>
+      <div className="sf-no-print mt-6 flex flex-wrap justify-end gap-2"><button type="button" onClick={() => window.print()} disabled={isSaving} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-blue-400">Print release slip</button><button type="button" onClick={onClose} disabled={isSaving} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Cancel</button><button type="button" disabled={!ready || isSaving || inspection?.outcome !== "passed"} onClick={submit} className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">{isSaving ? "Recording…" : "Confirm and record delivery"}</button></div>
     </div>
   </div>;
 }
