@@ -92,6 +92,18 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
     }
   };
 
+  const markAllRead = async () => {
+    const now = new Date().toISOString();
+    setNotifications((current) =>
+      current.map((n) => (n.read_at ? n : { ...n, read_at: now })),
+    );
+    try {
+      await api.markAllNotificationsRead();
+    } catch {
+      void load();
+    }
+  };
+
   if (loading) {
     return (
       <View style={styles.center}>
@@ -192,6 +204,28 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
 
       {tab === "updates" && (
         <>
+          {unreadCount > 0 ? (
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+              <Text style={styles.muted}>
+                {unreadCount} unread {unreadCount === 1 ? "alert" : "alerts"}
+              </Text>
+              <TouchableOpacity
+                onPress={() => void markAllRead()}
+                style={{
+                  backgroundColor: "#EFF6FF",
+                  borderWidth: 1,
+                  borderColor: "#BFDBFE",
+                  borderRadius: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                }}
+              >
+                <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 12, color: SF_COLORS.blue }}>
+                  Mark all as read
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
           {notifications.length === 0 ? (
             <View style={styles.emptyCard}>
               <Ionicons
