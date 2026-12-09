@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useFonts } from "expo-font";
 import {
@@ -12,8 +12,12 @@ import {
   JetBrainsMono_500Medium,
   JetBrainsMono_700Bold,
 } from "@expo-google-fonts/jetbrains-mono";
-import { NavigationContainer } from "@react-navigation/native";
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { setSessionExpiredHandler } from "./src/api";
 import { SF_COLORS } from "./src/theme";
 import { DialogProvider } from "./src/components/DialogProvider";
 import LoginScreen from "./src/screens/LoginScreen";
@@ -32,8 +36,20 @@ import InspectionReportScreen from "./src/screens/InspectionReportScreen";
 import QualityInspectionScreen from "./src/screens/QualityInspectionScreen";
 
 const Stack = createNativeStackNavigator();
+const navigationRef = createNavigationContainerRef<any>();
 
 export default function App() {
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      if (navigationRef.isReady()) {
+        navigationRef.reset({
+          index: 0,
+          routes: [{ name: "Login", params: { expired: true } }],
+        });
+      }
+    });
+    return () => setSessionExpiredHandler(null);
+  }, []);
   const [fontsLoaded, fontError] = useFonts({
     PlusJakartaSans_400Regular,
     PlusJakartaSans_500Medium,
@@ -61,7 +77,7 @@ export default function App() {
 
   return (
     <DialogProvider>
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="CustomerShell" component={CustomerShell} />
