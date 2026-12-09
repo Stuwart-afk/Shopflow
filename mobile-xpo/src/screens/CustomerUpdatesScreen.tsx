@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -470,6 +471,27 @@ function CompletedReceiptCard({ repair }: { repair: any }) {
           ))}
         </ReceiptSection>
       ) : null}
+
+      <TouchableOpacity
+        style={styles.shareBtn}
+        onPress={() => {
+          const lines = [
+            `ShopFlow Service Summary — ${repair.job_number}`,
+            `Vehicle: ${repair.vehicle?.make || ""} ${repair.vehicle?.model || ""} (${repair.vehicle?.plate_number || ""})`,
+            `Delivered: ${formatDate(repair.delivery?.delivered_at)}`,
+            `Approved Labor: ${formatPeso(laborTotal)}`,
+            `Approved Parts: ${formatPeso(partsTotal)}`,
+            `Total Approved Summary: ${formatPeso(total)}`,
+            "",
+            `Work Performed: ${repair.completed_work || "Recorded in workshop"}`,
+            "(Estimate summary only; not a tax invoice.)",
+          ];
+          void Share.share({ message: lines.join("\n") });
+        }}
+      >
+        <Ionicons name="share-outline" size={16} color={SF_COLORS.blue} />
+        <Text style={styles.shareBtnText}>Share service summary</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -674,5 +696,21 @@ const styles = StyleSheet.create({
     ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
     marginTop: 12,
+  },
+  shareBtn: {
+    marginTop: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    backgroundColor: SF_COLORS.blueSoft,
+    paddingVertical: 10,
+  },
+  shareBtnText: {
+    ...SF_TYPE.buttonSmall,
+    color: SF_COLORS.blue,
   },
 });
