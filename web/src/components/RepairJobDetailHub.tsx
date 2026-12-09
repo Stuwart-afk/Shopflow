@@ -158,6 +158,27 @@ export default function RepairJobDetailHub({
     [items],
   );
   const blockReason = useMemo(() => (job ? scheduleBlockReason(job) : null), [job]);
+  const latestMechanicProposal = useMemo(() => {
+    const notes = job?.notes || [];
+    const lastRevTime = revision?.created_at
+      ? new Date(revision.created_at).getTime()
+      : 0;
+    return (
+      [...notes]
+        .reverse()
+        .find(
+          (n) =>
+            n.note?.startsWith("[MECHANIC_PROPOSAL]") &&
+            new Date(n.created_at).getTime() > lastRevTime,
+        ) || null
+    );
+  }, [job?.notes, revision]);
+  const canPrepareOrReviseEstimate =
+    (job?.status === "inspection" &&
+      job.inspection_report?.status === "submitted") ||
+    (job?.status === "on_hold" &&
+      job?.inspection_report?.status === "submitted" &&
+      Boolean(latestMechanicProposal));
   const currentStage = stageIndex(job?.status);
   const latestQc = job?.quality_inspections?.[0] || null;
   const approvedTotal = approvedItems.reduce(
@@ -292,14 +313,19 @@ export default function RepairJobDetailHub({
                       Check in vehicle
                     </button>
                   )}
-                  {["received", "inspection", "awaiting_approval"].includes(job.status) &&
-                    (job.status === "inspection" &&
-                    job.inspection_report?.status !== "submitted" ? (
+                  {["received", "inspection", "awaiting_approval", "on_hold"].includes(job.status) &&
+                    (!canPrepareOrReviseEstimate ? (
                       <span
-                        title="Waiting for Vehicle Inspector to submit findings"
+                        title={
+                          job.status === "on_hold"
+                            ? "Locked until the assigned mechanic submits an additional-work proposal"
+                            : "Waiting for Vehicle Inspector to submit findings"
+                        }
                         className="cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-400"
                       >
-                        Estimate locked (awaiting inspection)
+                        {job.status === "on_hold"
+                          ? "Revision locked (needs mechanic proposal)"
+                          : "Estimate locked (awaiting inspection)"}
                       </span>
                     ) : (
                       <Link
@@ -564,10 +590,11 @@ export default function RepairJobDetailHub({
                             : "No estimate sent yet."}
                         </p>
                       </div>
-                      {job.status === "inspection" &&
-                      job.inspection_report?.status !== "submitted" ? (
+                      {!canPrepareOrReviseEstimate ? (
                         <span className="rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-bold text-slate-400">
-                          Awaiting inspector findings
+                          {job.status === "on_hold"
+                            ? "Needs mechanic proposal to revise"
+                            : "Awaiting inspector findings"}
                         </span>
                       ) : (
                         <Link
@@ -578,6 +605,19 @@ export default function RepairJobDetailHub({
                         </Link>
                       )}
                     </div>
+
+                    {latestMechanicProposal && (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-950">
+                        <div className="font-bold text-sm">
+                          Mechanic Additional-Work Proposal
+                        </div>
+                        <p className="mt-1">
+                          {latestMechanicProposal.note
+                            .replace("[MECHANIC_PROPOSAL]", "")
+                            .trim()}
+                        </p>
+                      </div>
+                    )}
 
                     {!job.estimate ? (
                       <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
