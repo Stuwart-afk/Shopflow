@@ -1,10 +1,13 @@
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -12,6 +15,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { Header } from "./BookServiceScreen";
+import { useDialog } from "../components/DialogProvider";
 import {
   SF_COLORS,
   SF_FONTS,
@@ -22,6 +26,7 @@ import {
 } from "../theme";
 
 export default function RepairTrackingScreen({ navigation, route }: any) {
+  const dialog = useDialog();
   const paramVehicleId: string | undefined = route?.params?.vehicleId;
   const paramVehicleLabel: string | undefined = route?.params?.vehicleLabel;
   const [vehicleFilter, setVehicleFilter] = useState<string | null>(
@@ -31,6 +36,8 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sendingJobId, setSendingJobId] = useState<string | null>(null);
 
   React.useEffect(() => {
     setVehicleFilter(paramVehicleId ?? null);
@@ -51,8 +58,31 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
   useFocusEffect(
     useCallback(() => {
       void load();
+      const poll = setInterval(() => {
+        void load();
+      }, 10_000);
+      return () => clearInterval(poll);
     }, []),
   );
+
+  const sendMessage = async (jobId: string) => {
+    const message = (drafts[jobId] || "").trim();
+    if (!message) return;
+    setSendingJobId(jobId);
+    try {
+      await api.postRepairMessage(jobId, message);
+      setDrafts((prev) => ({ ...prev, [jobId]: "" }));
+      await load();
+    } catch (e: any) {
+      dialog.alert({
+        title: "Message failed",
+        message: e?.response?.data?.message || "Could not send your message.",
+        tone: "danger",
+      });
+    } finally {
+      setSendingJobId(null);
+    }
+  };
 
   if (loading) {
     return (
@@ -91,10 +121,14 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
     : jobs;
 
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
       <Header code="REPAIR TRACKING" />
       <ScrollView
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -290,25 +324,78 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
                   </View>
                 ) : null}
 
-                {job.notes?.length > 0 ? (
-                  <View style={{ marginTop: 12 }}>
-                    <Text style={styles.label}>WORKSHOP UPDATES</Text>
-                    {job.notes.map((n: any) => (
-                      <View style={styles.note} key={n.id}>
-                        <Text style={styles.noteText}>{n.note}</Text>
-                        <Text style={styles.muted}>
-                          {new Date(n.created_at).toLocaleString()}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
+                <View style={{ marginTop: 12 }}>
+                  <Text style={styles.label}>MESSAGES & WORKSHOP UPDATES</Text>
+                  {job.notes?.length > 0 ? (
+                    job.notes.map((n: any) => {
+                      const isCustomerMsg = n.author?.role === "customer";
+                      const roleLabel = n.author?.role
+                        ? n.author.role.replace(/_/g, " ")
+                        : "Workshop";
+                      const sender = isCustomerMsg
+                        ? "You"
+                        : n.author?.name
+                          ? `${n.author.name} (${roleLabel})`
+                          : "Workshop";
+                      return (
+                        <View
+                          style={[
+                            styles.note,
+                            isCustomerMsg && styles.noteCustomer,
+                          ]}
+                          key={n.id}
+                        >
+                          <Text style={styles.noteSender}>{sender}</Text>
+                          <Text style={styles.noteText}>{n.note}</Text>
+                          <Text style={styles.muted}>
+                            {new Date(n.created_at).toLocaleString()}
+                          </Text>
+                        </View>
+                      );
+                    })
+                  ) : (
+                    <Text style={styles.muted}>
+                      No messages yet. Ask your advisor or mechanic for an update below.
+                    </Text>
+                  )}
+                  {!["delivered", "cancelled"].includes(job.status) ? (
+                    <View style={styles.chatRow}>
+                      <TextInput
+                        style={styles.chatInput}
+                        value={drafts[job.id] || ""}
+                        onChangeText={(text) =>
+                          setDrafts((prev) => ({ ...prev, [job.id]: text }))
+                        }
+                        placeholder="Ask advisor or mechanic for an update..."
+                        placeholderTextColor="#94A3B8"
+                        multiline
+                      />
+                      <TouchableOpacity
+                        style={[
+                          styles.chatSendBtn,
+                          (sendingJobId === job.id || !(drafts[job.id] || "").trim()) &&
+                            styles.chatSendDisabled,
+                        ]}
+                        disabled={
+                          sendingJobId === job.id || !(drafts[job.id] || "").trim()
+                        }
+                        onPress={() => sendMessage(job.id)}
+                      >
+                        {sendingJobId === job.id ? (
+                          <ActivityIndicator color="#FFFFFF" size="small" />
+                        ) : (
+                          <Ionicons name="send" size={16} color="#FFFFFF" />
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
+                </View>
               </View>
             );
           })
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -460,7 +547,49 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     marginTop: 7,
   },
+  noteCustomer: {
+    backgroundColor: "#EEF2FF",
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+  },
+  noteSender: {
+    ...SF_TYPE.caption,
+    fontFamily: SF_FONTS.bold,
+    color: SF_COLORS.blue,
+    marginBottom: 3,
+    textTransform: "capitalize",
+  },
   noteText: { ...SF_TYPE.secondary, color: SF_COLORS.text },
+  chatRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 8,
+    marginTop: 10,
+  },
+  chatInput: {
+    flex: 1,
+    minHeight: 42,
+    maxHeight: 96,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: SF_COLORS.text,
+    ...SF_TYPE.input,
+  },
+  chatSendBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: SF_COLORS.blue,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chatSendDisabled: {
+    opacity: 0.45,
+  },
   empty: {
     backgroundColor: SF_COLORS.card,
     borderRadius: 14,
