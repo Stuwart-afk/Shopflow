@@ -27,6 +27,8 @@
 **/.env
 **/.env.*
 !**/.env.example
+!**/.env.docker.example
+logindetails.txt
 
 # Logs and local runtime files
 **/*.log
