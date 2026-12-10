@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../../theme";
 import { useDialog } from "../../components/DialogProvider";
@@ -29,6 +30,7 @@ export default function MechanicQcHandoffModal({
   onSubmitted,
   onDoneToToday,
 }: Props) {
+  const insets = useSafeAreaInsets();
   const dialog = useDialog();
   const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState(false);
@@ -77,9 +79,14 @@ export default function MechanicQcHandoffModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
       <View style={styles.screen}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 14) }]}>
           <TouchableOpacity
             onPress={completed ? onDoneToToday : onClose}
             style={styles.backBtn}
@@ -224,9 +231,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: SF_COLORS.bg },
   topBar: {
     backgroundColor: SF_COLORS.navy,
-    paddingTop: 52,
-    paddingBottom: 16,
-    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 12,
+    paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
