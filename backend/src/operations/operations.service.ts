@@ -394,25 +394,30 @@ export class OperationsService {
     ]);
     return { operating_hours, closed_days };
   }
-  saveOperatingHour(dto: OperatingHourDto) {
-    return this.prisma.operatingHour.upsert({
+  async saveOperatingHour(dto: OperatingHourDto) {
+    const saved = await this.prisma.operatingHour.upsert({
       where: { day_of_week: dto.day_of_week },
       create: dto,
       update: dto,
     });
+    this.realtime?.emit('appointments', 'booking_settings_updated', saved.id);
+    return saved;
   }
   closedDays() {
     return this.prisma.closedDay.findMany({ orderBy: { date: 'asc' } });
   }
-  addClosedDay(dto: ClosedDayDto) {
-    return this.prisma.closedDay.upsert({
+  async addClosedDay(dto: ClosedDayDto) {
+    const saved = await this.prisma.closedDay.upsert({
       where: { date: new Date(dto.date) },
       create: { date: new Date(dto.date), reason: dto.reason },
       update: { reason: dto.reason },
     });
+    this.realtime?.emit('appointments', 'booking_settings_updated', saved.id);
+    return saved;
   }
   async removeClosedDay(id: string) {
     await this.prisma.closedDay.delete({ where: { id } });
+    this.realtime?.emit('appointments', 'booking_settings_updated', id);
     return { message: 'Closed day removed' };
   }
 
