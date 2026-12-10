@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: SF_COLORS.bg,
   },
-  content: { padding: 22, paddingBottom: 38 },
+  content: { padding: 22, paddingBottom: 76 },
   title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
   step: { ...SF_TYPE.kicker, color: SF_COLORS.muted, marginTop: 4, marginBottom: 14 },
   card: {
