@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import SuccessModal from "@/components/SuccessModal";
 import api, { staffApi } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
   getErrorMessage,
   type InspectionFinding,
@@ -60,6 +61,24 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+
+  const refreshJobMeta = useCallback(async () => {
+    try {
+      const assignedRes = await api.get<RepairJob[]>(
+        "/repair-jobs/inspector-assigned",
+      );
+      const matched = (assignedRes?.data || []).find(
+        (entry) => entry.id === jobId,
+      );
+      if (matched) setJob(matched);
+    } catch {
+      // ignore silent refresh errors
+    }
+  }, [jobId]);
+
+  useRealtimeSync(() => {
+    void refreshJobMeta();
+  }, ["repair_jobs"]);
 
   useEffect(() => {
     Promise.all([
