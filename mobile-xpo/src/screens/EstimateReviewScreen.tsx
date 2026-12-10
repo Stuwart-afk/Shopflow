@@ -30,6 +30,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   const [askOpen, setAskOpen] = useState(false);
   const [askNote, setAskNote] = useState("");
   const [sendingQuestion, setSendingQuestion] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     try {
@@ -40,6 +41,18 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
         : jobs.find((item: any) => item.estimate);
       setJob(matched || null);
       setDrafts({});
+      const matchedRevs = matched?.estimate?.revisions ?? [];
+      if (matchedRevs.length) {
+        // LIFO stack default: newest statement (stack top) & any sent statement expanded; older finalized collapsed
+        const newestId = matchedRevs[matchedRevs.length - 1]?.id;
+        const initExpanded: Record<string, boolean> = {};
+        for (const rev of matchedRevs) {
+          initExpanded[rev.id] = rev.id === newestId || rev.status === "sent";
+        }
+        setExpandedIds(initExpanded);
+      } else {
+        setExpandedIds({ default: true });
+      }
     } catch {
       setError("Could not load estimate details.");
     } finally {
@@ -67,6 +80,29 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
         : (estimate?.items ?? []),
     [revisions, estimate?.items],
   );
+  const lifoStatements = useMemo(() => {
+    const base = revisions.length
+      ? revisions
+      : [{ id: "default", revision_number: 1, status: estimate?.status, total_amount: estimate?.total_amount, items }];
+    return [...base].reverse();
+  }, [revisions, estimate?.status, estimate?.total_amount, items]);
+
+  const allExpanded =
+    lifoStatements.length > 0 &&
+    lifoStatements.every((rev: any) => Boolean(expandedIds[rev.id]));
+
+  const toggleStatement = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleAllStatements = () => {
+    const nextValue = !allExpanded;
+    const next: Record<string, boolean> = {};
+    for (const rev of lifoStatements) {
+      next[rev.id] = nextValue;
+    }
+    setExpandedIds(next);
+  };
 
   const totals = useMemo(() => {
     let approved = 0;
@@ -301,26 +337,64 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
           </View>
         ) : null}
 
-        {(revisions.length ? revisions : [{ id: "default", revision_number: 1, status: estimate.status, items }]).map((rev: any) => {
+        {lifoStatements.length > 1 ? (
+          <View style={styles.lifoToolbar}>
+            <Text style={styles.lifoHint}>
+              Showing newest first ({lifoStatements.length} statements)
+            </Text>
+            <TouchableOpacity onPress={toggleAllStatements}>
+              <Text style={styles.lifoToggleText}>
+                {allExpanded ? "Collapse all" : "Expand all"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {lifoStatements.map((rev: any, index: number) => {
           const revItems = rev.items ?? [];
           const revMeta = statusMeta(rev.status || "sent");
           const isCurrentRev = !currentRevision || rev.id === currentRevision.id;
+          const isOpen = expandedIds[rev.id] ?? index === 0;
+          const revSubtotal =
+            Number(rev.total_amount || 0) ||
+            revItems.reduce(
+              (sum: number, item: any) =>
+                sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+              0,
+            );
           return (
             <View key={rev.id} style={{ marginTop: 14 }}>
-              <View style={styles.statementHeader}>
-                <Text style={styles.sectionTitle}>
-                  {rev.revision_number === 1
-                    ? `Statement #1 · Initial Estimate (${revItems.length})`
-                    : `Statement #${rev.revision_number} · New Proposed Findings (${revItems.length})`}
-                </Text>
-                <View style={[styles.badge, { backgroundColor: revMeta.bg }]}>
-                  <Text style={[styles.badgeText, { color: revMeta.color }]}>
-                    {revMeta.label}
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => toggleStatement(rev.id)}
+                style={styles.statementDropdownHeader}
+              >
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={styles.sectionTitle}>
+                    {rev.revision_number === 1
+                      ? `Statement #1 · Initial Estimate`
+                      : `Statement #${rev.revision_number} · New Proposed Findings`}
+                  </Text>
+                  <Text style={styles.statementSub}>
+                    {revItems.length} item(s) · {formatPeso(revSubtotal)}
+                    {index === 0 && lifoStatements.length > 1 ? " · Latest" : ""}
                   </Text>
                 </View>
-              </View>
+                <View style={styles.statementRight}>
+                  <View style={[styles.badge, { backgroundColor: revMeta.bg }]}>
+                    <Text style={[styles.badgeText, { color: revMeta.color }]}>
+                      {revMeta.label}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={isOpen ? "chevron-up" : "chevron-down"}
+                    size={18}
+                    color={SF_COLORS.muted}
+                  />
+                </View>
+              </TouchableOpacity>
 
-              {revItems.map((item: any) => {
+              {isOpen ? revItems.map((item: any) => {
                 const lineTotal =
                   Number(item.quantity || 0) * Number(item.unit_price || 0);
                 const itemMeta = statusMeta(item.decision || "pending");
@@ -421,7 +495,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
                     )}
                   </View>
                 );
-              })}
+              }) : null}
             </View>
           );
         })}
@@ -598,14 +672,33 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
-    flex: 1,
   },
-  statementHeader: {
+  lifoToolbar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    marginTop: 16,
+    marginBottom: 2,
+  },
+  lifoHint: { ...SF_TYPE.caption, color: SF_COLORS.muted },
+  lifoToggleText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  statementDropdownHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: SF_COLORS.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 8,
+  },
+  statementSub: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 2 },
+  statementRight: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
-    marginBottom: 10,
   },
   itemCard: {
     backgroundColor: SF_COLORS.card,
