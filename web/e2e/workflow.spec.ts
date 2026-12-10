@@ -1,0 +1,640 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+
+async function loginWeb(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill(password);
+  await page.getByRole("button", { name: /sign in/i }).click();
+}
+
+test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
+  test("Full 10-step Happy Path + Admin Oversight UI", async ({
+    browser,
+    request,
+  }) => {
+    const health = await request.get(`${API_URL}/`);
+    expect(health.ok()).toBeTruthy();
+
+    // Separate browser contexts per role so each logs in once
+    const adminCtx = await browser.newContext();
+    const advisorCtx = await browser.newContext();
+    const inspectorCtx = await browser.newContext();
+
+    const adminPage = await adminCtx.newPage();
+    const advisorPage = await advisorCtx.newPage();
+    const inspectorPage = await inspectorCtx.newPage();
+
+    try {
+      // ── 1. Admin UI checks (Dashboard, Shop settings, Reports, Operations) ──
+      await loginWeb(adminPage, "admin@admin.com", "admin12345");
+      await expect(adminPage).toHaveURL(/\/admin\/dashboard/);
+      await expect(adminPage.getByText("Approved value")).toBeVisible();
+      const adminToken = await adminPage.evaluate(() =>
+        localStorage.getItem("access_token"),
+      );
+
+      await adminPage.getByRole("link", { name: "Shop settings" }).click();
+      await expect(adminPage).toHaveURL(/\/admin\/settings/);
+      await expect(
+        adminPage.getByRole("heading", { name: "Operating calendar" }),
+      ).toBeVisible();
+
+      await adminPage.getByRole("link", { name: "Reports & revenue" }).click();
+      await expect(adminPage).toHaveURL(/\/admin\/reports/);
+      await expect(
+        adminPage.getByRole("button", { name: "Print report" }),
+      ).toBeVisible();
+
+      await adminPage.getByRole("link", { name: "Live operations" }).click();
+      await expect(adminPage).toHaveURL(/\/admin\/operations/);
+      await adminPage.getByRole("button", { name: "Appointments" }).click();
+      await expect(
+        adminPage.getByPlaceholder("Search customer, vehicle, plate, service..."),
+      ).toBeVisible();
+
+      // ── 2. Setup Customer, Vehicle, Inspector, and Booking via Mobile API ──
+      const uid = Date.now();
+      const inspEmail = `pw-insp-${uid}@shopflow.test`;
+      const inspRes = await request.post(`${API_URL}/admin/users`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        data: {
+          name: "PW Inspector",
+          email: inspEmail,
+          password: "Password123!",
+          role: "vehicle_inspector",
+        },
+      });
+      expect(inspRes.ok()).toBeTruthy();
+      const inspUser = await inspRes.json();
+
+      const custEmail = `pw-cust-${uid}@shopflow.test`;
+      const regRes = await request.post(`${API_URL}/auth/register`, {
+        data: {
+          name: "PW Customer",
+          email: custEmail,
+          password: "Password123!",
+        },
+      });
+      expect(regRes.ok()).toBeTruthy();
+      const regJson = await regRes.json();
+      const custToken = (regJson.access_token ||
+        (
+          await (
+            await request.post(`${API_URL}/auth/login`, {
+              data: { email: custEmail, password: "Password123!" },
+            })
+          ).json()
+        ).access_token) as string;
+
+      const plate = `PWT-${String(uid).slice(-4)}`;
+      const vehRes = await request.post(`${API_URL}/vehicle`, {
+        headers: { Authorization: `Bearer ${custToken}` },
+        data: {
+          make: "Toyota",
+          model: "Innova",
+          year: 2023,
+          plate_number: plate,
+        },
+      });
+      const vehJson = await vehRes.json();
+      expect(vehRes.ok(), JSON.stringify(vehJson)).toBeTruthy();
+      const vehicle = vehJson.data ?? vehJson.vehicle ?? vehJson;
+
+      const svcRes = await request.get(`${API_URL}/services`, {
+        headers: { Authorization: `Bearer ${custToken}` },
+      });
+      const services = await svcRes.json();
+      const serviceId = services[0].id as string;
+
+      const settingsRes = await request.get(`${API_URL}/booking-settings`, {
+        headers: { Authorization: `Bearer ${custToken}` },
+      });
+      const settings = await settingsRes.json();
+      const closedDates = new Set(
+        (settings.closed_days || []).map((c: { date: string }) =>
+          new Date(c.date).toISOString().slice(0, 10),
+        ),
+      );
+      const openDays = new Set(
+        (settings.operating_hours || [])
+          .filter((h: { is_closed: boolean }) => !h.is_closed)
+          .map((h: { day_of_week: number }) => h.day_of_week),
+      );
+      let appt: { id: string } | null = null;
+      let lastApptErr = "";
+      outer: for (let offset = 2; offset <= 21; offset++) {
+        for (const hour of [9, 10, 11, 13, 14, 15]) {
+          const candidate = new Date(Date.now() + offset * 86_400_000);
+          candidate.setHours(hour, 0, 0, 0);
+          const dateStr = candidate.toISOString().slice(0, 10);
+          if (!openDays.has(candidate.getDay()) || closedDates.has(dateStr)) {
+            continue;
+          }
+          const tryRes = await request.post(`${API_URL}/appointments`, {
+            headers: { Authorization: `Bearer ${custToken}` },
+            data: {
+              vehicle_id: vehicle.id,
+              service_id: serviceId,
+              start_at: candidate.toISOString(),
+              notes: "PW E2E brake noise",
+            },
+          });
+          if (tryRes.ok()) {
+            appt = await tryRes.json();
+            break outer;
+          }
+          lastApptErr = await tryRes.text();
+        }
+      }
+      expect(appt, lastApptErr).toBeTruthy();
+      if (!appt) throw new Error(lastApptErr || "Appointment creation failed");
+
+      // ── 3. Advisor UI: Confirm + Create Repair Job & Check In ──
+      await loginWeb(advisorPage, "advisor@advisor.com", "advisor123");
+      await expect(advisorPage).toHaveURL(/\/advisor\/dashboard/);
+
+      await advisorPage
+        .getByRole("navigation")
+        .getByRole("link", { name: "Appointments" })
+        .click();
+      await expect(advisorPage).toHaveURL(/\/advisor\/appointments/);
+      await advisorPage
+        .getByPlaceholder("Customer name, plate, service, or notes...")
+        .fill(plate);
+      await advisorPage.getByRole("button", { name: new RegExp(plate) }).click();
+      await expect(advisorPage.getByText("Slot capacity")).toBeVisible();
+
+      await advisorPage.getByRole("button", { name: "Confirm appointment" }).click();
+      await expect(
+        advisorPage.getByText("Appointment Updated"),
+      ).toBeVisible();
+      await advisorPage.getByRole("button", { name: "OK" }).click();
+      await expect(
+        advisorPage.getByRole("button", { name: /Create repair job/i }),
+      ).toBeVisible();
+      await advisorPage
+        .getByRole("button", { name: /Create repair job/i })
+        .click();
+
+      // Submit Create Repair Job modal
+      const advisorToken = await advisorPage.evaluate(() =>
+        localStorage.getItem("access_token"),
+      );
+      await advisorPage
+        .getByPlaceholder("Describe the customer's reported concern...")
+        .fill("PW E2E brake noise");
+      await advisorPage
+        .getByRole("button", { name: "Create repair job", exact: true })
+        .click();
+
+      // Fetch created RepairJob ID via Advisor API to navigate directly to Job Hub
+      let jobId = "";
+      await expect
+        .poll(async () => {
+          const jobsRes = await request.get(`${API_URL}/repair-jobs`, {
+            headers: { Authorization: `Bearer ${advisorToken}` },
+          });
+          const jobs = await jobsRes.json();
+          const found = jobs.find(
+            (j: { appointment_id: string }) => j.appointment_id === appt.id,
+          );
+          if (found) jobId = found.id;
+          return Boolean(found && found.checked_in_at);
+        })
+        .toBeTruthy();
+
+      // Verify Inspection Gate Lock in Advisor Job Hub BEFORE inspection
+      await advisorPage.goto(`/advisor/repair-jobs/${jobId}`);
+      await expect(
+        advisorPage.getByText("Estimate locked (awaiting inspection)"),
+      ).toBeVisible();
+
+      // Assign Inspector
+      const assignInspRes = await request.patch(
+        `${API_URL}/repair-jobs/${jobId}/assign-inspector`,
+        {
+          headers: { Authorization: `Bearer ${advisorToken}` },
+          data: { inspector_id: inspUser.id },
+        },
+      );
+      expect(assignInspRes.ok()).toBeTruthy();
+
+      // ── 4. Inspector UI: Submit Initial Inspection Report ──
+      await loginWeb(inspectorPage, inspEmail, "Password123!");
+      await expect(inspectorPage).toHaveURL(/\/inspector\/dashboard/);
+
+      await inspectorPage.goto(`/inspector/inspection/${jobId}`);
+      await inspectorPage
+        .getByRole("button", { name: "+ Brakes & Suspension" })
+        .click();
+      await inspectorPage.getByRole("button", { name: "Save draft" }).click();
+      await expect(inspectorPage.getByText("Draft saved.")).toBeVisible();
+      await inspectorPage.getByRole("button", { name: "OK" }).click();
+
+      await inspectorPage.getByRole("button", { name: "Submit report" }).click();
+      await inspectorPage
+        .getByRole("button", { name: /Submit/i })
+        .last()
+        .click();
+      await expect(
+        inspectorPage.getByText(
+          "Inspection report submitted to the Service Advisor.",
+        ),
+      ).toBeVisible();
+      await inspectorPage.getByRole("button", { name: "OK" }).click();
+
+      // ── 5. Advisor UI: Prepare & Send Estimate (unlocked now!) ──
+      await advisorPage.goto(`/advisor/repair-jobs/${jobId}`);
+      await expect(
+        advisorPage.getByRole("link", { name: /Prepare catalog estimate/i }),
+      ).toBeVisible();
+
+      // Send estimate via API or Builder UI
+      const estRes = await request.post(`${API_URL}/repair-jobs/${jobId}/estimate`, {
+        headers: { Authorization: `Bearer ${advisorToken}` },
+        data: {
+          description: "PW Brake Pad Service",
+          labor_amount: Number(services[0].labor_price || 500),
+          parts_amount: 0,
+          items: [
+            {
+              description: services[0].name,
+              quantity: 1,
+              unit_price: Number(services[0].labor_price || 500),
+              item_type: "labor",
+              catalog_service_id: serviceId,
+              source_type: "requested_service",
+              source_id: serviceId,
+              source_label: services[0].name,
+            },
+          ],
+        },
+      });
+      expect(estRes.ok(), await estRes.text()).toBeTruthy();
+
+      // Verify awaiting_approval no longer says "Estimate locked (awaiting inspection)"
+      await advisorPage.reload();
+      await expect(
+        advisorPage.getByText("Awaiting customer decision").first(),
+      ).toBeVisible();
+
+      // ── 6. Customer Approves Estimate via Mobile API ──
+      const approveRes = await request.post(
+        `${API_URL}/repair-jobs/${jobId}/estimate/decision`,
+        {
+          headers: { Authorization: `Bearer ${custToken}` },
+          data: { decision: "approved" },
+        },
+      );
+      expect(approveRes.ok()).toBeTruthy();
+
+      // ── 7. Advisor UI: Assign Mechanic & Mark as Scheduled ──
+      await advisorPage.reload();
+      await expect(
+        advisorPage.getByRole("button", { name: /Assign mechanic to schedule/i }).first(),
+      ).toBeVisible();
+
+      const mechRes = await request.get(`${API_URL}/repair-jobs/mechanics`, {
+        headers: { Authorization: `Bearer ${advisorToken}` },
+      });
+      const mechanics = await mechRes.json();
+      const mech = mechanics.find(
+        (m: { email: string }) => m.email === "stuwart@mechanic.com",
+      ) || mechanics[0];
+
+      await request.patch(`${API_URL}/repair-jobs/${jobId}/assign`, {
+        headers: { Authorization: `Bearer ${advisorToken}` },
+        data: { mechanic_id: mech.id },
+      });
+
+      await advisorPage.reload();
+      await advisorPage
+        .getByRole("button", { name: /Mark as scheduled/i })
+        .click();
+      await expect(advisorPage.getByText("Scheduled").first()).toBeVisible();
+      console.log("[E2E] Step 7 done: Scheduled");
+
+      // ── 8. Mechanic Starts & Submits for Final QC via Mobile API ──
+      const mechLogin = await request.post(`${API_URL}/auth/login`, {
+        data: { email: "stuwart@mechanic.com", password: "mechanic123" },
+      });
+      expect(
+        mechLogin.ok(),
+        `Mechanic login failed (${mechLogin.status()}): ${await mechLogin.text()}`,
+      ).toBeTruthy();
+      const mechToken = (await mechLogin.json()).access_token as string;
+
+      await request.patch(`${API_URL}/repair-jobs/${jobId}/status`, {
+        headers: { Authorization: `Bearer ${mechToken}` },
+        data: { status: "in_progress" },
+      });
+      const qcSubmitRes = await request.patch(
+        `${API_URL}/repair-jobs/${jobId}/status`,
+        {
+          headers: { Authorization: `Bearer ${mechToken}` },
+          data: {
+            status: "completed_for_quality_check",
+            work_performed:
+              "Completed brake service and verified braking performance on test.",
+          },
+        },
+      );
+      expect(qcSubmitRes.ok(), await qcSubmitRes.text()).toBeTruthy();
+      console.log("[E2E] Step 8 done: QC submitted");
+
+      // ── 9. Inspector UI: Pass Final QC ──
+      await inspectorPage.goto(`/inspector/quality/${jobId}`);
+      await inspectorPage
+        .getByRole("button", { name: /Start final inspection/i })
+        .click();
+      const passButtons = inspectorPage.getByRole("button", {
+        name: "Pass",
+        exact: true,
+      });
+      await expect(passButtons.first()).toBeVisible();
+      const passCount = await passButtons.count();
+      for (let i = 0; i < passCount; i++) {
+        await passButtons.nth(i).click();
+      }
+      await inspectorPage
+        .getByRole("button", { name: /Submit pass \/ fail/i })
+        .first()
+        .click();
+      await inspectorPage
+        .getByRole("dialog")
+        .getByRole("button", { name: /Submit pass \/ fail/i })
+        .click();
+      await expect(
+        inspectorPage.getByText("Inspection passed; job is ready for pickup."),
+      ).toBeVisible();
+      console.log("[E2E] Step 9 done: QC passed");
+
+      // ── 10. Advisor UI: Printable Release Slip & Complete Delivery ──
+      await advisorPage.reload();
+      await advisorPage
+        .getByRole("button", { name: /Review & record delivery/i })
+        .click();
+      await expect(
+        advisorPage.getByRole("button", { name: "Print release slip" }).first(),
+      ).toBeVisible();
+      await advisorPage.getByRole("checkbox").check();
+      await advisorPage
+        .getByRole("button", { name: "Confirm and record delivery" })
+        .click();
+      await expect(advisorPage.getByText("Delivered").first()).toBeVisible();
+      console.log("[E2E] Step 10a done: Delivered");
+
+      // Also verify Admin "Open hub →" stays in /admin/repair-jobs/... and Overview returns to /admin/dashboard
+      await adminPage.goto(`/admin/repair-jobs/${jobId}`);
+      await expect(adminPage).toHaveURL(new RegExp(`/admin/repair-jobs/${jobId}`));
+      await adminPage.getByRole("link", { name: "Overview" }).first().click();
+      await expect(adminPage).toHaveURL(/\/admin\/dashboard/);
+      console.log("[E2E] Step 10b done: Admin oversight verified");
+
+      // ═══════════════════════════════════════════════════════════════════════
+      // SCENARIO 2: Mechanic Proposal -> On Hold -> Advisor Revision #2 UI ->
+      //             Customer Rejects -> Job & Appointment Cancelled (Unblocked)
+      // ═══════════════════════════════════════════════════════════════════════
+      let appt2: { id: string } | null = null;
+      outer2: for (let offset = 3; offset <= 24; offset++) {
+        for (const hour of [9, 10, 11, 13, 14, 15]) {
+          const candidate = new Date(Date.now() + offset * 86_400_000);
+          candidate.setHours(hour, 0, 0, 0);
+          const dateStr = candidate.toISOString().slice(0, 10);
+          if (!openDays.has(candidate.getDay()) || closedDates.has(dateStr)) {
+            continue;
+          }
+          const tryRes = await request.post(`${API_URL}/appointments`, {
+            headers: { Authorization: `Bearer ${custToken}` },
+            data: {
+              vehicle_id: vehicle.id,
+              service_id: serviceId,
+              start_at: candidate.toISOString(),
+              notes: "PW E2E Scenario 2 proposal test",
+            },
+          });
+          if (tryRes.ok()) {
+            appt2 = await tryRes.json();
+            break outer2;
+          }
+        }
+      }
+      expect(appt2).toBeTruthy();
+      if (!appt2) throw new Error("Scenario 2 appointment creation failed");
+
+      const confirm2 = await request.post(
+        `${API_URL}/appointments/${appt2.id}/confirm`,
+        { headers: { Authorization: `Bearer ${advisorToken}` } },
+      );
+      expect(confirm2.ok(), await confirm2.text()).toBeTruthy();
+
+      const job2Res = await request.post(`${API_URL}/repair-jobs`, {
+        headers: { Authorization: `Bearer ${advisorToken}` },
+        data: {
+          appointment_id: appt2!.id,
+          complaint: "PW E2E Scenario 2 complaint",
+        },
+      });
+      expect(job2Res.ok(), await job2Res.text()).toBeTruthy();
+      const job2 = await job2Res.json();
+
+      await request.post(`${API_URL}/repair-jobs/${job2.id}/check-in`, {
+        headers: { Authorization: `Bearer ${advisorToken}` },
+      });
+
+      await request.patch(`${API_URL}/repair-jobs/${job2.id}/assign-inspector`, {
+        headers: { Authorization: `Bearer ${advisorToken}` },
+        data: { inspector_id: inspUser.id },
+      });
+
+      const inspToken = await inspectorPage.evaluate(() =>
+        localStorage.getItem("access_token"),
+      );
+      const insp2Res = await request.post(
+        `${API_URL}/repair-jobs/${job2.id}/inspection-report`,
+        {
+          headers: { Authorization: `Bearer ${inspToken}` },
+          data: {
+            findings: [
+              {
+                component: "Brake pads",
+                description: "Initial check OK, minor pad wear.",
+                result: "attention_needed",
+                severity: "low",
+                recommendation: "Proceed with quoted service.",
+                source: "requested_service",
+              },
+            ],
+          },
+        },
+      );
+      expect(insp2Res.ok(), await insp2Res.text()).toBeTruthy();
+      const insp2Json = await insp2Res.json();
+
+      const insp2Submit = await request.post(
+        `${API_URL}/repair-jobs/${job2.id}/inspection-report/submit`,
+        {
+          headers: { Authorization: `Bearer ${inspToken}` },
+        },
+      );
+      expect(insp2Submit.ok(), await insp2Submit.text()).toBeTruthy();
+
+      const est2Rev1 = await request.post(
+        `${API_URL}/repair-jobs/${job2.id}/estimate`,
+        {
+          headers: { Authorization: `Bearer ${advisorToken}` },
+          data: {
+            description: "Scenario 2 Rev 1",
+            labor_amount: Number(services[0].labor_price || 500),
+            parts_amount: 0,
+            items: [
+              {
+                description: services[0].name,
+                quantity: 1,
+                unit_price: Number(services[0].labor_price || 500),
+                item_type: "labor",
+                catalog_service_id: serviceId,
+                source_type: "requested_service",
+                source_id: serviceId,
+                source_label: services[0].name,
+              },
+            ],
+          },
+        },
+      );
+      expect(est2Rev1.ok(), await est2Rev1.text()).toBeTruthy();
+
+      const approve2Rev1 = await request.post(
+        `${API_URL}/repair-jobs/${job2.id}/estimate/decision`,
+        {
+          headers: { Authorization: `Bearer ${custToken}` },
+          data: { decision: "approved" },
+        },
+      );
+      expect(approve2Rev1.ok(), await approve2Rev1.text()).toBeTruthy();
+
+      await request.patch(`${API_URL}/repair-jobs/${job2.id}/assign`, {
+        headers: { Authorization: `Bearer ${advisorToken}` },
+        data: { mechanic_id: mech.id },
+      });
+      await request.patch(`${API_URL}/repair-jobs/${job2.id}/status`, {
+        headers: { Authorization: `Bearer ${advisorToken}` },
+        data: { status: "scheduled" },
+      });
+      await request.patch(`${API_URL}/repair-jobs/${job2.id}/status`, {
+        headers: { Authorization: `Bearer ${mechToken}` },
+        data: { status: "in_progress" },
+      });
+
+      // Mechanic proposes additional work -> puts job on_hold + posts [MECHANIC_PROPOSAL] note
+      const propRes = await request.patch(
+        `${API_URL}/repair-jobs/${job2.id}/status`,
+        {
+          headers: { Authorization: `Bearer ${mechToken}` },
+          data: {
+            status: "on_hold",
+            reason: "Found warped brake rotor during repair",
+          },
+        },
+      );
+      expect(propRes.ok(), await propRes.text()).toBeTruthy();
+
+      const propNoteRes = await request.post(
+        `${API_URL}/repair-jobs/${job2.id}/notes`,
+        {
+          headers: { Authorization: `Bearer ${mechToken}` },
+          data: {
+            note: "[MECHANIC_PROPOSAL] Replace warped front brake rotor (+PHP 2500)",
+            visibility: "internal",
+          },
+        },
+      );
+      expect(propNoteRes.ok(), await propNoteRes.text()).toBeTruthy();
+
+      // Advisor UI: verify On hold & Revision unlocked in Job Hub + Builder
+      await advisorPage.goto(`/advisor/repair-jobs/${job2.id}`);
+      await expect(advisorPage.getByText("On hold").first()).toBeVisible();
+      await expect(
+        advisorPage.getByRole("link", { name: /Revise catalog estimate/i }),
+      ).toBeVisible();
+      await advisorPage
+        .getByRole("link", { name: /Revise catalog estimate/i })
+        .click();
+      await expect(
+        advisorPage.getByRole("heading", { name: "Revise catalog estimate" }),
+      ).toBeVisible();
+      await expect(
+        advisorPage.getByText("Mechanic proposal required to revise"),
+      ).toHaveCount(0);
+
+      // Send Rev #2 and have Customer reject -> cleanly cancels job & appointment
+      const est2Rev2 = await request.post(
+        `${API_URL}/repair-jobs/${job2.id}/estimate`,
+        {
+          headers: { Authorization: `Bearer ${advisorToken}` },
+          data: {
+            description: "Scenario 2 Rev 2 (Rotor replacement)",
+            labor_amount: Number(services[0].labor_price || 500) + 1000,
+            parts_amount: 1500,
+            items: [
+              {
+                description: services[0].name,
+                quantity: 1,
+                unit_price: Number(services[0].labor_price || 500),
+                item_type: "labor",
+                catalog_service_id: serviceId,
+                source_type: "requested_service",
+                source_id: serviceId,
+                source_label: services[0].name,
+              },
+              {
+                description: "Front Brake Rotor Replacement",
+                quantity: 1,
+                unit_price: 2500,
+                item_type: "part",
+                source_type: "inspection_finding",
+                source_id: insp2Json.findings?.[0]?.id,
+                source_label: "Mechanic proposal: warped brake rotor",
+              },
+            ],
+          },
+        },
+      );
+      expect(est2Rev2.ok(), await est2Rev2.text()).toBeTruthy();
+
+      const reject2Res = await request.post(
+        `${API_URL}/repair-jobs/${job2.id}/estimate/decision`,
+        {
+          headers: { Authorization: `Bearer ${custToken}` },
+          data: { decision: "rejected" },
+        },
+      );
+      expect(reject2Res.ok(), await reject2Res.text()).toBeTruthy();
+
+      await advisorPage.goto(`/advisor/repair-jobs/${job2.id}`);
+      await expect(advisorPage.getByText(/rejected/i).first()).toBeVisible();
+
+      const cancel2Res = await request.patch(
+        `${API_URL}/repair-jobs/${job2.id}/status`,
+        {
+          headers: { Authorization: `Bearer ${advisorToken}` },
+          data: {
+            status: "cancelled",
+            reason: "Customer declined revised estimate",
+          },
+        },
+      );
+      expect(cancel2Res.ok(), await cancel2Res.text()).toBeTruthy();
+
+      await advisorPage.reload();
+      await expect(advisorPage.getByText("Cancelled").first()).toBeVisible();
+      console.log("[E2E] Scenario 2 done: Proposal -> Rev #2 -> Rejected -> Cancelled");
+    } finally {
+      await adminCtx.close();
+      await advisorCtx.close();
+      await inspectorCtx.close();
+    }
+  });
+});
