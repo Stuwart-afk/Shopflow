@@ -173,9 +173,13 @@ export default function RepairJobDetailHub({
         ) || null
     );
   }, [job?.notes, revision]);
+  const isRejectedNegotiation =
+    job?.status === "awaiting_approval" && revision?.status === "rejected";
   const canPrepareOrReviseEstimate =
     (job?.status === "inspection" &&
       job.inspection_report?.status === "submitted") ||
+    (Boolean(isRejectedNegotiation) &&
+      job?.inspection_report?.status === "submitted") ||
     (job?.status === "on_hold" &&
       job?.inspection_report?.status === "submitted" &&
       Boolean(latestMechanicProposal));
@@ -313,7 +317,8 @@ export default function RepairJobDetailHub({
                       Check in vehicle
                     </button>
                   )}
-                  {["received", "inspection", "on_hold"].includes(job.status) &&
+                  {(["received", "inspection", "on_hold"].includes(job.status) ||
+                    isRejectedNegotiation) &&
                     (!canPrepareOrReviseEstimate ? (
                       <span
                         title={
@@ -335,7 +340,9 @@ export default function RepairJobDetailHub({
                         {job.estimate ? "Revise catalog estimate →" : "Prepare catalog estimate →"}
                       </Link>
                     ))}
-                  {job.status === "awaiting_approval" && blockReason && (
+                  {job.status === "awaiting_approval" &&
+                    !isRejectedNegotiation &&
+                    blockReason && (
                     !job.assigned_mechanic_id &&
                     approvedItems.length > 0 &&
                     pendingItems.length === 0 ? (
@@ -622,7 +629,8 @@ export default function RepairJobDetailHub({
                             : "No estimate sent yet."}
                         </p>
                       </div>
-                      {job.status === "awaiting_approval" ? (
+                      {job.status === "awaiting_approval" &&
+                      !isRejectedNegotiation ? (
                         approvedItems.length > 0 && pendingItems.length === 0 ? (
                           <button
                             type="button"
