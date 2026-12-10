@@ -340,7 +340,7 @@ export default function StaffFrame({
             className="flex items-center gap-2.5 px-2 text-xl font-bold tracking-tight"
           >
             <BrandMark />
-            <span>ShopFlow.</span>
+            <span>ShopFlow</span>
           </Link>
           <div className="mt-7 rounded-xl bg-white/5 px-3.5 py-3 text-sm">
             <b className="text-white">{label}</b>
@@ -388,7 +388,7 @@ export default function StaffFrame({
                   className="flex items-center gap-2.5 text-xl font-bold tracking-tight"
                 >
                   <BrandMark />
-                  <span>ShopFlow.</span>
+                  <span>ShopFlow</span>
                 </Link>
                 <button
                   type="button"
@@ -450,7 +450,7 @@ export default function StaffFrame({
                   <path d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </button>
-              <span className="font-bold text-slate-900 lg:hidden">ShopFlow.</span>
+              <span className="font-bold text-slate-900 lg:hidden">ShopFlow</span>
               <span className="hidden rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 sm:inline-flex">
                 {roleBadge}
               </span>
