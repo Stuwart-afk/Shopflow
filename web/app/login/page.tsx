@@ -134,7 +134,7 @@ export default function LoginPage() {
             className="rounded-lg bg-white p-0.5 object-contain"
           />
           <span className="text-white text-2xl font-bold leading-8">
-            ShopFlow.
+            ShopFlow
           </span>
         </div>
 
