@@ -425,7 +425,7 @@ const styles = StyleSheet.create({
     padding: 24,
     backgroundColor: SF_COLORS.bg,
   },
-  content: { padding: 20, paddingBottom: 42 },
+  content: { padding: 20, paddingBottom: 76 },
   backRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 12 },
   backText: { color: SF_COLORS.blue, ...SF_TYPE.buttonSmall },
   headerRow: {
