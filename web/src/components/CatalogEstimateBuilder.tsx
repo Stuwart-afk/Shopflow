@@ -141,10 +141,15 @@ export default function CatalogEstimateBuilder({
       setJob(foundJob);
       setCatalogServices(activeServices);
       setCatalogParts(activeParts);
+      const isSupplemental =
+        foundJob.status === "on_hold" && Boolean(foundJob.estimate);
       setDescription(
-        foundJob.estimate?.description || `Estimate for ${foundJob.job_number}`,
+        isSupplemental
+          ? `New Proposed Findings — ${foundJob.job_number}`
+          : foundJob.estimate?.description ||
+              `Estimate for ${foundJob.job_number}`,
       );
-      const existingItems = currentEstimateItems(foundJob);
+      const existingItems = isSupplemental ? [] : currentEstimateItems(foundJob);
       setItems(
         existingItems.length
           ? existingItems.map((item) => {
@@ -257,13 +262,9 @@ export default function CatalogEstimateBuilder({
         ) || null
     );
   }, [job?.notes, latestRevision]);
-  const canNegotiateRejectedQuote =
-    job?.status === "awaiting_approval" &&
-    latestRevision?.status === "rejected";
   const isEditable =
     inspectionSubmitted &&
     (job?.status === "inspection" ||
-      Boolean(canNegotiateRejectedQuote) ||
       (job?.status === "on_hold" && Boolean(mechanicProposalNote)));
 
   const addItem = (itemType: "labor" | "part", finding?: InspectionFinding) => {
@@ -522,10 +523,14 @@ export default function CatalogEstimateBuilder({
               <div className="border-b border-slate-100 pb-4">
                 <div className="sf-kicker">Catalog-backed quote</div>
                 <h2 className="mt-1 text-lg font-bold text-slate-900">
-                  Build customer estimate
+                  {job.status === "on_hold" && job.estimate
+                    ? `New proposed findings (Statement #${(job.estimate.revisions?.length || 1) + 1})`
+                    : "Build customer estimate"}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Catalog prices are fixed by Admin. Select labor and parts below, then send to the customer.
+                  {job.status === "on_hold" && job.estimate
+                    ? "Add only the newly proposed labor and parts from the mechanic proposal. Statement #1 decisions remain untouched."
+                    : "Catalog prices are fixed by Admin. Select labor and parts below, then send to the customer."}
                 </p>
               </div>
 
@@ -534,15 +539,6 @@ export default function CatalogEstimateBuilder({
                   <div className="font-bold text-sm">Mechanic Additional-Work Proposal</div>
                   <p className="mt-1">
                     {mechanicProposalNote.note.replace("[MECHANIC_PROPOSAL]", "").trim()}
-                  </p>
-                </div>
-              )}
-
-              {canNegotiateRejectedQuote && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                  <div className="font-bold text-sm">Customer rejected previous quote</div>
-                  <p className="mt-1">
-                    Adjust labor/parts scope or pricing below and send a revised estimate for customer approval.
                   </p>
                 </div>
               )}
