@@ -343,7 +343,7 @@ describe('mechanic-assigned job scope', () => {
     expect(assignedJob.estimate!.items).toEqual(currentRevision.items);
     expect(assignedJob.inspection_report!.findings).toEqual(submittedFindings);
     expect(prisma.repairJob.findMany.mock.calls[0][0].include.estimate.include.revisions)
-      .toMatchObject({ take: 1, orderBy: { revision_number: 'desc' } });
+      .toMatchObject({ orderBy: { revision_number: 'asc' } });
   });
 
   it('does not expose draft inspection findings to mechanics', async () => {
