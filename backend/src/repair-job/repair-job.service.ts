@@ -197,6 +197,8 @@ export class RepairJobService {
       });
       return created;
     });
+    this.realtime?.emit('repair_jobs', 'repair_job_created', job.id);
+    this.realtime?.emit('appointments', 'repair_job_created', job.appointment_id);
     return job;
   }
 
@@ -783,7 +785,7 @@ export class RepairJobService {
   }
 
   async startQualityInspection(inspectorId: string, jobId: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const attempt = await this.prisma.$transaction(async (tx) => {
       const job = await this.assertAssignedQualityInspector(
         tx,
         inspectorId,
@@ -892,6 +894,8 @@ export class RepairJobService {
         });
       return attempt;
     });
+    this.realtime?.emit('repair_jobs', 'quality_inspection_started', jobId);
+    return attempt;
   }
 
   async updateQualityInspection(
@@ -1076,7 +1080,7 @@ export class RepairJobService {
     jobId: string,
     attemptId: string,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const submitted = await this.prisma.$transaction(async (tx) => {
       const job = await this.assertAssignedQualityInspector(
         tx,
         inspectorId,
@@ -1287,6 +1291,14 @@ export class RepairJobService {
         include: qualityInspectionInclude,
       });
     });
+    this.realtime?.emit(
+      'repair_jobs',
+      submitted.outcome === 'passed'
+        ? 'quality_inspection_passed'
+        : 'quality_inspection_failed',
+      jobId,
+    );
+    return submitted;
   }
 
   async checkIn(actorId: string, id: string) {
@@ -1352,6 +1364,7 @@ export class RepairJobService {
         'vehicle_checked_in',
         `Vehicle for repair job ${updated.job_number} has been checked in.`,
       );
+    this.realtime?.emit('repair_jobs', 'vehicle_checked_in', id);
     return updated;
   }
 
@@ -2696,6 +2709,7 @@ export class RepairJobService {
         include: fullJobInclude,
       });
     });
+    this.realtime?.emit('repair_jobs', 'repair_documentation_updated', id);
     return updated;
   }
 
