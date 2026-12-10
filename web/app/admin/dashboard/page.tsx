@@ -97,7 +97,13 @@ export default function AdminDashboard() {
       try {
         const parsed = JSON.parse(stored) as SessionUser;
         if (parsed.role !== "admin") {
-          router.push("/login");
+          router.push(
+            parsed.role === "service_advisor"
+              ? "/advisor/dashboard"
+              : parsed.role === "vehicle_inspector"
+                ? "/inspector/dashboard"
+                : "/login",
+          );
           return;
         }
         setUser(parsed);

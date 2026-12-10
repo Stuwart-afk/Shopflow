@@ -640,7 +640,7 @@ export default function AdminAppointments() {
                       Stage: {labels[selectedJob.status] || selectedJob.status}
                     </div>
                     <a
-                      href={`/advisor/repair-jobs/${selectedJob.id}`}
+                      href={`/admin/repair-jobs/${selectedJob.id}`}
                       className="mt-2 block font-bold underline"
                     >
                       Open repair job hub →

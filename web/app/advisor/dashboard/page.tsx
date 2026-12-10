@@ -60,7 +60,13 @@ export default function AdvisorDashboard() {
       try {
         const parsed = JSON.parse(stored) as SessionUser;
         if (parsed.role !== "service_advisor") {
-          router.push("/login");
+          router.push(
+            parsed.role === "admin"
+              ? "/admin/dashboard"
+              : parsed.role === "vehicle_inspector"
+                ? "/inspector/dashboard"
+                : "/login",
+          );
           return;
         }
         setUser(parsed);
