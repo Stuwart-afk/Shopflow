@@ -4,6 +4,8 @@ import {
   assertConcurrentCapacityAvailable,
   assertVehicleHasNoConflict,
   assertWithinOperatingHours,
+  computeDailySlotsAvailability,
+  getWorkshopDateKeyBounds,
   getWorkshopDayBounds,
   getWorkshopTimeParts,
 } from './appointment.domain.js';
@@ -89,5 +91,30 @@ describe('AppointmentDomain (DDD Business Rules)', () => {
         hasOverlappingAppointment: false,
       }),
     ).not.toThrow();
+  });
+
+  it('computes daily slot availability with overlapping capacity, past-slot flags, and today active load', () => {
+    const { dayStart } = getWorkshopDateKeyBounds('2026-12-10', 'Asia/Manila');
+    const nineAm = new Date('2026-12-10T01:00:00.000Z'); // 09:00 Manila
+    const tenAm = new Date('2026-12-10T02:00:00.000Z'); // 10:00 Manila
+    const result = computeDailySlotsAvailability({
+      dayStart,
+      hours: { open_time: '08:00', close_time: '12:00', is_closed: false, capacity: 2 },
+      closedDay: null,
+      durationMinutes: 60,
+      confirmedAppointments: [{ start_at: nineAm, end_at: tenAm }],
+      todayActiveJobs: [{ appointment: null }],
+      isTargetToday: true,
+      nowMs: new Date('2026-12-10T00:15:00.000Z').getTime(), // 08:15 Manila
+    });
+
+    const slot0800 = result.slots.find((s) => s.time === '08:00');
+    const slot0900 = result.slots.find((s) => s.time === '09:00');
+    const slot1000 = result.slots.find((s) => s.time === '10:00');
+    expect(slot0800?.isPast).toBe(true);
+    expect(slot0900?.isFull).toBe(true);
+    expect(slot0900?.remaining).toBe(0);
+    expect(slot1000?.isFull).toBe(false);
+    expect(slot1000?.remaining).toBe(1);
   });
 });
