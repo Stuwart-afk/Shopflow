@@ -217,7 +217,7 @@ export default function InspectorDashboardScreen({ navigation }: any) {
         <View style={[styles.appBar, { paddingTop: topPad }]}>
           <View style={styles.appBarLeft}>
             <Ionicons name="shield-checkmark" size={22} color={SF_COLORS.blue} />
-            <Text style={styles.appBarTitle}>ShopFlow.</Text>
+            <Text style={styles.appBarTitle}>ShopFlow</Text>
           </View>
           <View style={styles.appBarRight}>
             <View style={styles.roleBadge}>
