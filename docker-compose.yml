@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-shopflow}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shopflow_change_me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-shopflow}
     volumes:
       - shopflow_pgdata:/var/lib/postgresql/data
@@ -27,9 +27,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
-      DATABASE_URL: postgresql://${POSTGRES_USER:-shopflow}:${POSTGRES_PASSWORD:-shopflow_change_me}@postgres:5432/${POSTGRES_DB:-shopflow}?schema=public
-      JWT_SECRET: ${JWT_SECRET:-replace-with-a-long-random-secret-key}
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://stuwart-arc.tailfbd7fe.ts.net:8443,https://stuwart-arc.li-parrotfish.ts.net:8443,http://localhost:3000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shopflow}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-shopflow}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,https://stuwart-arc.tailfbd7fe.ts.net:8443,https://stuwart-arc.li-parrotfish.ts.net:8443}
       SHOPFLOW_METRICS_TOKEN: ${SHOPFLOW_METRICS_TOKEN:-}
     command: ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
     ports:
@@ -40,7 +40,7 @@ services:
       context: ./web
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://stuwart-arc.tailfbd7fe.ts.net:10000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
     container_name: shopflow-web
     restart: unless-stopped
     depends_on:
