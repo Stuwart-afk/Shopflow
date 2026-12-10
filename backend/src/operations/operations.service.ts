@@ -275,7 +275,13 @@ export class OperationsService {
             orderBy: { attempt_number: 'asc' },
           },
           delivery: {
-            select: { delivered_at: true, recipient_type: true, recipient_name: true, recipient_relationship: true },
+            select: {
+              delivered_at: true,
+              recipient_type: true,
+              recipient_name: true,
+              recipient_relationship: true,
+              advisor: { select: { id: true, name: true } },
+            },
           },
           notes: {
             where: { visibility: 'customer' },
@@ -294,15 +300,24 @@ export class OperationsService {
         const passedAttempts = job.quality_inspections.filter(
           (attempt) => attempt.status === 'submitted' && attempt.outcome === 'passed',
         );
+        const revisions = job.estimate?.revisions ?? [];
         const authorizedRevisionId =
           passedAttempts.at(-1)?.estimate_revision_id ??
-          job.estimate?.revisions.find((revision) => revision.status === 'approved')?.id ??
+          revisions.find((revision) => revision.status === 'approved')?.id ??
           null;
         const authorizedRevision =
-          job.estimate?.revisions.find((revision) => revision.id === authorizedRevisionId) ?? null;
-        const items = authorizedRevision?.items ?? [];
+          revisions.find((revision) => revision.id === authorizedRevisionId) ??
+          revisions.at(-1) ??
+          null;
+        const items = revisions.flatMap((rev) =>
+          (rev.items ?? []).map((item) => ({
+            ...item,
+            statement_number: rev.revision_number,
+          })),
+        );
         const recommendations = items.map((item) => ({
           id: item.id,
+          statement_number: item.statement_number,
           description: item.description,
           quantity: item.quantity,
           unit_price: item.unit_price,
@@ -317,6 +332,7 @@ export class OperationsService {
           vehicle_id: job.vehicle_id,
           vehicle: job.vehicle,
           status: job.status,
+          assigned_mechanic: job.assigned_mechanic,
           completed_at: job.completed_at,
           updated_at: job.updated_at,
           appointment: job.appointment,
