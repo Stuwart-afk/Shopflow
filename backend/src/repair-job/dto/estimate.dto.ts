@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export const ESTIMATE_SOURCE_TYPES = [
   'requested_service',
@@ -77,4 +77,12 @@ export class DecideEstimateItemDto {
 
   @IsIn(ESTIMATE_ITEM_DECISIONS)
   decision: (typeof ESTIMATE_ITEM_DECISIONS)[number];
+}
+
+export class SubmitEstimateDecisionsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => DecideEstimateItemDto)
+  decisions: DecideEstimateItemDto[];
 }
