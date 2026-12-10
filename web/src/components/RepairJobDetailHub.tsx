@@ -15,7 +15,7 @@ import {
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
   WORKFLOW_STAGES,
-  currentEstimateItems,
+  allEstimateItems,
   currentEstimateRevision,
   decisionLabel,
   formatPeso,
@@ -139,7 +139,7 @@ export default function RepairJobDetailHub({
     }
   };
 
-  const items = useMemo(() => currentEstimateItems(job), [job]);
+  const items = useMemo(() => allEstimateItems(job), [job]);
   const revision = useMemo(() => currentEstimateRevision(job), [job]);
   const approvedItems = useMemo(
     () => items.filter((item) => item.decision === "approved"),
@@ -173,13 +173,9 @@ export default function RepairJobDetailHub({
         ) || null
     );
   }, [job?.notes, revision]);
-  const isRejectedNegotiation =
-    job?.status === "awaiting_approval" && revision?.status === "rejected";
   const canPrepareOrReviseEstimate =
     (job?.status === "inspection" &&
       job.inspection_report?.status === "submitted") ||
-    (Boolean(isRejectedNegotiation) &&
-      job?.inspection_report?.status === "submitted") ||
     (job?.status === "on_hold" &&
       job?.inspection_report?.status === "submitted" &&
       Boolean(latestMechanicProposal));
@@ -317,8 +313,7 @@ export default function RepairJobDetailHub({
                       Check in vehicle
                     </button>
                   )}
-                  {(["received", "inspection", "on_hold"].includes(job.status) ||
-                    isRejectedNegotiation) &&
+                  {["received", "inspection", "on_hold"].includes(job.status) &&
                     (!canPrepareOrReviseEstimate ? (
                       <span
                         title={
@@ -337,12 +332,12 @@ export default function RepairJobDetailHub({
                         href={`${basePath}/repair-jobs/${job.id}/estimate`}
                         className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
                       >
-                        {job.estimate ? "Revise catalog estimate →" : "Prepare catalog estimate →"}
+                        {job.estimate
+                          ? "Add new proposed findings →"
+                          : "Prepare catalog estimate →"}
                       </Link>
                     ))}
-                  {job.status === "awaiting_approval" &&
-                    !isRejectedNegotiation &&
-                    blockReason && (
+                  {job.status === "awaiting_approval" && blockReason && (
                     !job.assigned_mechanic_id &&
                     approvedItems.length > 0 &&
                     pendingItems.length === 0 ? (
@@ -629,8 +624,7 @@ export default function RepairJobDetailHub({
                             : "No estimate sent yet."}
                         </p>
                       </div>
-                      {job.status === "awaiting_approval" &&
-                      !isRejectedNegotiation ? (
+                      {job.status === "awaiting_approval" ? (
                         approvedItems.length > 0 && pendingItems.length === 0 ? (
                           <button
                             type="button"
@@ -657,7 +651,9 @@ export default function RepairJobDetailHub({
                           href={`${basePath}/repair-jobs/${job.id}/estimate`}
                           className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
                         >
-                          {job.estimate ? "Revise estimate →" : "Prepare estimate →"}
+                          {job.estimate
+                            ? "Add new proposed findings →"
+                            : "Prepare estimate →"}
                         </Link>
                       )}
                     </div>
@@ -701,6 +697,36 @@ export default function RepairJobDetailHub({
                             </div>
                           </div>
                         </div>
+
+                        {(job.estimate.revisions?.length ?? 0) > 1 && (
+                          <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+                            <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                              Estimate statements
+                            </div>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              {job.estimate.revisions?.map((rev) => (
+                                <div
+                                  key={rev.id}
+                                  className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-slate-900">
+                                      {rev.revision_number === 1
+                                        ? "Statement #1 · Initial estimate"
+                                        : `Statement #${rev.revision_number} · New proposed findings`}
+                                    </span>
+                                    <span className={statusBadgeClass(rev.status)}>
+                                      {statusLabel(rev.status)}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 text-slate-600">
+                                    {(rev.items || []).length} item(s) · {formatPeso(rev.total_amount)}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
                         <EstimateBucket
                           title={`Approved · Authorized work (${approvedItems.length})`}
