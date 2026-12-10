@@ -514,7 +514,7 @@ export function Header({ code }: { code: string }) {
   return (
     <View style={styles.header}>
       <Ionicons name="construct-outline" size={25} color="#245FF2" />
-      <Text style={styles.brand}>ShopFlow.</Text>
+      <Text style={styles.brand}>ShopFlow</Text>
       <Text style={styles.code}>{code}</Text>
     </View>
   );
