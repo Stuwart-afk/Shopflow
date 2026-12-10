@@ -20,6 +20,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { setSessionExpiredHandler } from "./src/api";
 import { SF_COLORS } from "./src/theme";
 import { DialogProvider } from "./src/components/DialogProvider";
+import LiveNotificationBanner from "./src/components/LiveNotificationBanner";
 import LoginScreen from "./src/screens/LoginScreen";
 import CustomerShell from "./src/screens/CustomerShell";
 import AddVehicleScreen from "./src/screens/AddVehicleScreen";
@@ -77,6 +78,7 @@ export default function App() {
 
   return (
     <DialogProvider>
+      <LiveNotificationBanner navigationRef={navigationRef} />
       <NavigationContainer ref={navigationRef}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Login" component={LoginScreen} />

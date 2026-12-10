@@ -92,6 +92,44 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
     }
   };
 
+  const openNotification = async (item: any) => {
+    void markRead(item);
+    const type = String(item.type || "").toLowerCase();
+    if (type.includes("appointment")) {
+      navigation.navigate("Bookings");
+      return;
+    }
+    const jobMatch = /SF-\d{4}-\d+/i.exec(item.message || "");
+    const jobNumber = jobMatch?.[0]?.toUpperCase();
+    const list = Array.isArray(bundle.repairs) ? bundle.repairs : [];
+    const matched =
+      (jobNumber &&
+        list.find(
+          (j: any) => String(j.job_number || "").toUpperCase() === jobNumber,
+        )) ||
+      list.find((j: any) => !["delivered", "cancelled"].includes(j.status)) ||
+      list[0];
+    if (matched) {
+      if (type.includes("estimate") && matched.status === "awaiting_approval") {
+        navigation.navigate("EstimateReview", { jobId: matched.id });
+        return;
+      }
+      navigation.navigate("RepairTracking", { jobId: matched.id });
+    }
+  };
+
+  const markAllRead = async () => {
+    const now = new Date().toISOString();
+    setNotifications((current) =>
+      current.map((n) => (n.read_at ? n : { ...n, read_at: now })),
+    );
+    try {
+      await api.markAllNotificationsRead();
+    } catch {
+      void load();
+    }
+  };
+
   if (loading) {
     return (
       <View style={styles.center}>
@@ -192,6 +230,28 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
 
       {tab === "updates" && (
         <>
+          {unreadCount > 0 ? (
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+              <Text style={styles.muted}>
+                {unreadCount} unread {unreadCount === 1 ? "alert" : "alerts"}
+              </Text>
+              <TouchableOpacity
+                onPress={() => void markAllRead()}
+                style={{
+                  backgroundColor: "#EFF6FF",
+                  borderWidth: 1,
+                  borderColor: "#BFDBFE",
+                  borderRadius: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                }}
+              >
+                <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 12, color: SF_COLORS.blue }}>
+                  Mark all as read
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
           {notifications.length === 0 ? (
             <View style={styles.emptyCard}>
               <Ionicons
@@ -209,7 +269,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
               <TouchableOpacity
                 key={item.id}
                 style={[styles.notification, !item.read_at && styles.unread]}
-                onPress={() => void markRead(item)}
+                onPress={() => void openNotification(item)}
               >
                 <View style={styles.notifIconBox}>
                   <Ionicons

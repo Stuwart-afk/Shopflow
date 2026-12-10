@@ -17,6 +17,17 @@ export class MailService {
   }
 
   async sendMail(message: MailMessage): Promise<boolean> {
+    if (
+      process.env.NODE_ENV === 'test' ||
+      /\.(test|local|example)$/i.test(message.to.trim()) ||
+      /@example\.com$/i.test(message.to.trim())
+    ) {
+      this.logger.debug(
+        `Skipping email to non-deliverable/test recipient ${message.to}`,
+      );
+      return false;
+    }
+
     const host = process.env.SMTP_HOST?.trim();
     if (!host) {
       if (process.env.NODE_ENV !== 'test') {

@@ -103,11 +103,15 @@ describe('Phase 13 transactional intake and estimate workflow', () => {
     expect(wrongStage.tx.repairJob.updateMany).not.toHaveBeenCalled();
   });
 
-  it('sends an estimate only from inspection and records approval-stage history and audit', async () => {
+  it('sends an estimate only from inspection with a submitted report and records approval-stage history and audit', async () => {
     const harness = makePhase13WorkflowHarness({ status: 'inspection' });
     harness.tx.repairJob.findUnique
       .mockReset()
-      .mockResolvedValue({ ...harness.job, status: 'inspection' });
+      .mockResolvedValue({
+        ...harness.job,
+        status: 'inspection',
+        inspection_report: { status: 'submitted' },
+      });
     const result = await harness.service.createEstimate('advisor-1', 'job-1', {
       description: 'Brake service', labor_amount: 100, parts_amount: 250,
       items: [],
@@ -147,7 +151,11 @@ describe('Phase 13 transactional intake and estimate workflow', () => {
     const harness = makePhase13WorkflowHarness({ status: 'inspection' });
     harness.tx.repairJob.findUnique
       .mockReset()
-      .mockResolvedValue({ ...harness.job, status: 'inspection' });
+      .mockResolvedValue({
+        ...harness.job,
+        status: 'inspection',
+        inspection_report: { status: 'submitted' },
+      });
     harness.tx.estimateRevision.create.mockRejectedValue(new Error('revision insert failed'));
 
     await expect(harness.service.createEstimate('advisor-1', 'job-1', {
@@ -611,25 +619,34 @@ describe('Phase 9 mechanic execution workflow', () => {
     expect(tx.repairJob.updateMany).not.toHaveBeenCalled();
   });
 
-  it('requires advisor authorization before submitted work can return to the mechanic', async () => {
+  it('requires administrator override (blocking mechanic and advisor) before submitted QC work can return via status update', async () => {
     const mechanicHarness = makeStatusHarness({
       job: { status: 'completed_for_quality_check' },
     });
     await expect(mechanicHarness.service.updateStatus(
       'mechanic-new', 'mechanic', 'job-1', { status: 'in_progress' },
-    )).rejects.toThrow('Only an administrator or service advisor');
+    )).rejects.toThrow('Only an administrator or the assigned vehicle inspector');
     expect(mechanicHarness.tx.repairJob.updateMany).not.toHaveBeenCalled();
 
     const advisorHarness = makeStatusHarness({
       job: { status: 'completed_for_quality_check' },
       updatedStatus: 'in_progress',
     });
-    await advisorHarness.service.updateStatus(
+    await expect(advisorHarness.service.updateStatus(
       'advisor-1', 'service_advisor', 'job-1', { status: 'in_progress' },
+    )).rejects.toThrow('Only an administrator or the assigned vehicle inspector');
+    expect(advisorHarness.tx.repairJob.updateMany).not.toHaveBeenCalled();
+
+    const adminHarness = makeStatusHarness({
+      job: { status: 'completed_for_quality_check' },
+      updatedStatus: 'in_progress',
+    });
+    await adminHarness.service.updateStatus(
+      'admin-1', 'admin', 'job-1', { status: 'in_progress' },
     );
-    expect(advisorHarness.tx.auditLog.create.mock.calls[0][0].data.action)
+    expect(adminHarness.tx.auditLog.create.mock.calls[0][0].data.action)
       .toBe('repair_returned_to_work');
-    expect(advisorHarness.prisma.notification.create).toHaveBeenCalledWith(expect.objectContaining({
+    expect(adminHarness.prisma.notification.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ user_id: 'mechanic-new', type: 'repair_returned_to_work' }),
     }));
 
@@ -638,7 +655,7 @@ describe('Phase 9 mechanic execution workflow', () => {
       updatedStatus: 'in_progress',
     });
     await legacyHarness.service.updateStatus(
-      'advisor-1', 'service_advisor', 'job-1', { status: 'in_progress', reason: 'Re-check brake line routing' },
+      'admin-1', 'admin', 'job-1', { status: 'in_progress', reason: 'Re-check brake line routing' },
     );
     expect(legacyHarness.tx.auditLog.create.mock.calls[0][0].data.action)
       .toBe('repair_returned_to_work');

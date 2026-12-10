@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -41,14 +41,19 @@ export default function MechanicWorkModal({
   >({});
   const [saving, setSaving] = useState(false);
 
+  const jobRef = useRef(job);
+  jobRef.current = job;
+  const jobId = job?.id;
+
   useEffect(() => {
-    if (visible && job) {
-      setInspection(job.inspection_findings || "");
-      setWorkPerformed(job.work_performed || "");
+    const currentJob = jobRef.current;
+    if (visible && currentJob) {
+      setInspection(currentJob.inspection_findings || "");
+      setWorkPerformed(currentJob.work_performed || "");
       setPartDrafts({});
       setLaborDrafts({});
     }
-  }, [visible, job]);
+  }, [visible, jobId]);
 
   if (!job) return null;
 

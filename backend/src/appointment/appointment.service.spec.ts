@@ -5,11 +5,14 @@ import {
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { AppointmentService } from './appointment.service.js';
+import { getWorkshopTimeParts } from './appointment.domain.js';
 
 function nextOpenWeekdayAt(hour: number, minute = 0, daysAhead = 3) {
-  const date = new Date(Date.now() + daysAhead * 86_400_000);
-  date.setHours(hour, minute, 0, 0);
-  return date;
+  const base = new Date(Date.now() + daysAhead * 86_400_000);
+  const datePart = base.toISOString().slice(0, 10);
+  const hh = String(hour).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
+  return new Date(`${datePart}T${hh}:${mm}:00+08:00`);
 }
 
 describe('AppointmentService', () => {
@@ -105,7 +108,7 @@ describe('AppointmentService', () => {
       { id: 'svc-1', is_active: true, estimated_duration_minutes: 60 },
     ]);
     prisma.operatingHour.findUnique.mockResolvedValue({
-      day_of_week: startAt.getDay(),
+      day_of_week: getWorkshopTimeParts(startAt).dayOfWeek,
       open_time: '08:00',
       close_time: '17:00',
       capacity: 3,
@@ -132,7 +135,7 @@ describe('AppointmentService', () => {
       { id: 'svc-1', is_active: true, estimated_duration_minutes: 60 },
     ]);
     prisma.operatingHour.findUnique.mockResolvedValue({
-      day_of_week: startAt.getDay(),
+      day_of_week: getWorkshopTimeParts(startAt).dayOfWeek,
       open_time: '08:00',
       close_time: '17:00',
       capacity: 5,

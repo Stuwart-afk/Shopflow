@@ -192,6 +192,13 @@ export const api = {
     });
     return response.data ?? [];
   },
+  async getVehicleHistory(params: { vehicleId?: string; q?: string }) {
+    const response = await client.get("/repair-jobs/vehicle-history", {
+      params,
+      headers: await authHeaders(),
+    });
+    return response.data ?? { vehicles: [] };
+  },
   async getInspectionReport(id: string) {
     const response = await client.get(`/repair-jobs/${id}/inspection-report`, {
       headers: await authHeaders(),

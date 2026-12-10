@@ -330,7 +330,14 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
                     style={[styles.badge, { backgroundColor: itemMeta.bg }]}
                   >
                     <Text style={[styles.badgeText, { color: itemMeta.color }]}>
-                      {itemMeta.label}
+                      {item.decision === "approved" &&
+                      (currentRevision?.revision_number || 1) > 1 &&
+                      item.decision_at &&
+                      currentRevision?.created_at &&
+                      new Date(item.decision_at).getTime() <
+                        new Date(currentRevision.created_at).getTime()
+                        ? "Approved earlier (locked)"
+                        : itemMeta.label}
                     </Text>
                   </View>
                   {item.decision_at ? (

@@ -31,12 +31,15 @@ type MechanicTab = "today" | "jobs" | "updates" | "profile";
 type JobFilterTab = "active" | "scheduled" | "on_hold" | "qc" | "completed";
 
 const PAGE_SIZE = 6;
+const NOTIF_PAGE_SIZE = 8;
 
 export default function MechanicDashboardScreen({ navigation }: any) {
   const [tab, setTab] = useState<MechanicTab>("today");
   const [jobFilter, setJobFilter] = useState<JobFilterTab>("active");
   const [search, setSearch] = useState("");
+  const [jobSort, setJobSort] = useState<"urgent" | "newest" | "oldest" | "job_number">("urgent");
   const [page, setPage] = useState(1);
+  const [notifPage, setNotifPage] = useState(1);
 
   const [userName, setUserName] = useState("Mechanic");
   const [jobs, setJobs] = useState<any[]>([]);
@@ -140,22 +143,39 @@ export default function MechanicDashboardScreen({ navigation }: any) {
               ? qcPendingJobs
               : completedJobs;
     const q = search.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter((j) => {
-      const text = [
-        j.job_number,
-        j.vehicle?.make,
-        j.vehicle?.model,
-        j.vehicle?.plate_number,
-        j.complaint,
-        j.appointment?.customer?.user?.name,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return text.includes(q);
+    const matched = q
+      ? base.filter((j) => {
+          const text = [
+            j.job_number,
+            j.vehicle?.make,
+            j.vehicle?.model,
+            j.vehicle?.plate_number,
+            j.complaint,
+            j.appointment?.customer?.user?.name,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return text.includes(q);
+        })
+      : base;
+    if (jobSort === "urgent") return matched;
+    return [...matched].sort((a, b) => {
+      if (jobSort === "job_number") {
+        return String(a.job_number || "").localeCompare(String(b.job_number || ""));
+      }
+      const timeA = new Date(a.updated_at || a.created_at || 0).getTime();
+      const timeB = new Date(b.updated_at || b.created_at || 0).getTime();
+      return jobSort === "oldest" ? timeA - timeB : timeB - timeA;
     });
-  }, [activeJobs, scheduledJobs, onHoldJobs, qcPendingJobs, completedJobs, jobFilter, search]);
+  }, [activeJobs, scheduledJobs, onHoldJobs, qcPendingJobs, completedJobs, jobFilter, search, jobSort]);
+
+  const notifPageCount = Math.max(1, Math.ceil(notifications.length / NOTIF_PAGE_SIZE));
+  const safeNotifPage = Math.min(notifPage, notifPageCount);
+  const pagedNotifications = notifications.slice(
+    (safeNotifPage - 1) * NOTIF_PAGE_SIZE,
+    safeNotifPage * NOTIF_PAGE_SIZE,
+  );
 
   const pageCount = Math.max(1, Math.ceil(filteredJobs.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount);
@@ -524,6 +544,43 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                 ))}
               </ScrollView>
 
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.segmentScroll}
+                contentContainerStyle={styles.segmentWrap}
+              >
+                {(
+                  [
+                    ["urgent", "Sort: Urgent first"],
+                    ["newest", "Newest"],
+                    ["oldest", "Oldest"],
+                    ["job_number", "Job #"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <TouchableOpacity
+                    key={key}
+                    style={[
+                      styles.sortChip,
+                      jobSort === key && styles.sortChipActive,
+                    ]}
+                    onPress={() => {
+                      setJobSort(key);
+                      setPage(1);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.sortChipText,
+                        jobSort === key && styles.sortChipTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
               {pagedJobs.length === 0 ? (
                 <View style={styles.emptyCard}>
                   <Ionicons
@@ -696,35 +753,66 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                   </Text>
                 </View>
               ) : (
-                notifications.map((item) => (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={[
-                      styles.notifCard,
-                      !item.read_at && styles.notifUnread,
-                    ]}
-                    onPress={() => void markRead(item)}
-                  >
-                    <View style={styles.notifIconBox}>
-                      <Ionicons
-                        name={
-                          item.read_at
-                            ? "notifications-outline"
-                            : "notifications"
-                        }
-                        size={19}
-                        color={SF_COLORS.blue}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.notifMessage}>{item.message}</Text>
+                <>
+                  {pagedNotifications.map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={[
+                        styles.notifCard,
+                        !item.read_at && styles.notifUnread,
+                      ]}
+                      onPress={() => void markRead(item)}
+                    >
+                      <View style={styles.notifIconBox}>
+                        <Ionicons
+                          name={
+                            item.read_at
+                              ? "notifications-outline"
+                              : "notifications"
+                          }
+                          size={19}
+                          color={SF_COLORS.blue}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.notifMessage}>{item.message}</Text>
+                        <Text style={styles.muted}>
+                          {new Date(item.created_at).toLocaleString()}
+                        </Text>
+                      </View>
+                      {!item.read_at ? <View style={styles.unreadDot} /> : null}
+                    </TouchableOpacity>
+                  ))}
+                  {notifications.length > NOTIF_PAGE_SIZE ? (
+                    <View style={styles.paginationBar}>
+                      <TouchableOpacity
+                        disabled={safeNotifPage === 1}
+                        onPress={() => setNotifPage((p) => Math.max(1, p - 1))}
+                        style={[
+                          styles.pageBtn,
+                          safeNotifPage === 1 && { opacity: 0.4 },
+                        ]}
+                      >
+                        <Text style={styles.pageBtnText}>Previous</Text>
+                      </TouchableOpacity>
                       <Text style={styles.muted}>
-                        {new Date(item.created_at).toLocaleString()}
+                        Page {safeNotifPage} of {notifPageCount}
                       </Text>
+                      <TouchableOpacity
+                        disabled={safeNotifPage >= notifPageCount}
+                        onPress={() =>
+                          setNotifPage((p) => Math.min(notifPageCount, p + 1))
+                        }
+                        style={[
+                          styles.pageBtn,
+                          safeNotifPage >= notifPageCount && { opacity: 0.4 },
+                        ]}
+                      >
+                        <Text style={styles.pageBtnText}>Next</Text>
+                      </TouchableOpacity>
                     </View>
-                    {!item.read_at ? <View style={styles.unreadDot} /> : null}
-                  </TouchableOpacity>
-                ))
+                  ) : null}
+                </>
               )}
             </>
           ) : null}
@@ -1149,5 +1237,26 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: SF_COLORS.danger,
+  },
+  sortChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  sortChipActive: {
+    borderColor: SF_COLORS.blue,
+    backgroundColor: "#EFF6FF",
+  },
+  sortChipText: {
+    ...SF_TYPE.caption,
+    fontFamily: SF_FONTS.semibold,
+    color: SF_COLORS.muted,
+  },
+  sortChipTextActive: {
+    color: SF_COLORS.blue,
+    fontFamily: SF_FONTS.bold,
   },
 });

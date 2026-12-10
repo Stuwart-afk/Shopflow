@@ -1,0 +1,567 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import * as bcrypt from 'bcrypt';
+import request from 'supertest';
+import { App } from 'supertest/types.js';
+import { AppModule } from '../src/app.module.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+
+function nextWeekdayAt(daysAhead: number, hour: number, minute = 0) {
+  const date = new Date(Date.now() + daysAhead * 86_400_000);
+  // Move off Sunday if Sunday is closed
+  if (date.getDay() === 0) date.setDate(date.getDate() + 1);
+  date.setHours(hour, minute, 0, 0);
+  return date;
+}
+
+describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
+  let app: INestApplication<App>;
+  let prisma: PrismaService;
+
+  const runId = Date.now();
+  const password = 'Password123!';
+  const tokens: Record<string, string> = {};
+  const userIds: string[] = [];
+  const createdJobIds: string[] = [];
+  const createdAppointmentIds: string[] = [];
+  let customerId = '';
+  let vehicleId = '';
+  let vehicle2Id = '';
+  let serviceId = '';
+  let inspectorId = '';
+  let mechanicId = '';
+
+  async function loginAs(email: string) {
+    const res = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email, password })
+      .expect(200);
+    return res.body.access_token as string;
+  }
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    await app.init();
+    prisma = app.get(PrismaService);
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const makeUser = async (
+      key: string,
+      role: 'customer' | 'service_advisor' | 'vehicle_inspector' | 'mechanic' | 'admin',
+      name: string,
+    ) => {
+      const email = `e2e-${key}-${runId}@shopflow.test`;
+      const user = await prisma.user.create({
+        data: { email, name, password_hash: passwordHash, role, is_active: true },
+      });
+      userIds.push(user.id);
+      tokens[key] = await loginAs(email);
+      return user;
+    };
+
+    const custUser = await makeUser('customer', 'customer', 'E2E Customer');
+    await makeUser('advisor', 'service_advisor', 'E2E Advisor');
+    const inspUser = await makeUser('inspector', 'vehicle_inspector', 'E2E Inspector');
+    const mechUser = await makeUser('mechanic', 'mechanic', 'E2E Mechanic');
+    await makeUser('admin', 'admin', 'E2E Admin');
+    inspectorId = inspUser.id;
+    mechanicId = mechUser.id;
+
+    const customer = await prisma.customer.upsert({
+      where: { user_id: custUser.id },
+      create: { user_id: custUser.id, phone: '09170000001' },
+      update: {},
+    });
+    customerId = customer.id;
+
+    const [v1, v2] = await Promise.all([
+      prisma.vehicle.create({
+        data: {
+          customer_id: customerId,
+          make: 'Toyota',
+          model: 'Vios',
+          year: 2023,
+          plate_number: `E2E-${String(runId).slice(-4)}A`,
+        },
+      }),
+      prisma.vehicle.create({
+        data: {
+          customer_id: customerId,
+          make: 'Honda',
+          model: 'City',
+          year: 2022,
+          plate_number: `E2E-${String(runId).slice(-4)}B`,
+        },
+      }),
+    ]);
+    vehicleId = v1.id;
+    vehicle2Id = v2.id;
+
+    const svc = await prisma.service.findFirst({ where: { is_active: true } });
+    if (!svc) throw new Error('No active service in DB for E2E test');
+    serviceId = svc.id;
+  }, 30_000);
+
+  afterAll(async () => {
+    if (createdJobIds.length) {
+      await prisma.vehicleDelivery.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.qualityInspectionCheck.deleteMany({
+        where: { attempt: { repair_job_id: { in: createdJobIds } } },
+      });
+      await prisma.qualityInspectionAttempt.deleteMany({
+        where: { repair_job_id: { in: createdJobIds } },
+      });
+      await prisma.repairPartUsed.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.repairLaborEntry.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.jobNote.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.jobStatusHistory.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.estimateItemDecision.deleteMany({
+        where: {
+          revision_item: {
+            revision: { estimate: { repair_job_id: { in: createdJobIds } } },
+          },
+        },
+      });
+      await prisma.estimateRevisionItem.deleteMany({
+        where: { revision: { estimate: { repair_job_id: { in: createdJobIds } } } },
+      });
+      await prisma.estimateRevision.deleteMany({
+        where: { estimate: { repair_job_id: { in: createdJobIds } } },
+      });
+      await prisma.estimateItem.deleteMany({
+        where: { estimate: { repair_job_id: { in: createdJobIds } } },
+      });
+      await prisma.repairEstimate.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.inspectionFinding.deleteMany({
+        where: { inspection_report: { repair_job_id: { in: createdJobIds } } },
+      });
+      await prisma.inspectionReport.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.repairJob.deleteMany({ where: { id: { in: createdJobIds } } });
+    }
+    if (createdAppointmentIds.length) {
+      await prisma.appointmentService.deleteMany({
+        where: { appointment_id: { in: createdAppointmentIds } },
+      });
+      await prisma.appointment.deleteMany({ where: { id: { in: createdAppointmentIds } } });
+    }
+    if (vehicleId || vehicle2Id) {
+      await prisma.vehicle.deleteMany({ where: { id: { in: [vehicleId, vehicle2Id].filter(Boolean) } } });
+    }
+    if (customerId) {
+      await prisma.customer.deleteMany({ where: { id: customerId } });
+    }
+    if (userIds.length) {
+      await prisma.customer.deleteMany({ where: { user_id: { in: userIds } } });
+      await prisma.notification.deleteMany({ where: { user_id: { in: userIds } } });
+      await prisma.auditLog.deleteMany({ where: { actor_id: { in: userIds } } });
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
+    await app?.close();
+  });
+
+  it('Scenario 1 & 4: Happy path + blocks active-job vehicle rebooking + inspection gate', async () => {
+    const startAt = nextWeekdayAt(4, 9, 0);
+    // Customer books
+    const apptRes = await request(app.getHttpServer())
+      .post('/appointments')
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .send({
+        vehicle_id: vehicleId,
+        service_id: serviceId,
+        start_at: startAt.toISOString(),
+        notes: 'Brake squeak when stopping',
+      })
+      .expect(201);
+    const apptId = apptRes.body.id as string;
+    createdAppointmentIds.push(apptId);
+
+    // Advisor confirms
+    await request(app.getHttpServer())
+      .post(`/appointments/${apptId}/confirm`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .expect(201);
+
+    // Advisor creates RepairJob & checks in
+    const jobRes = await request(app.getHttpServer())
+      .post('/repair-jobs')
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        appointment_id: apptId,
+        complaint: 'Brake squeak when stopping',
+        odometer_reading: 25000,
+      })
+      .expect(201);
+    const jobId = jobRes.body.id as string;
+    createdJobIds.push(jobId);
+
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/check-in`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .expect(201);
+
+    // Scenario 4: Same vehicle with active RepairJob CANNOT book another appointment
+    await request(app.getHttpServer())
+      .post('/appointments')
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .send({
+        vehicle_id: vehicleId,
+        service_id: serviceId,
+        start_at: nextWeekdayAt(6, 10, 0).toISOString(),
+      })
+      .expect(409);
+
+    // Inspection Gate: Advisor CANNOT send estimate before inspection report is submitted
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        description: 'Premature estimate',
+        labor_amount: 500,
+        parts_amount: 0,
+        items: [
+          {
+            description: 'Brake check',
+            quantity: 1,
+            unit_price: 500,
+            item_type: 'labor',
+            source_type: 'requested_service',
+            source_id: serviceId,
+            source_label: 'Customer requested service',
+          },
+        ],
+      })
+      .expect(400);
+
+    // Assign inspector & submit findings
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/assign-inspector`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({ inspector_id: inspectorId })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/inspection-report`)
+      .set('Authorization', `Bearer ${tokens.inspector}`)
+      .send({
+        findings: [
+          {
+            component: 'Brake pads',
+            description: 'Front pads worn to 2mm',
+            result: 'attention_needed',
+            severity: 'high',
+            recommendation: 'Replace front brake pads',
+            source: 'requested_service',
+          },
+        ],
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/inspection-report/submit`)
+      .set('Authorization', `Bearer ${tokens.inspector}`)
+      .expect(201);
+
+    // Advisor sends Estimate Rev 1
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        description: 'Brake pad service',
+        labor_amount: 800,
+        parts_amount: 0,
+        items: [
+          {
+            description: 'Brake Pad Replacement Labor',
+            quantity: 1,
+            unit_price: 800,
+            item_type: 'labor',
+            source_type: 'requested_service',
+            source_id: serviceId,
+            source_label: 'Customer requested service',
+          },
+        ],
+      })
+      .expect(201);
+
+    // Customer approves
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate/decision`)
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .send({ decision: 'approved' })
+      .expect(201);
+
+    // Advisor schedules & assigns mechanic
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/status`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({ status: 'scheduled' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/assign`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({ mechanic_id: mechanicId })
+      .expect(200);
+
+    // Mechanic starts, documents, submits for QC
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/status`)
+      .set('Authorization', `Bearer ${tokens.mechanic}`)
+      .send({ status: 'in_progress' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/status`)
+      .set('Authorization', `Bearer ${tokens.mechanic}`)
+      .send({
+        status: 'completed_for_quality_check',
+        work_performed: 'Replaced front brake pads and road-tested vehicle cleanly.',
+      })
+      .expect(200);
+
+    // Scenario 3: Service Advisor CANNOT return QC job; Admin override CAN
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/status`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({ status: 'in_progress', reason: 'Advisor should be blocked' })
+      .expect(403);
+
+    // Inspector starts & passes Final QC
+    const qcStart = await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/quality-inspections/start`)
+      .set('Authorization', `Bearer ${tokens.inspector}`)
+      .expect(201);
+    const attemptId = qcStart.body.id as string;
+    const checkItems = (qcStart.body.checklist_items || []).map((c: any) => ({
+      id: c.id,
+      result: 'pass',
+      notes: 'Verified OK',
+    }));
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/quality-inspections/${attemptId}`)
+      .set('Authorization', `Bearer ${tokens.inspector}`)
+      .send({ notes: 'Road test passed', checklist_items: checkItems })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/quality-inspections/${attemptId}/submit`)
+      .set('Authorization', `Bearer ${tokens.inspector}`)
+      .expect(201);
+
+    // Advisor records vehicle delivery
+    const deliveryRes = await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/complete-delivery`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        recipient_type: 'registered_customer',
+        recipient_name: 'E2E Customer',
+        identity_verification_method: 'government_id_sighted',
+        advisor_confirmed_identity: true,
+      })
+      .expect(201);
+    expect(deliveryRes.body.status).toBe('delivered');
+  }, 30_000);
+
+  it('Scenario 2 & 5: Mechanic proposal -> on_hold -> Rev #2 locks Rev #1 items -> Reject cancels appointment', async () => {
+    const startAt = nextWeekdayAt(5, 11, 0);
+    const apptRes = await request(app.getHttpServer())
+      .post('/appointments')
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .send({
+        vehicle_id: vehicle2Id,
+        service_id: serviceId,
+        start_at: startAt.toISOString(),
+        notes: 'Suspension rattle',
+      })
+      .expect(201);
+    const apptId = apptRes.body.id as string;
+    createdAppointmentIds.push(apptId);
+
+    await request(app.getHttpServer())
+      .post(`/appointments/${apptId}/confirm`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .expect(201);
+
+    const jobRes = await request(app.getHttpServer())
+      .post('/repair-jobs')
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        appointment_id: apptId,
+        complaint: 'Suspension rattle',
+        odometer_reading: 42000,
+      })
+      .expect(201);
+    const jobId = jobRes.body.id as string;
+    createdJobIds.push(jobId);
+
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/check-in`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/assign-inspector`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({ inspector_id: inspectorId })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/inspection-report`)
+      .set('Authorization', `Bearer ${tokens.inspector}`)
+      .send({
+        findings: [
+          {
+            component: 'Suspension',
+            description: 'Stabilizer link worn',
+            result: 'attention_needed',
+            severity: 'medium',
+            recommendation: 'Replace stabilizer link',
+            source: 'requested_service',
+          },
+        ],
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/inspection-report/submit`)
+      .set('Authorization', `Bearer ${tokens.inspector}`)
+      .expect(201);
+
+    // Send Rev 1
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        description: 'Rev 1',
+        labor_amount: 600,
+        parts_amount: 0,
+        items: [
+          {
+            description: 'Stabilizer Link Labor',
+            quantity: 1,
+            unit_price: 600,
+            item_type: 'labor',
+            source_type: 'requested_service',
+            source_id: serviceId,
+            source_label: 'Customer requested service',
+          },
+        ],
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate/decision`)
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .send({ decision: 'approved' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/status`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({ status: 'scheduled' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/assign`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({ mechanic_id: mechanicId })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/status`)
+      .set('Authorization', `Bearer ${tokens.mechanic}`)
+      .send({ status: 'in_progress' })
+      .expect(200);
+
+    // Mechanic pauses to on_hold WITHOUT proposal -> Advisor CANNOT revise estimate
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/status`)
+      .set('Authorization', `Bearer ${tokens.mechanic}`)
+      .send({ status: 'on_hold' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        description: 'Unauthorized revision',
+        labor_amount: 600,
+        parts_amount: 0,
+        items: [
+          {
+            description: 'Stabilizer Link Labor',
+            quantity: 1,
+            unit_price: 600,
+            item_type: 'labor',
+            source_type: 'requested_service',
+            source_id: serviceId,
+            source_label: 'Customer requested service',
+          },
+        ],
+      })
+      .expect(400);
+
+    // Mechanic submits proposal note -> Advisor CAN send Rev 2, and Rev 1 item stays approved!
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/notes`)
+      .set('Authorization', `Bearer ${tokens.mechanic}`)
+      .send({
+        note: '[MECHANIC_PROPOSAL] Finding/Delay: Cracked lower bushing found',
+        visibility: 'internal',
+      })
+      .expect(201);
+
+    const rev2Res = await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        description: 'Rev 2 with bushing',
+        labor_amount: 1400,
+        parts_amount: 0,
+        items: [
+          {
+            description: 'Stabilizer Link Labor',
+            quantity: 1,
+            unit_price: 600,
+            item_type: 'labor',
+            source_type: 'requested_service',
+            source_id: serviceId,
+            source_label: 'Customer requested service',
+          },
+          {
+            description: 'Lower Control Arm Bushing Labor',
+            quantity: 1,
+            unit_price: 800,
+            item_type: 'labor',
+            source_type: 'documented_requirement',
+            source_label: 'Mechanic proposal',
+          },
+        ],
+      })
+      .expect(201);
+
+    const rev2Items = rev2Res.body.revisions?.[0]?.items || [];
+    const carriedItem = rev2Items.find(
+      (i: any) => i.description === 'Stabilizer Link Labor',
+    );
+    const newItem = rev2Items.find(
+      (i: any) => i.description === 'Lower Control Arm Bushing Labor',
+    );
+    expect(carriedItem?.decision).toBe('approved');
+    expect(newItem?.decision).toBe('pending');
+
+    // Scenario 5: Cancelling from awaiting_approval updates linked Appointment to cancelled
+    await request(app.getHttpServer())
+      .patch(`/repair-jobs/${jobId}/status`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({ status: 'cancelled' })
+      .expect(200);
+
+    const apptAfter = await prisma.appointment.findUnique({ where: { id: apptId } });
+    expect(apptAfter?.status).toBe('cancelled');
+  }, 30_000);
+});

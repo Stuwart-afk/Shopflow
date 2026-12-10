@@ -27,7 +27,17 @@ import {
 
 type HubTab = "overview" | "inspection" | "estimate" | "mechanic" | "quality";
 
-export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
+export default function RepairJobDetailHub({
+  jobId,
+  role = "advisor",
+}: {
+  jobId: string;
+  role?: "admin" | "advisor";
+}) {
+  const basePath = role === "admin" ? "/admin" : "/advisor";
+  const jobsHref = role === "admin" ? "/admin/operations" : "/advisor/repair-jobs";
+  const dashboardHref = `${basePath}/dashboard`;
+  const frameActive = role === "admin" ? "Live operations" : "Repair jobs";
   const [job, setJob] = useState<RepairJob | null>(null);
   const [mechanics, setMechanics] = useState<StaffUser[]>([]);
   const [inspectors, setInspectors] = useState<StaffUser[]>([]);
@@ -148,6 +158,27 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
     [items],
   );
   const blockReason = useMemo(() => (job ? scheduleBlockReason(job) : null), [job]);
+  const latestMechanicProposal = useMemo(() => {
+    const notes = job?.notes || [];
+    const lastRevTime = revision?.created_at
+      ? new Date(revision.created_at).getTime()
+      : 0;
+    return (
+      [...notes]
+        .reverse()
+        .find(
+          (n) =>
+            n.note?.startsWith("[MECHANIC_PROPOSAL]") &&
+            new Date(n.created_at).getTime() > lastRevTime,
+        ) || null
+    );
+  }, [job?.notes, revision]);
+  const canPrepareOrReviseEstimate =
+    (job?.status === "inspection" &&
+      job.inspection_report?.status === "submitted") ||
+    (job?.status === "on_hold" &&
+      job?.inspection_report?.status === "submitted" &&
+      Boolean(latestMechanicProposal));
   const currentStage = stageIndex(job?.status);
   const latestQc = job?.quality_inspections?.[0] || null;
   const approvedTotal = approvedItems.reduce(
@@ -189,15 +220,15 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
   };
 
   return (
-    <StaffFrame role="advisor" active="Repair jobs">
+    <StaffFrame role={role} active={frameActive}>
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="sf-no-print flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 text-xs font-bold">
-            <Link href="/advisor/repair-jobs" className="text-blue-600 hover:underline">
-              ← Back to repair jobs
+            <Link href={jobsHref} className="text-blue-600 hover:underline">
+              ← Back to {role === "admin" ? "live operations" : "repair jobs"}
             </Link>
             <span className="text-slate-300">/</span>
-            <Link href="/advisor/dashboard" className="text-slate-500 hover:text-blue-600">
+            <Link href={dashboardHref} className="text-slate-500 hover:text-blue-600">
               Overview
             </Link>
           </div>
@@ -282,13 +313,59 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                       Check in vehicle
                     </button>
                   )}
-                  {["received", "inspection", "awaiting_approval"].includes(job.status) && (
-                    <Link
-                      href={`/advisor/repair-jobs/${job.id}/estimate`}
-                      className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+                  {["received", "inspection", "on_hold"].includes(job.status) &&
+                    (!canPrepareOrReviseEstimate ? (
+                      <span
+                        title={
+                          job.status === "on_hold"
+                            ? "Locked until the assigned mechanic submits an additional-work proposal"
+                            : "Waiting for Vehicle Inspector to submit findings"
+                        }
+                        className="cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-400"
+                      >
+                        {job.status === "on_hold"
+                          ? "Revision locked (needs mechanic proposal)"
+                          : "Estimate locked (awaiting inspection)"}
+                      </span>
+                    ) : (
+                      <Link
+                        href={`${basePath}/repair-jobs/${job.id}/estimate`}
+                        className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+                      >
+                        {job.estimate ? "Revise catalog estimate →" : "Prepare catalog estimate →"}
+                      </Link>
+                    ))}
+                  {job.status === "awaiting_approval" && blockReason && (
+                    !job.assigned_mechanic_id &&
+                    approvedItems.length > 0 &&
+                    pendingItems.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setTab("mechanic")}
+                        className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+                      >
+                        Assign mechanic to schedule →
+                      </button>
+                    ) : (
+                      <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800">
+                        Awaiting customer decision
+                      </span>
+                    )
+                  )}
+                  {job.status === "on_hold" && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        void runAction(
+                          () => staffApi.updateRepairJobStatus(job.id, "scheduled"),
+                          "Repair job resumed to scheduled.",
+                        )
+                      }
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
                     >
-                      {job.estimate ? "Revise catalog estimate →" : "Prepare catalog estimate →"}
-                    </Link>
+                      Resume to scheduled →
+                    </button>
                   )}
                   {job.status === "awaiting_approval" && !blockReason && (
                     <button
@@ -426,7 +503,7 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                       </div>
                       {job.inspection_report?.status === "submitted" && (
                         <Link
-                          href={`/advisor/repair-jobs/${job.id}/inspection`}
+                          href={`${basePath}/repair-jobs/${job.id}/inspection`}
                           className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-blue-600 hover:border-blue-400"
                         >
                           Full read-only report →
@@ -545,13 +622,50 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                             : "No estimate sent yet."}
                         </p>
                       </div>
-                      <Link
-                        href={`/advisor/repair-jobs/${job.id}/estimate`}
-                        className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
-                      >
-                        {job.estimate ? "Revise estimate →" : "Prepare estimate →"}
-                      </Link>
+                      {job.status === "awaiting_approval" ? (
+                        approvedItems.length > 0 && pendingItems.length === 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setTab("mechanic")}
+                            className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
+                          >
+                            {job.assigned_mechanic_id
+                              ? "Proceed to schedule →"
+                              : "Assign mechanic to schedule →"}
+                          </button>
+                        ) : (
+                          <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">
+                            Awaiting customer decision
+                          </span>
+                        )
+                      ) : !canPrepareOrReviseEstimate ? (
+                        <span className="rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-bold text-slate-400">
+                          {job.status === "on_hold"
+                            ? "Needs mechanic proposal to revise"
+                            : "Awaiting inspector findings"}
+                        </span>
+                      ) : (
+                        <Link
+                          href={`${basePath}/repair-jobs/${job.id}/estimate`}
+                          className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
+                        >
+                          {job.estimate ? "Revise estimate →" : "Prepare estimate →"}
+                        </Link>
+                      )}
                     </div>
+
+                    {latestMechanicProposal && (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-950">
+                        <div className="font-bold text-sm">
+                          Mechanic Additional-Work Proposal
+                        </div>
+                        <p className="mt-1">
+                          {latestMechanicProposal.note
+                            .replace("[MECHANIC_PROPOSAL]", "")
+                            .trim()}
+                        </p>
+                      </div>
+                    )}
 
                     {!job.estimate ? (
                       <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
@@ -759,16 +873,17 @@ export default function RepairJobDetailHub({ jobId }: { jobId: string }) {
                         </h2>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {job.status === "completed_for_quality_check" && (
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => setReturnConfirmOpen(true)}
-                            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800"
-                          >
-                            Return to mechanic
-                          </button>
-                        )}
+                        {role === "admin" &&
+                          job.status === "completed_for_quality_check" && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setReturnConfirmOpen(true)}
+                              className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800"
+                            >
+                              Return to mechanic
+                            </button>
+                          )}
                         {job.status === "ready_for_pickup" &&
                           latestQc?.outcome === "passed" && (
                             <button

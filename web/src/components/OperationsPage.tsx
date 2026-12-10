@@ -64,6 +64,7 @@ export default function OperationsPage({
   description,
   embedded = false,
 }: Props) {
+  const basePath = role === "admin" ? "/admin" : "/advisor";
   const [data, setData] = useState<StaffWorkspace>({
     appointments: [],
     jobs: [],
@@ -98,6 +99,11 @@ export default function OperationsPage({
   const [returnJob, setReturnJob] = useState<RepairJob | null>(null);
   const [returnReason, setReturnReason] = useState("");
   const [directorySearch, setDirectorySearch] = useState("");
+  const [listSearch, setListSearch] = useState("");
+  const [listFilter, setListFilter] = useState("all");
+  const [listSort, setListSort] = useState("default");
+  const [listPage, setListPage] = useState(1);
+  const [listPageSize, setListPageSize] = useState(10);
   const [selectedMechanicModal, setSelectedMechanicModal] =
     useState<StaffUser | null>(null);
   const [selectedCustomerModal, setSelectedCustomerModal] =
@@ -241,24 +247,64 @@ export default function OperationsPage({
     }
   };
 
-  const appointmentRows = useMemo(
-    () => (kind === "appointments" ? data.appointments || [] : []),
-    [data.appointments, kind],
-  );
+  const appointmentRows = useMemo(() => {
+    if (kind !== "appointments") return [];
+    const q = listSearch.trim().toLowerCase();
+    const filtered = (data.appointments || []).filter((a) => {
+      if (listFilter !== "all" && a.status !== listFilter) return false;
+      if (!q) return true;
+      const text =
+        `${a.customer?.user?.name || ""} ${a.vehicle?.make || ""} ${a.vehicle?.model || ""} ${a.vehicle?.plate_number || ""} ${a.service?.name || ""}`.toLowerCase();
+      return text.includes(q);
+    });
+    return [...filtered].sort((a, b) => {
+      if (listSort === "latest") {
+        return new Date(b.start_at).getTime() - new Date(a.start_at).getTime();
+      }
+      if (listSort === "status") {
+        return a.status.localeCompare(b.status);
+      }
+      return new Date(a.start_at).getTime() - new Date(b.start_at).getTime();
+    });
+  }, [data.appointments, kind, listFilter, listSearch, listSort]);
 
   const mechanicRows = useMemo(() => {
     if (kind !== "mechanics") return [];
     const q = directorySearch.trim().toLowerCase();
-    return (data.mechanics || []).filter((m) => {
+    const countActive = (id: string) =>
+      (data.jobs || []).filter(
+        (j) =>
+          j.assigned_mechanic_id === id &&
+          !["delivered", "cancelled"].includes(j.status),
+      ).length;
+    const countInProgress = (id: string) =>
+      (data.jobs || []).filter(
+        (j) => j.assigned_mechanic_id === id && j.status === "in_progress",
+      ).length;
+    const filtered = (data.mechanics || []).filter((m) => {
+      if (listFilter === "free" && countActive(m.id) > 0) return false;
+      if (listFilter === "busy" && countActive(m.id) === 0) return false;
+      if (listFilter === "in_progress" && countInProgress(m.id) === 0)
+        return false;
       if (!q) return true;
       return `${m.name || ""} ${m.email || ""}`.toLowerCase().includes(q);
     });
-  }, [data.mechanics, directorySearch, kind]);
+    return [...filtered].sort((a, b) => {
+      if (listSort === "most_active") return countActive(b.id) - countActive(a.id);
+      if (listSort === "least_active") return countActive(a.id) - countActive(b.id);
+      return (a.name || "").localeCompare(b.name || "");
+    });
+  }, [data.jobs, data.mechanics, directorySearch, kind, listFilter, listSort]);
 
   const customerRows = useMemo(() => {
     if (kind !== "customers") return [];
     const q = directorySearch.trim().toLowerCase();
-    return (data.customers || []).filter((c) => {
+    const jobCount = (id: string) =>
+      (data.jobs || []).filter((j) => j.appointment?.customer_id === id).length;
+    const filtered = (data.customers || []).filter((c) => {
+      if (listFilter === "with_vehicles" && (c.vehicles?.length ?? 0) === 0)
+        return false;
+      if (listFilter === "with_jobs" && jobCount(c.id) === 0) return false;
       if (!q) return true;
       const vehiclesText = (c.vehicles || [])
         .map(
@@ -270,12 +316,21 @@ export default function OperationsPage({
         .toLowerCase()
         .includes(q);
     });
-  }, [data.customers, directorySearch, kind]);
+    return [...filtered].sort((a, b) => {
+      if (listSort === "most_jobs") return jobCount(b.id) - jobCount(a.id);
+      if (listSort === "most_vehicles")
+        return (b.vehicles?.length || 0) - (a.vehicles?.length || 0);
+      return (a.user?.name || a.name || "").localeCompare(
+        b.user?.name || b.name || "",
+      );
+    });
+  }, [data.customers, data.jobs, directorySearch, kind, listFilter, listSort]);
 
   const jobRows = useMemo(() => {
     if (kind === "quality") {
-      return (data.jobs || []).filter(
-        (j) =>
+      const q = listSearch.trim().toLowerCase();
+      const filtered = (data.jobs || []).filter((j) => {
+        const eligible =
           [
             "completed_for_quality_check",
             "quality_check",
@@ -283,8 +338,27 @@ export default function OperationsPage({
             "delivered",
           ].includes(j.status) ||
           (j.status === "in_progress" &&
-            j.quality_inspections?.[0]?.outcome === "failed"),
-      );
+            j.quality_inspections?.[0]?.outcome === "failed");
+        if (!eligible) return false;
+        if (listFilter !== "all" && j.status !== listFilter) return false;
+        if (!q) return true;
+        const text =
+          `${j.job_number || ""} ${j.vehicle?.make || ""} ${j.vehicle?.model || ""} ${j.vehicle?.plate_number || ""} ${j.appointment?.customer?.user?.name || ""}`.toLowerCase();
+        return text.includes(q);
+      });
+      return [...filtered].sort((a, b) => {
+        if (listSort === "oldest") {
+          return (
+            new Date(a.updated_at || a.created_at || 0).getTime() -
+            new Date(b.updated_at || b.created_at || 0).getTime()
+          );
+        }
+        if (listSort === "status") return a.status.localeCompare(b.status);
+        return (
+          new Date(b.updated_at || b.created_at || 0).getTime() -
+          new Date(a.updated_at || a.created_at || 0).getTime()
+        );
+      });
     }
     if (kind === "jobs") {
       const q = jobSearch.trim().toLowerCase();
@@ -299,7 +373,7 @@ export default function OperationsPage({
       });
     }
     return data.jobs || [];
-  }, [data.jobs, kind, jobSearch, showDelivered]);
+  }, [data.jobs, kind, jobSearch, showDelivered, listSearch, listFilter, listSort]);
 
   const activeRowsCount =
     kind === "appointments"
@@ -402,6 +476,11 @@ export default function OperationsPage({
     (safeEstimatePage - 1) * estimatePageSize,
     safeEstimatePage * estimatePageSize,
   );
+
+  const listPageCount = Math.max(1, Math.ceil(activeRowsCount / listPageSize));
+  const safeListPage = Math.min(listPage, listPageCount);
+  const sliceList = <T,>(rows: T[]): T[] =>
+    rows.slice((safeListPage - 1) * listPageSize, safeListPage * listPageSize);
 
   const assignmentItems = currentEstimateItems(assignmentJob);
   const assignmentApprovedItems = assignmentItems.filter(
@@ -743,6 +822,55 @@ export default function OperationsPage({
             <div className="min-w-0">
               {kind === "appointments" && (
                 <>
+                  <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
+                    <input
+                      value={listSearch}
+                      onChange={(e) => {
+                        setListSearch(e.target.value);
+                        setListPage(1);
+                      }}
+                      placeholder="Search customer, vehicle, plate, service..."
+                      className="sf-input min-w-[220px] flex-1 p-2.5 text-sm"
+                    />
+                    <select
+                      value={listFilter}
+                      onChange={(e) => {
+                        setListFilter(e.target.value);
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value="all">All statuses</option>
+                      <option value="requested">Requested</option>
+                      <option value="confirmed">Confirmed</option>
+                      <option value="completed">Completed</option>
+                      <option value="cancelled">Cancelled</option>
+                    </select>
+                    <select
+                      value={listSort}
+                      onChange={(e) => {
+                        setListSort(e.target.value);
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value="default">Soonest first</option>
+                      <option value="latest">Latest first</option>
+                      <option value="status">Status A–Z</option>
+                    </select>
+                    <select
+                      value={listPageSize}
+                      onChange={(e) => {
+                        setListPageSize(Number(e.target.value));
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value={10}>10 / page</option>
+                      <option value={25}>25 / page</option>
+                      <option value={50}>50 / page</option>
+                    </select>
+                  </div>
                   <div className="sf-table-head hidden grid-cols-[150px_1.4fr_1fr_130px_190px] gap-3 p-4 md:grid">
                     <span>DATE / TIME</span>
                     <span>CUSTOMER / VEHICLE</span>
@@ -750,7 +878,7 @@ export default function OperationsPage({
                     <span>STATUS</span>
                     <span>ACTIONS</span>
                   </div>
-                  {appointmentRows.map((a) => (
+                  {sliceList(appointmentRows).map((a) => (
                     <div
                       key={a.id}
                       className="grid grid-cols-1 items-center gap-3 border-t border-slate-100 p-4 text-xs md:grid-cols-[150px_1.4fr_1fr_130px_190px]"
@@ -800,6 +928,58 @@ export default function OperationsPage({
 
               {(kind === "jobs" || kind === "estimates" || kind === "quality") && (
                 <>
+                  {kind === "quality" && (
+                    <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
+                      <input
+                        value={listSearch}
+                        onChange={(e) => {
+                          setListSearch(e.target.value);
+                          setListPage(1);
+                        }}
+                        placeholder="Search job #, vehicle, plate, customer..."
+                        className="sf-input min-w-[220px] flex-1 p-2.5 text-sm"
+                      />
+                      <select
+                        value={listFilter}
+                        onChange={(e) => {
+                          setListFilter(e.target.value);
+                          setListPage(1);
+                        }}
+                        className="sf-input p-2.5 text-xs font-semibold"
+                      >
+                        <option value="all">All QC statuses</option>
+                        <option value="completed_for_quality_check">Awaiting QC</option>
+                        <option value="quality_check">In QC</option>
+                        <option value="ready_for_pickup">Ready for pickup</option>
+                        <option value="delivered">Delivered</option>
+                        <option value="in_progress">Returned (in progress)</option>
+                      </select>
+                      <select
+                        value={listSort}
+                        onChange={(e) => {
+                          setListSort(e.target.value);
+                          setListPage(1);
+                        }}
+                        className="sf-input p-2.5 text-xs font-semibold"
+                      >
+                        <option value="default">Newest updated</option>
+                        <option value="oldest">Oldest updated</option>
+                        <option value="status">Status A–Z</option>
+                      </select>
+                      <select
+                        value={listPageSize}
+                        onChange={(e) => {
+                          setListPageSize(Number(e.target.value));
+                          setListPage(1);
+                        }}
+                        className="sf-input p-2.5 text-xs font-semibold"
+                      >
+                        <option value={10}>10 / page</option>
+                        <option value={25}>25 / page</option>
+                        <option value={50}>50 / page</option>
+                      </select>
+                    </div>
+                  )}
                   <div className="sf-table-head hidden grid-cols-[135px_1.4fr_1.1fr_150px_230px] gap-3 px-5 py-3.5 md:grid">
                     <span>JOB</span>
                     <span>VEHICLE / CUSTOMER</span>
@@ -827,7 +1007,7 @@ export default function OperationsPage({
                             Math.min(jobPage, Math.max(1, Math.ceil(jobRows.length / jobPageSize))) *
                               jobPageSize,
                           )
-                        : jobRows
+                        : sliceList(jobRows)
                     ).map(
                     (j) => {
                       const hasSafetyConcern =
@@ -842,7 +1022,7 @@ export default function OperationsPage({
                         >
                           <div>
                             <Link
-                              href={`/advisor/repair-jobs/${j.id}`}
+                              href={`${basePath}/repair-jobs/${j.id}`}
                               className="font-mono font-bold text-blue-600 hover:underline"
                             >
                               {j.job_number}
@@ -939,23 +1119,63 @@ export default function OperationsPage({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            {kind === "estimates" &&
+                            {["appointments", "quality", "mechanics", "customers"].includes(kind) &&
+                !loading &&
+                activeRowsCount > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
+                    <span>
+                      Showing {(safeListPage - 1) * listPageSize + 1}–
+                      {Math.min(safeListPage * listPageSize, activeRowsCount)} of{" "}
+                      {activeRowsCount}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safeListPage === 1}
+                        onClick={() =>
+                          setListPage((p) => Math.max(1, Math.min(p, listPageCount) - 1))
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+                      >
+                        Previous
+                      </button>
+                      <span className="min-w-20 text-center font-semibold text-slate-700">
+                        Page {safeListPage} of {listPageCount}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeListPage >= listPageCount}
+                        onClick={() =>
+                          setListPage((p) =>
+                            Math.min(listPageCount, Math.min(p, listPageCount) + 1),
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              {kind === "estimates" &&
                               (j.status === "inspection" ? (
                                 <Link
-                                  href={`/advisor/repair-jobs/${j.id}/estimate`}
+                                  href={`${basePath}/repair-jobs/${j.id}/estimate`}
                                   className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                                 >
                                   {j.estimate ? "Revise estimate →" : "Prepare estimate →"}
                                 </Link>
                               ) : j.estimate ? (
                                 <Link
-                                  href={`/advisor/repair-jobs/${j.id}/estimate`}
+                                  href={`${basePath}/repair-jobs/${j.id}/estimate`}
                                   className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
                                 >
                                   View estimate →
                                 </Link>
                               ) : null)}
-                            {kind === "quality" &&
+                            {role === "admin" &&
+                              kind === "quality" &&
                               j.status === "completed_for_quality_check" && (
                                 <button
                                   type="button"
@@ -994,7 +1214,7 @@ export default function OperationsPage({
                                 </button>
                               )}
                             <Link
-                              href={`/advisor/repair-jobs/${j.id}`}
+                              href={`${basePath}/repair-jobs/${j.id}`}
                               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
                             >
                               Open hub →
@@ -1066,13 +1286,53 @@ export default function OperationsPage({
 
               {kind === "mechanics" && (
                 <>
-                  <div className="border-b border-slate-100 p-4">
+                  <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
                     <input
                       value={directorySearch}
-                      onChange={(e) => setDirectorySearch(e.target.value)}
+                      onChange={(e) => {
+                        setDirectorySearch(e.target.value);
+                        setListPage(1);
+                      }}
                       placeholder="Search mechanic by name or email..."
-                      className="sf-input w-full max-w-md p-2.5 text-sm"
+                      className="sf-input min-w-[220px] flex-1 p-2.5 text-sm"
                     />
+                    <select
+                      value={listFilter}
+                      onChange={(e) => {
+                        setListFilter(e.target.value);
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value="all">All mechanics</option>
+                      <option value="free">Available (0 active)</option>
+                      <option value="busy">Has active jobs</option>
+                      <option value="in_progress">In progress now</option>
+                    </select>
+                    <select
+                      value={listSort}
+                      onChange={(e) => {
+                        setListSort(e.target.value);
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value="default">Name A–Z</option>
+                      <option value="most_active">Most active jobs</option>
+                      <option value="least_active">Least active jobs</option>
+                    </select>
+                    <select
+                      value={listPageSize}
+                      onChange={(e) => {
+                        setListPageSize(Number(e.target.value));
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value={10}>10 / page</option>
+                      <option value={25}>25 / page</option>
+                      <option value={50}>50 / page</option>
+                    </select>
                   </div>
                   <div className="sf-table-head hidden grid-cols-[1.3fr_1.3fr_1.4fr_auto] gap-3 px-5 py-3.5 md:grid">
                     <span>MECHANIC</span>
@@ -1080,7 +1340,7 @@ export default function OperationsPage({
                     <span>WORKLOAD</span>
                     <span>DETAILS</span>
                   </div>
-                  {mechanicRows.map((m) => {
+                  {sliceList(mechanicRows).map((m) => {
                     const mechJobs = (data.jobs || []).filter(
                       (j) => j.assigned_mechanic_id === m.id,
                     );
@@ -1128,13 +1388,52 @@ export default function OperationsPage({
 
               {kind === "customers" && (
                 <>
-                  <div className="border-b border-slate-100 p-4">
+                  <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
                     <input
                       value={directorySearch}
-                      onChange={(e) => setDirectorySearch(e.target.value)}
+                      onChange={(e) => {
+                        setDirectorySearch(e.target.value);
+                        setListPage(1);
+                      }}
                       placeholder="Search customer by name, email, phone, or plate #..."
-                      className="sf-input w-full max-w-md p-2.5 text-sm"
+                      className="sf-input min-w-[220px] flex-1 p-2.5 text-sm"
                     />
+                    <select
+                      value={listFilter}
+                      onChange={(e) => {
+                        setListFilter(e.target.value);
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value="all">All customers</option>
+                      <option value="with_vehicles">Has vehicles</option>
+                      <option value="with_jobs">Has repair history</option>
+                    </select>
+                    <select
+                      value={listSort}
+                      onChange={(e) => {
+                        setListSort(e.target.value);
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value="default">Name A–Z</option>
+                      <option value="most_jobs">Most repair jobs</option>
+                      <option value="most_vehicles">Most vehicles</option>
+                    </select>
+                    <select
+                      value={listPageSize}
+                      onChange={(e) => {
+                        setListPageSize(Number(e.target.value));
+                        setListPage(1);
+                      }}
+                      className="sf-input p-2.5 text-xs font-semibold"
+                    >
+                      <option value={10}>10 / page</option>
+                      <option value={25}>25 / page</option>
+                      <option value={50}>50 / page</option>
+                    </select>
                   </div>
                   <div className="sf-table-head hidden grid-cols-[1.2fr_1.3fr_1.3fr_1fr_auto] gap-3 px-5 py-3.5 md:grid">
                     <span>CUSTOMER</span>
@@ -1143,7 +1442,7 @@ export default function OperationsPage({
                     <span>REPAIR HISTORY</span>
                     <span>PROFILE</span>
                   </div>
-                  {customerRows.map((c) => {
+                  {sliceList(customerRows).map((c) => {
                     const customerJobs = (data.jobs || []).filter(
                       (j) => j.appointment?.customer_id === c.id,
                     );
@@ -1188,6 +1487,45 @@ export default function OperationsPage({
                   })}
                 </>
               )}
+
+              {["appointments", "quality", "mechanics", "customers"].includes(kind) &&
+                !loading &&
+                activeRowsCount > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
+                    <span>
+                      Showing {(safeListPage - 1) * listPageSize + 1}–
+                      {Math.min(safeListPage * listPageSize, activeRowsCount)} of{" "}
+                      {activeRowsCount}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safeListPage === 1}
+                        onClick={() =>
+                          setListPage((p) => Math.max(1, Math.min(p, listPageCount) - 1))
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+                      >
+                        Previous
+                      </button>
+                      <span className="min-w-20 text-center font-semibold text-slate-700">
+                        Page {safeListPage} of {listPageCount}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeListPage >= listPageCount}
+                        onClick={() =>
+                          setListPage((p) =>
+                            Math.min(listPageCount, Math.min(p, listPageCount) + 1),
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
 
               {kind === "estimates" &&
                 !loading &&
@@ -1633,7 +1971,7 @@ export default function OperationsPage({
                             Reassign
                           </button>
                           <Link
-                            href={`/advisor/repair-jobs/${j.id}`}
+                            href={`${basePath}/repair-jobs/${j.id}`}
                             className="sf-primary rounded-lg px-3 py-1.5 font-bold"
                           >
                             Open hub →
@@ -1745,7 +2083,7 @@ export default function OperationsPage({
                               </div>
                             </div>
                             <Link
-                              href={`/advisor/repair-jobs/${j.id}`}
+                              href={`${basePath}/repair-jobs/${j.id}`}
                               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 hover:border-blue-400"
                             >
                               Open hub →
@@ -1823,7 +2161,7 @@ export default function OperationsPage({
 
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
                   <Link
-                    href={`/advisor/repair-jobs/${activeJob.id}`}
+                    href={`${basePath}/repair-jobs/${activeJob.id}`}
                     className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
                   >
                     Open hub →
@@ -1846,7 +2184,7 @@ export default function OperationsPage({
                       )}
                     {activeJob.status === "inspection" && (
                       <Link
-                        href={`/advisor/repair-jobs/${activeJob.id}/estimate`}
+                        href={`${basePath}/repair-jobs/${activeJob.id}/estimate`}
                         className="rounded-lg bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
                       >
                         Estimate →

@@ -6,7 +6,15 @@ import StaffFrame from "@/components/StaffFrame";
 import { staffApi } from "@/lib/api";
 import { getErrorMessage, type InspectionReport } from "@/lib/types";
 
-export default function AdvisorInspectionReview({ jobId }: { jobId: string }) {
+export default function AdvisorInspectionReview({
+  jobId,
+  role = "advisor",
+}: {
+  jobId: string;
+  role?: "admin" | "advisor";
+}) {
+  const basePath = role === "admin" ? "/admin" : "/advisor";
+  const frameActive = role === "admin" ? "Live operations" : "Repair jobs";
   const [report, setReport] = useState<InspectionReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -25,14 +33,14 @@ export default function AdvisorInspectionReview({ jobId }: { jobId: string }) {
       .finally(() => setLoading(false));
   }, [jobId]);
   return (
-    <StaffFrame role="advisor" active="Repair jobs">
+    <StaffFrame role={role} active={frameActive}>
       <main className="sf-page p-5 lg:p-10">
         <div className="mx-auto max-w-5xl">
           <Link
-            href="/advisor/repair-jobs"
+            href={`${basePath}/repair-jobs/${jobId}`}
             className="text-xs font-bold text-blue-600"
           >
-            ← Back to repair jobs
+            ← Back to repair job
           </Link>
           <h1 className="mt-5 text-3xl font-bold">Inspection report review</h1>
           <p className="mt-1 text-sm text-slate-500">

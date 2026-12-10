@@ -10,7 +10,6 @@ import {
   type Appointment,
   type RepairJob,
   type SessionUser,
-  type StaffUser,
 } from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
@@ -24,7 +23,6 @@ export default function AdvisorDashboard() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [jobs, setJobs] = useState<RepairJob[]>([]);
-  const [mechanics, setMechanics] = useState<StaffUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState("");
   const [error, setError] = useState("");
@@ -36,7 +34,6 @@ export default function AdvisorDashboard() {
       const workspace = await staffApi.staffWorkspace();
       setAppointments(workspace.appointments || []);
       setJobs(workspace.jobs || []);
-      setMechanics(workspace.mechanics || []);
     } catch (e: unknown) {
       if (!silent) {
         setError(getErrorMessage(e, "Unable to load live workshop data."));
@@ -397,39 +394,115 @@ export default function AdvisorDashboard() {
         </section>
 
         <section className="sf-card mt-6 p-5">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="sf-kicker">Workshop capacity</div>
-              <h2 className="mt-1 text-lg font-bold text-slate-900">
-                Mechanic workload
-              </h2>
+              <h2 className="text-lg font-bold text-slate-900">Active jobs</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {openJobs.length} open {openJobs.length === 1 ? "record" : "records"} · showing the next {Math.min(3, openJobs.length)} actions
+              </p>
             </div>
             <Link
-              href="/advisor/mechanics"
-              className="text-xs font-bold text-blue-600 hover:underline"
+              href="/advisor/repair-jobs"
+              className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-2xs transition hover:border-blue-300 hover:text-blue-700"
             >
-              Manage mechanics →
+              + New job
             </Link>
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {mechanics.map((m) => {
-              const count = openJobs.filter(
-                (j) => j.assigned_mechanic_id === m.id,
-              ).length;
-              return (
-                <div
-                  key={m.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs"
-                >
-                  <div className="font-bold text-slate-900">{m.name}</div>
-                  <div className="mt-0.5 truncate text-slate-500">{m.email}</div>
-                  <div className="mt-2.5">
-                    <span className="sf-status">{count} active jobs</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+
+          {loading ? (
+            <p className="mt-5 text-sm text-slate-500">Loading active jobs...</p>
+          ) : openJobs.length === 0 ? (
+            <div className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+              No active repair jobs.
+            </div>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    <th className="px-4 py-3">Job / Plate</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Service</th>
+                    <th className="px-4 py-3">Mechanic</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Next action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {openJobs.slice(0, 3).map((j, index) => {
+                    const nextAction =
+                      j.status === "awaiting_approval"
+                        ? {
+                            label: "Review estimate →",
+                            href: `/advisor/repair-jobs/${j.id}/estimate`,
+                          }
+                        : j.status === "on_hold"
+                          ? {
+                              label: "Review hold →",
+                              href: `/advisor/repair-jobs/${j.id}`,
+                            }
+                          : ["received", "inspection"].includes(j.status) &&
+                              !j.estimate
+                            ? {
+                                label: "Prepare estimate →",
+                                href: `/advisor/repair-jobs/${j.id}/estimate`,
+                              }
+                            : j.status === "ready_for_pickup"
+                              ? {
+                                  label: "Complete delivery →",
+                                  href: `/advisor/repair-jobs/${j.id}`,
+                                }
+                              : {
+                                  label: "View job →",
+                                  href: `/advisor/repair-jobs/${j.id}`,
+                                };
+                    return (
+                      <tr
+                        key={j.id}
+                        className={
+                          index === 0
+                            ? "bg-[#EEF2FF]/75 transition hover:bg-[#EEF2FF]"
+                            : "bg-white transition hover:bg-slate-50/70"
+                        }
+                      >
+                        <td className="px-4 py-3.5 font-bold text-blue-600">
+                          <Link
+                            href={`/advisor/repair-jobs/${j.id}`}
+                            className="hover:underline"
+                          >
+                            {j.job_number}
+                            {j.vehicle?.plate_number
+                              ? ` / ${j.vehicle.plate_number}`
+                              : ""}
+                          </Link>
+                        </td>
+                        <td className="px-4 py-3.5 font-medium text-slate-800">
+                          {j.appointment?.customer?.user?.name || "—"}
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-600">
+                          {j.appointment?.service?.name || j.complaint || "—"}
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-600">
+                          {j.assigned_mechanic?.name || "Unassigned"}
+                        </td>
+                        <td className="px-4 py-3.5 font-medium text-slate-700">
+                          {statusLabel(j.status)}
+                        </td>
+                        <td className="px-4 py-3.5 font-semibold text-slate-800">
+                          <Link
+                            href={nextAction.href}
+                            className="hover:text-blue-600 hover:underline"
+                          >
+                            {nextAction.label}
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </main>
     </StaffFrame>

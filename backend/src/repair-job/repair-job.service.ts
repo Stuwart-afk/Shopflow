@@ -27,20 +27,14 @@ import {
   DecideEstimateDto,
   ESTIMATE_SOURCE_TYPES,
 } from './dto/estimate.dto.js';
+import {
+  MECHANIC_PROPOSAL_PREFIX,
+  REPAIR_JOB_TRANSITIONS,
+  assertCanReturnFromQualityCheck,
+  assertInspectionSubmittedForEstimate,
+} from './repair-job.domain.js';
 
-export const transitions: Record<string, string[]> = {
-  received: ['inspection', 'cancelled'],
-  inspection: ['awaiting_approval', 'on_hold'],
-  awaiting_approval: ['scheduled', 'on_hold'],
-  scheduled: ['in_progress', 'on_hold'],
-  in_progress: ['completed_for_quality_check', 'on_hold'],
-  completed_for_quality_check: ['in_progress'],
-  quality_check: ['in_progress'],
-  ready_for_pickup: ['delivered'],
-  on_hold: ['inspection', 'awaiting_approval', 'in_progress', 'cancelled'],
-  delivered: [],
-  cancelled: [],
-};
+export const transitions: Record<string, string[]> = REPAIR_JOB_TRANSITIONS;
 const fullJobInclude = {
   vehicle: true,
   appointment: { include: { service: true } },
@@ -52,7 +46,11 @@ const fullJobInclude = {
     include: {
       items: true,
       revisions: {
-        include: { items: { include: { decisions: { orderBy: { decided_at: 'asc' as const } } } } },
+        include: {
+          items: {
+            include: { decisions: { orderBy: { decided_at: 'asc' as const } } },
+          },
+        },
         orderBy: { revision_number: 'asc' as const },
       },
     },
@@ -65,7 +63,9 @@ const fullJobInclude = {
     orderBy: { created_at: 'asc' as const },
   },
   status_history: { orderBy: { changed_at: 'asc' as const } },
-  inspection_report: { include: { findings: { orderBy: { created_at: 'asc' as const } } } },
+  inspection_report: {
+    include: { findings: { orderBy: { created_at: 'asc' as const } } },
+  },
   delivery: { select: { delivered_at: true } },
 };
 const inspectionReportInclude = {
@@ -267,6 +267,65 @@ export class RepairJobService {
     });
   }
 
+  async getVehicleHistoryForStaff(params: { vehicleId?: string; q?: string }) {
+    const vehicleId = params.vehicleId?.trim();
+    const q = params.q?.trim();
+    if (!vehicleId && !q) {
+      return { vehicles: [] };
+    }
+
+    const vehicles = await this.prisma.vehicle.findMany({
+      where: vehicleId
+        ? { id: vehicleId }
+        : {
+            OR: [
+              { plate_number: { contains: q, mode: 'insensitive' } },
+              { make: { contains: q, mode: 'insensitive' } },
+              { model: { contains: q, mode: 'insensitive' } },
+              {
+                repair_jobs: {
+                  some: { job_number: { contains: q, mode: 'insensitive' } },
+                },
+              },
+            ],
+          },
+      take: 10,
+      include: {
+        customer: {
+          include: { user: { select: { name: true, email: true } } },
+        },
+        repair_jobs: {
+          orderBy: { created_at: 'desc' },
+          take: 25,
+          include: {
+            assigned_mechanic: { select: { id: true, name: true } },
+            inspection_report: {
+              include: { findings: { orderBy: { created_at: 'asc' } } },
+            },
+            parts_used: { orderBy: { created_at: 'asc' } },
+            labor_entries: { orderBy: { created_at: 'asc' } },
+            quality_inspections: {
+              orderBy: { attempt_number: 'desc' },
+              include: qualityInspectionInclude,
+            },
+          },
+        },
+      },
+    });
+
+    return {
+      vehicles: vehicles.map((v) => ({
+        id: v.id,
+        make: v.make,
+        model: v.model,
+        year: v.year,
+        plate_number: v.plate_number,
+        customer_name: v.customer?.user?.name || 'Customer',
+        jobs: v.repair_jobs,
+      })),
+    };
+  }
+
   async listForStaff() {
     return this.prisma.repairJob.findMany({
       include: {
@@ -354,9 +413,13 @@ export class RepairJobService {
         where: { id: dto.mechanic_id },
       });
       if (!mechanic || mechanic.role !== 'mechanic' || !mechanic.is_active)
-        throw new BadRequestException('Assigned user must be an active mechanic');
+        throw new BadRequestException(
+          'Assigned user must be an active mechanic',
+        );
       if (job.assigned_inspector_id === mechanic.id)
-        throw new BadRequestException('The assigned mechanic and vehicle inspector must be different people');
+        throw new BadRequestException(
+          'The assigned mechanic and vehicle inspector must be different people',
+        );
 
       const currentRevision = await tx.estimateRevision.findFirst({
         where: { estimate: { repair_job_id: id } },
@@ -431,7 +494,9 @@ export class RepairJobService {
         'Assigned user must be an active vehicle inspector',
       );
     if (job.assigned_mechanic_id === inspector.id)
-      throw new BadRequestException('The assigned mechanic and vehicle inspector must be different people');
+      throw new BadRequestException(
+        'The assigned mechanic and vehicle inspector must be different people',
+      );
     const previousInspectorId = job.assigned_inspector_id;
     const updated = await this.prisma.repairJob.update({
       where: { id },
@@ -630,6 +695,7 @@ export class RepairJobService {
         ),
       ),
     );
+    this.realtime?.emit('repair_jobs', 'inspection_report_submitted', jobId);
     return submitted;
   }
 
@@ -643,14 +709,24 @@ export class RepairJobService {
       client.user.findUnique({ where: { id: inspectorId } }),
     ]);
     if (!job) throw new NotFoundException('Repair job not found');
-    if (!inspector || inspector.role !== 'vehicle_inspector' || !inspector.is_active)
+    if (
+      !inspector ||
+      inspector.role !== 'vehicle_inspector' ||
+      !inspector.is_active
+    )
       throw new ForbiddenException('An active vehicle inspector is required');
     if (job.assigned_inspector_id !== inspectorId)
-      throw new ForbiddenException('Only the assigned inspector can manage final quality inspection');
+      throw new ForbiddenException(
+        'Only the assigned inspector can manage final quality inspection',
+      );
     if (job.assigned_mechanic_id === inspectorId)
-      throw new ForbiddenException('The assigned mechanic cannot approve their own repair quality');
+      throw new ForbiddenException(
+        'The assigned mechanic cannot approve their own repair quality',
+      );
     if (!job.checked_in_at)
-      throw new BadRequestException('The vehicle must be checked in before final inspection');
+      throw new BadRequestException(
+        'The vehicle must be checked in before final inspection',
+      );
     return job;
   }
 
@@ -676,7 +752,11 @@ export class RepairJobService {
 
   async startQualityInspection(inspectorId: string, jobId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const job = await this.assertAssignedQualityInspector(tx, inspectorId, jobId);
+      const job = await this.assertAssignedQualityInspector(
+        tx,
+        inspectorId,
+        jobId,
+      );
       const latest = await tx.qualityInspectionAttempt.findFirst({
         where: { repair_job_id: jobId },
         orderBy: { attempt_number: 'desc' },
@@ -688,10 +768,16 @@ export class RepairJobService {
         await tx.qualityInspectionAttempt.delete({ where: { id: latest.id } });
         baseAttemptNumber = Math.max(0, latest.attempt_number - 1);
       }
-      if (!['completed_for_quality_check', 'quality_check'].includes(job.status))
-        throw new BadRequestException('This repair is not ready for final quality inspection');
+      if (
+        !['completed_for_quality_check', 'quality_check'].includes(job.status)
+      )
+        throw new BadRequestException(
+          'This repair is not ready for final quality inspection',
+        );
       if (job.status === 'quality_check' && latest)
-        throw new BadRequestException('A new quality inspection can start after the mechanic resubmits corrected work');
+        throw new BadRequestException(
+          'A new quality inspection can start after the mechanic resubmits corrected work',
+        );
 
       const revision = await tx.estimateRevision.findFirst({
         where: { estimate: { repair_job_id: jobId } },
@@ -702,7 +788,9 @@ export class RepairJobService {
         (item) => item.decision === 'approved',
       );
       if (!revision || !approvedItems.length)
-        throw new BadRequestException('A current estimate revision with approved repair items is required for final inspection');
+        throw new BadRequestException(
+          'A current estimate revision with approved repair items is required for final inspection',
+        );
 
       const now = new Date();
       const attempt = await tx.qualityInspectionAttempt.create({
@@ -734,7 +822,9 @@ export class RepairJobService {
           data: { status: 'quality_check', updated_at: now },
         });
         if (changed.count !== 1)
-          throw new BadRequestException('The repair changed while starting inspection. Refresh and try again.');
+          throw new BadRequestException(
+            'The repair changed while starting inspection. Refresh and try again.',
+          );
         await tx.jobStatusHistory.create({
           data: {
             repair_job_id: jobId,
@@ -785,9 +875,15 @@ export class RepairJobService {
     dto: UpdateQualityInspectionDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const job = await this.assertAssignedQualityInspector(tx, inspectorId, jobId);
+      const job = await this.assertAssignedQualityInspector(
+        tx,
+        inspectorId,
+        jobId,
+      );
       if (job.status !== 'quality_check')
-        throw new BadRequestException('The repair is not currently in final quality inspection');
+        throw new BadRequestException(
+          'The repair is not currently in final quality inspection',
+        );
       const attempt = await tx.qualityInspectionAttempt.findUnique({
         where: { id: attemptId },
         include: qualityInspectionInclude,
@@ -795,29 +891,41 @@ export class RepairJobService {
       if (!attempt || attempt.repair_job_id !== jobId)
         throw new NotFoundException('Quality-inspection attempt not found');
       if (attempt.status !== 'draft')
-        throw new BadRequestException('Submitted quality-inspection attempts are immutable; create a new attempt for corrections');
+        throw new BadRequestException(
+          'Submitted quality-inspection attempts are immutable; create a new attempt for corrections',
+        );
 
       const now = new Date();
       const changed = await tx.qualityInspectionAttempt.updateMany({
-        where: { id: attemptId, status: 'draft', updated_at: attempt.updated_at },
+        where: {
+          id: attemptId,
+          status: 'draft',
+          updated_at: attempt.updated_at,
+        },
         data: {
           notes: dto.notes === undefined ? attempt.notes : dto.notes.trim(),
           updated_at: now,
         },
       });
       if (changed.count !== 1)
-        throw new BadRequestException('This draft changed while saving. Refresh and try again.');
+        throw new BadRequestException(
+          'This draft changed while saving. Refresh and try again.',
+        );
 
       const entries = dto.checklist_items ?? [];
       const uniqueIds = new Set(entries.map((entry) => entry.id));
       if (uniqueIds.size !== entries.length)
-        throw new BadRequestException('A checklist item was included more than once');
+        throw new BadRequestException(
+          'A checklist item was included more than once',
+        );
       if (entries.length) {
         const existing = await tx.qualityInspectionCheck.findMany({
           where: { attempt_id: attemptId, id: { in: [...uniqueIds] } },
         });
         if (existing.length !== entries.length)
-          throw new BadRequestException('Every checklist update must reference an item in this draft');
+          throw new BadRequestException(
+            'Every checklist update must reference an item in this draft',
+          );
         for (const entry of entries) {
           const data: any = {};
           if (entry.result !== undefined) data.result = entry.result;
@@ -826,7 +934,10 @@ export class RepairJobService {
             data.failure_reason = entry.failure_reason?.trim() || null;
           else if (entry.result === 'pass') data.failure_reason = null;
           data.updated_at = now;
-          await tx.qualityInspectionCheck.update({ where: { id: entry.id }, data });
+          await tx.qualityInspectionCheck.update({
+            where: { id: entry.id },
+            data,
+          });
         }
       }
       await tx.auditLog.create({
@@ -857,23 +968,37 @@ export class RepairJobService {
     dto: AddQualityInspectionCheckDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const job = await this.assertAssignedQualityInspector(tx, inspectorId, jobId);
+      const job = await this.assertAssignedQualityInspector(
+        tx,
+        inspectorId,
+        jobId,
+      );
       if (job.status !== 'quality_check')
-        throw new BadRequestException('The repair is not currently in final quality inspection');
+        throw new BadRequestException(
+          'The repair is not currently in final quality inspection',
+        );
       const attempt = await tx.qualityInspectionAttempt.findUnique({
         where: { id: attemptId },
       });
       if (!attempt || attempt.repair_job_id !== jobId)
         throw new NotFoundException('Quality-inspection attempt not found');
       if (attempt.status !== 'draft')
-        throw new BadRequestException('Submitted quality-inspection attempts are immutable; create a new attempt for corrections');
+        throw new BadRequestException(
+          'Submitted quality-inspection attempts are immutable; create a new attempt for corrections',
+        );
       const now = new Date();
       const changed = await tx.qualityInspectionAttempt.updateMany({
-        where: { id: attemptId, status: 'draft', updated_at: attempt.updated_at },
+        where: {
+          id: attemptId,
+          status: 'draft',
+          updated_at: attempt.updated_at,
+        },
         data: { updated_at: now },
       });
       if (changed.count !== 1)
-        throw new BadRequestException('This draft changed while saving. Refresh and try again.');
+        throw new BadRequestException(
+          'This draft changed while saving. Refresh and try again.',
+        );
       const check = await tx.qualityInspectionCheck.create({
         data: {
           attempt_id: attemptId,
@@ -889,7 +1014,11 @@ export class RepairJobService {
           action: 'quality_inspection_check_added',
           entity_type: 'quality_inspection_attempt',
           entity_id: attemptId,
-          details: JSON.stringify({ repair_job_id: jobId, check_id: check.id, label: check.label }),
+          details: JSON.stringify({
+            repair_job_id: jobId,
+            check_id: check.id,
+            label: check.label,
+          }),
           created_at: now,
         },
       });
@@ -922,9 +1051,15 @@ export class RepairJobService {
     attemptId: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const job = await this.assertAssignedQualityInspector(tx, inspectorId, jobId);
+      const job = await this.assertAssignedQualityInspector(
+        tx,
+        inspectorId,
+        jobId,
+      );
       if (job.status !== 'quality_check')
-        throw new BadRequestException('The repair is not currently in final quality inspection');
+        throw new BadRequestException(
+          'The repair is not currently in final quality inspection',
+        );
       const attempt = await tx.qualityInspectionAttempt.findUnique({
         where: { id: attemptId },
         include: qualityInspectionInclude,
@@ -932,14 +1067,18 @@ export class RepairJobService {
       if (!attempt || attempt.repair_job_id !== jobId)
         throw new NotFoundException('Quality-inspection attempt not found');
       if (attempt.status !== 'draft')
-        throw new BadRequestException('Submitted quality-inspection attempts are immutable');
+        throw new BadRequestException(
+          'Submitted quality-inspection attempts are immutable',
+        );
       const latest = await tx.qualityInspectionAttempt.findFirst({
         where: { repair_job_id: jobId },
         orderBy: { attempt_number: 'desc' },
         select: { id: true },
       });
       if (latest?.id !== attemptId)
-        throw new BadRequestException('Only the latest inspection attempt can be submitted');
+        throw new BadRequestException(
+          'Only the latest inspection attempt can be submitted',
+        );
 
       const revision = await tx.estimateRevision.findFirst({
         where: { estimate: { repair_job_id: jobId } },
@@ -947,36 +1086,69 @@ export class RepairJobService {
         include: { items: true },
       });
       if (!revision || revision.id !== attempt.estimate_revision_id)
-        throw new BadRequestException('The estimate revision changed; start a new quality-inspection attempt for the current approved scope');
+        throw new BadRequestException(
+          'The estimate revision changed; start a new quality-inspection attempt for the current approved scope',
+        );
       const approvedItems = (revision.items ?? []).filter(
         (item) => item.decision === 'approved',
       );
       if (!approvedItems.length)
-        throw new BadRequestException('A current approved repair scope is required to pass quality inspection');
+        throw new BadRequestException(
+          'A current approved repair scope is required to pass quality inspection',
+        );
       const approvedIds = new Set(approvedItems.map((item) => item.id));
       const linkedChecks = attempt.checklist_items.filter(
         (check) => check.estimate_revision_item_id !== null,
       );
-      if (linkedChecks.some((check) => !approvedIds.has(check.estimate_revision_item_id!)))
-        throw new BadRequestException('The checklist contains an item outside the current approved repair scope');
+      if (
+        linkedChecks.some(
+          (check) => !approvedIds.has(check.estimate_revision_item_id!),
+        )
+      )
+        throw new BadRequestException(
+          'The checklist contains an item outside the current approved repair scope',
+        );
       for (const item of approvedItems) {
         const matches = linkedChecks.filter(
           (check) => check.estimate_revision_item_id === item.id,
         );
         if (matches.length !== 1)
-          throw new BadRequestException('Every current approved repair item must have exactly one required checklist result');
+          throw new BadRequestException(
+            'Every current approved repair item must have exactly one required checklist result',
+          );
       }
-      if (attempt.checklist_items.some((check) => check.is_required && !['pass', 'fail'].includes(check.result ?? '')))
-        throw new BadRequestException('Every required checklist item must be marked pass or fail before submission');
-      const failedChecks = attempt.checklist_items.filter((check) => check.result === 'fail');
-      if (failedChecks.some((check) => !this.isMeaningfulQualityFailureReason(check.failure_reason)))
-        throw new BadRequestException('Each failed checklist item needs a meaningful failure reason of at least 15 characters');
+      if (
+        attempt.checklist_items.some(
+          (check) =>
+            check.is_required && !['pass', 'fail'].includes(check.result ?? ''),
+        )
+      )
+        throw new BadRequestException(
+          'Every required checklist item must be marked pass or fail before submission',
+        );
+      const failedChecks = attempt.checklist_items.filter(
+        (check) => check.result === 'fail',
+      );
+      if (
+        failedChecks.some(
+          (check) =>
+            !this.isMeaningfulQualityFailureReason(check.failure_reason),
+        )
+      )
+        throw new BadRequestException(
+          'Each failed checklist item needs a meaningful failure reason of at least 15 characters',
+        );
 
       const outcome = failedChecks.length ? 'failed' : 'passed';
-      const nextStatus = outcome === 'passed' ? 'ready_for_pickup' : 'in_progress';
+      const nextStatus =
+        outcome === 'passed' ? 'ready_for_pickup' : 'in_progress';
       const now = new Date();
       const attemptUpdate = await tx.qualityInspectionAttempt.updateMany({
-        where: { id: attemptId, status: 'draft', updated_at: attempt.updated_at },
+        where: {
+          id: attemptId,
+          status: 'draft',
+          updated_at: attempt.updated_at,
+        },
         data: {
           status: 'submitted',
           outcome,
@@ -986,7 +1158,9 @@ export class RepairJobService {
         },
       });
       if (attemptUpdate.count !== 1)
-        throw new BadRequestException('This attempt changed while submitting. Refresh and try again.');
+        throw new BadRequestException(
+          'This attempt changed while submitting. Refresh and try again.',
+        );
       const jobUpdate = await tx.repairJob.updateMany({
         where: {
           id: jobId,
@@ -1001,7 +1175,9 @@ export class RepairJobService {
         },
       });
       if (jobUpdate.count !== 1)
-        throw new BadRequestException('The repair changed while submitting inspection. Refresh and try again.');
+        throw new BadRequestException(
+          'The repair changed while submitting inspection. Refresh and try again.',
+        );
       const history = await tx.jobStatusHistory.create({
         data: {
           repair_job_id: jobId,
@@ -1014,7 +1190,10 @@ export class RepairJobService {
       await tx.auditLog.create({
         data: {
           actor_id: inspectorId,
-          action: outcome === 'passed' ? 'quality_inspection_passed' : 'quality_inspection_failed',
+          action:
+            outcome === 'passed'
+              ? 'quality_inspection_passed'
+              : 'quality_inspection_failed',
           entity_type: 'quality_inspection_attempt',
           entity_id: attemptId,
           details: JSON.stringify({
@@ -1043,9 +1222,10 @@ export class RepairJobService {
         notices.push({
           user_id: customer.user_id,
           type: 'repair_status',
-          message: outcome === 'passed'
-            ? `Repair job ${job.job_number} passed final quality inspection and is ready for pickup.`
-            : `Repair job ${job.job_number} requires additional work before pickup.`,
+          message:
+            outcome === 'passed'
+              ? `Repair job ${job.job_number} passed final quality inspection and is ready for pickup.`
+              : `Repair job ${job.job_number} requires additional work before pickup.`,
         });
       if (outcome === 'failed' && job.assigned_mechanic_id) {
         const failureSummary = failedChecks
@@ -1067,13 +1247,19 @@ export class RepairJobService {
         where: { role: 'service_advisor', is_active: true },
         select: { id: true },
       });
-      notices.push(...advisors.map((advisor) => ({
-        user_id: advisor.id,
-        type: outcome === 'passed' ? 'quality_inspection_passed' : 'quality_inspection_failed',
-        message: outcome === 'passed'
-          ? `Repair job ${job.job_number} passed final quality inspection.`
-          : `Repair job ${job.job_number} failed final quality inspection and was returned for corrections.`,
-      })));
+      notices.push(
+        ...advisors.map((advisor) => ({
+          user_id: advisor.id,
+          type:
+            outcome === 'passed'
+              ? 'quality_inspection_passed'
+              : 'quality_inspection_failed',
+          message:
+            outcome === 'passed'
+              ? `Repair job ${job.job_number} passed final quality inspection.`
+              : `Repair job ${job.job_number} failed final quality inspection and was returned for corrections.`,
+        })),
+      );
       if (notices.length) await tx.notification.createMany({ data: notices });
 
       return tx.qualityInspectionAttempt.findUniqueOrThrow({
@@ -1092,7 +1278,9 @@ export class RepairJobService {
           'Only received repair jobs can be checked in',
         );
       if (job.checked_in_at)
-        throw new BadRequestException('This vehicle has already been checked in');
+        throw new BadRequestException(
+          'This vehicle has already been checked in',
+        );
 
       const now = new Date();
       const changed = await tx.repairJob.updateMany({
@@ -1147,125 +1335,190 @@ export class RepairJobService {
     return updated;
   }
 
-  async completeDelivery(actorId: string, id: string, dto: CompleteDeliveryDto) {
+  async completeDelivery(
+    actorId: string,
+    id: string,
+    dto: CompleteDeliveryDto,
+  ) {
     const recipientType = dto.recipient_type?.trim();
     const recipientName = dto.recipient_name?.trim();
     const relationship = dto.recipient_relationship?.trim() || null;
     const verificationMethod = dto.identity_verification_method?.trim();
-    if (!['registered_customer', 'authorized_representative'].includes(recipientType ?? ''))
-      throw new BadRequestException('Select whether the pickup recipient is the registered customer or an authorized representative');
+    if (
+      !['registered_customer', 'authorized_representative'].includes(
+        recipientType ?? '',
+      )
+    )
+      throw new BadRequestException(
+        'Select whether the pickup recipient is the registered customer or an authorized representative',
+      );
     if (!recipientName)
-      throw new BadRequestException('Record the name of the person receiving the vehicle');
+      throw new BadRequestException(
+        'Record the name of the person receiving the vehicle',
+      );
     if (recipientType === 'authorized_representative' && !relationship)
-      throw new BadRequestException('Record the representative’s relationship to the customer');
-    if (!['government_id_sighted', 'customer_account_match', 'pickup_authorization', 'other'].includes(verificationMethod ?? ''))
+      throw new BadRequestException(
+        'Record the representative’s relationship to the customer',
+      );
+    if (
+      ![
+        'government_id_sighted',
+        'customer_account_match',
+        'pickup_authorization',
+        'other',
+      ].includes(verificationMethod ?? '')
+    )
       throw new BadRequestException('Select an identity-verification method');
     if (dto.advisor_confirmed_identity !== true)
-      throw new BadRequestException('The responsible advisor must confirm identity verification before delivery');
+      throw new BadRequestException(
+        'The responsible advisor must confirm identity verification before delivery',
+      );
 
-    return this.prisma.$transaction(async (tx) => {
-      const [actor, job] = await Promise.all([
-        tx.user.findUnique({ where: { id: actorId } }),
-        tx.repairJob.findUnique({ where: { id } }),
-      ]);
-      if (!actor || !actor.is_active || !['admin', 'service_advisor'].includes(actor.role))
-        throw new ForbiddenException('Only an active administrator or service advisor can record vehicle delivery');
-      if (!job) throw new NotFoundException('Repair job not found');
-      if (job.status !== 'ready_for_pickup')
-        throw new BadRequestException('Only jobs ready for pickup can be delivered');
+    return this.prisma
+      .$transaction(async (tx) => {
+        const [actor, job] = await Promise.all([
+          tx.user.findUnique({ where: { id: actorId } }),
+          tx.repairJob.findUnique({ where: { id } }),
+        ]);
+        if (
+          !actor ||
+          !actor.is_active ||
+          !['admin', 'service_advisor'].includes(actor.role)
+        )
+          throw new ForbiddenException(
+            'Only an active administrator or service advisor can record vehicle delivery',
+          );
+        if (!job) throw new NotFoundException('Repair job not found');
+        if (job.status !== 'ready_for_pickup')
+          throw new BadRequestException(
+            'Only jobs ready for pickup can be delivered',
+          );
 
-      const [existingDelivery, latestQualityInspection] = await Promise.all([
-        tx.vehicleDelivery.findUnique({ where: { repair_job_id: id } }),
-        tx.qualityInspectionAttempt.findFirst({
-          where: { repair_job_id: id },
-          orderBy: { attempt_number: 'desc' },
-          select: { status: true, outcome: true },
-        }),
-      ]);
-      if (existingDelivery || job.delivered_at)
-        throw new ConflictException('A delivery record already exists for this repair job');
-      if (latestQualityInspection?.status !== 'submitted' || latestQualityInspection.outcome !== 'passed')
-        throw new BadRequestException('The latest final inspection attempt must be submitted and passed before delivery');
-
-      const customer = await tx.customer.findFirst({
-        where: { vehicles: { some: { id: job.vehicle_id } } },
-        select: { user_id: true },
-      });
-      if (!customer) throw new BadRequestException('The vehicle’s customer account could not be found');
-
-      const now = new Date();
-      const jobUpdate = await tx.repairJob.updateMany({
-        where: { id, status: 'ready_for_pickup', delivered_at: null },
-        data: { status: 'delivered', delivered_at: now, updated_at: now },
-      });
-      if (jobUpdate.count !== 1)
-        throw new ConflictException('The repair job was changed or delivered by another advisor. Refresh and review it.');
-
-      await tx.appointment.update({
-        where: { id: job.appointment_id },
-        data: { status: 'completed', updated_at: now },
-      });
-
-      const delivery = await tx.vehicleDelivery.create({
-        data: {
-          repair_job_id: id,
-          recipient_type: recipientType!,
-          recipient_name: recipientName,
-          recipient_relationship: recipientType === 'authorized_representative' ? relationship : null,
-          identity_verification_method: verificationMethod!,
-          identity_verified: true,
-          delivered_by_id: actorId,
-          delivered_at: now,
-        },
-      });
-      const history = await tx.jobStatusHistory.create({
-        data: {
-          repair_job_id: id,
-          old_status: 'ready_for_pickup',
-          new_status: 'delivered',
-          changed_by: actorId,
-          changed_at: now,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          actor_id: actorId,
-          action: 'vehicle_delivered',
-          entity_type: 'vehicle_delivery',
-          entity_id: delivery.id,
-          details: JSON.stringify({
-            repair_job_id: id,
-            job_number: job.job_number,
-            recipient_type: recipientType,
-            identity_verification_method: verificationMethod,
-            identity_verified: true,
-            status_history_id: history.id,
+        const [existingDelivery, latestQualityInspection] = await Promise.all([
+          tx.vehicleDelivery.findUnique({ where: { repair_job_id: id } }),
+          tx.qualityInspectionAttempt.findFirst({
+            where: { repair_job_id: id },
+            orderBy: { attempt_number: 'desc' },
+            select: { status: true, outcome: true },
           }),
-          created_at: now,
-        },
-      });
-      await tx.notification.create({
-        data: {
-          user_id: customer.user_id,
-          type: 'vehicle_delivered',
-          message: `Repair job ${job.job_number} has been delivered and added to your service history.`,
-          created_at: now,
-        },
-      });
+        ]);
+        if (existingDelivery || job.delivered_at)
+          throw new ConflictException(
+            'A delivery record already exists for this repair job',
+          );
+        if (
+          latestQualityInspection?.status !== 'submitted' ||
+          latestQualityInspection.outcome !== 'passed'
+        )
+          throw new BadRequestException(
+            'The latest final inspection attempt must be submitted and passed before delivery',
+          );
 
-      const delivered = await tx.repairJob.findUniqueOrThrow({
-        where: { id },
-        include: {
-          ...fullJobInclude,
-          delivery: { include: { advisor: { select: { id: true, name: true, email: true } } } },
-        },
+        const customer = await tx.customer.findFirst({
+          where: { vehicles: { some: { id: job.vehicle_id } } },
+          select: { user_id: true },
+        });
+        if (!customer)
+          throw new BadRequestException(
+            'The vehicle’s customer account could not be found',
+          );
+
+        const now = new Date();
+        const jobUpdate = await tx.repairJob.updateMany({
+          where: { id, status: 'ready_for_pickup', delivered_at: null },
+          data: { status: 'delivered', delivered_at: now, updated_at: now },
+        });
+        if (jobUpdate.count !== 1)
+          throw new ConflictException(
+            'The repair job was changed or delivered by another advisor. Refresh and review it.',
+          );
+
+        await tx.appointment.update({
+          where: { id: job.appointment_id },
+          data: { status: 'completed', updated_at: now },
+        });
+
+        const delivery = await tx.vehicleDelivery.create({
+          data: {
+            repair_job_id: id,
+            recipient_type: recipientType!,
+            recipient_name: recipientName,
+            recipient_relationship:
+              recipientType === 'authorized_representative'
+                ? relationship
+                : null,
+            identity_verification_method: verificationMethod!,
+            identity_verified: true,
+            delivered_by_id: actorId,
+            delivered_at: now,
+          },
+        });
+        const history = await tx.jobStatusHistory.create({
+          data: {
+            repair_job_id: id,
+            old_status: 'ready_for_pickup',
+            new_status: 'delivered',
+            changed_by: actorId,
+            changed_at: now,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actor_id: actorId,
+            action: 'vehicle_delivered',
+            entity_type: 'vehicle_delivery',
+            entity_id: delivery.id,
+            details: JSON.stringify({
+              repair_job_id: id,
+              job_number: job.job_number,
+              recipient_type: recipientType,
+              identity_verification_method: verificationMethod,
+              identity_verified: true,
+              status_history_id: history.id,
+            }),
+            created_at: now,
+          },
+        });
+        await tx.notification.create({
+          data: {
+            user_id: customer.user_id,
+            type: 'vehicle_delivered',
+            message: `Repair job ${job.job_number} has been delivered and added to your service history.`,
+            created_at: now,
+          },
+        });
+
+        const delivered = await tx.repairJob.findUniqueOrThrow({
+          where: { id },
+          include: {
+            ...fullJobInclude,
+            delivery: {
+              include: {
+                advisor: { select: { id: true, name: true, email: true } },
+              },
+            },
+          },
+        });
+        return { delivered, customerUserId: customer.user_id, recipientName, jobNumber: job.job_number };
+      })
+      .then(async ({ delivered, customerUserId, recipientName, jobNumber }) => {
+        this.realtime?.emit('repair_jobs', 'vehicle_delivered', id);
+        this.realtime?.emit('appointments', 'vehicle_delivered', id);
+        if (this.notifications) {
+          await this.notifications
+            .notifyUser(
+              customerUserId,
+              'vehicle_delivered',
+              `Repair job ${jobNumber} has been delivered to ${recipientName} and added to your service history.`,
+              {
+                emailSubject: `ShopFlow Delivery Receipt — ${jobNumber}`,
+                pushTitle: `Vehicle Delivered (${jobNumber})`,
+              },
+            )
+            .catch(() => undefined);
+        }
+        return delivered;
       });
-      return delivered;
-    }).then((delivered) => {
-      this.realtime?.emit('repair_jobs', 'vehicle_delivered', id);
-      this.realtime?.emit('appointments', 'vehicle_delivered', id);
-      return delivered;
-    });
   }
 
   private async validateEstimateSources(
@@ -1275,9 +1528,13 @@ export class RepairJobService {
   ) {
     for (const item of items ?? []) {
       if (!ESTIMATE_SOURCE_TYPES.includes(item.source_type))
-        throw new BadRequestException('Every estimate item must have a valid source');
+        throw new BadRequestException(
+          'Every estimate item must have a valid source',
+        );
       if (!item.source_label?.trim())
-        throw new BadRequestException('Every estimate item must describe its source');
+        throw new BadRequestException(
+          'Every estimate item must describe its source',
+        );
       if (item.source_type === 'requested_service') {
         if (item.source_id !== serviceId)
           throw new BadRequestException(
@@ -1285,7 +1542,9 @@ export class RepairJobService {
           );
       } else if (item.source_type === 'inspection_finding') {
         if (!item.source_id)
-          throw new BadRequestException('Inspection-finding estimate items require a finding reference');
+          throw new BadRequestException(
+            'Inspection-finding estimate items require a finding reference',
+          );
         const finding = await this.prisma.inspectionFinding.findFirst({
           where: {
             id: item.source_id,
@@ -1307,23 +1566,48 @@ export class RepairJobService {
   }
 
   private async resolveCatalogEstimateItems(items: any[]) {
-    return Promise.all(items.map(async (item) => {
-      if (item.catalog_service_id && item.catalog_part_id)
-        throw new BadRequestException('An estimate item cannot reference both a catalog service and a catalog part');
-      if (item.catalog_service_id) {
-        const service = await this.prisma.service.findUnique({ where: { id: item.catalog_service_id }, include: { category: true } });
-        if (!service || !service.is_active || !service.category.is_active)
-          throw new BadRequestException('The selected catalog service is inactive or unavailable');
-        return { ...item, description: service.name, item_type: 'labor', unit_price: Number(String(service.labor_price)), catalog_part_id: undefined };
-      }
-      if (item.catalog_part_id) {
-        const part = await this.prisma.part.findUnique({ where: { id: item.catalog_part_id } });
-        if (!part || !part.is_active)
-          throw new BadRequestException('The selected catalog part is inactive or unavailable');
-        return { ...item, description: part.name, item_type: 'part', unit_price: Number(String(part.unit_price)), catalog_service_id: undefined };
-      }
-      return item;
-    }));
+    return Promise.all(
+      items.map(async (item) => {
+        if (item.catalog_service_id && item.catalog_part_id)
+          throw new BadRequestException(
+            'An estimate item cannot reference both a catalog service and a catalog part',
+          );
+        if (item.catalog_service_id) {
+          const service = await this.prisma.service.findUnique({
+            where: { id: item.catalog_service_id },
+            include: { category: true },
+          });
+          if (!service || !service.is_active || !service.category.is_active)
+            throw new BadRequestException(
+              'The selected catalog service is inactive or unavailable',
+            );
+          return {
+            ...item,
+            description: service.name,
+            item_type: 'labor',
+            unit_price: Number(String(service.labor_price)),
+            catalog_part_id: undefined,
+          };
+        }
+        if (item.catalog_part_id) {
+          const part = await this.prisma.part.findUnique({
+            where: { id: item.catalog_part_id },
+          });
+          if (!part || !part.is_active)
+            throw new BadRequestException(
+              'The selected catalog part is inactive or unavailable',
+            );
+          return {
+            ...item,
+            description: part.name,
+            item_type: 'part',
+            unit_price: Number(String(part.unit_price)),
+            catalog_service_id: undefined,
+          };
+        }
+        return item;
+      }),
+    );
   }
 
   async createEstimate(actorId: string, id: string, dto: CreateEstimateDto) {
@@ -1348,13 +1632,41 @@ export class RepairJobService {
     const result = await this.prisma.$transaction(async (tx) => {
       const currentJob = await tx.repairJob.findUnique({
         where: { id },
-        include: { appointment: { include: { service: true } } },
+        include: {
+          appointment: { include: { service: true } },
+          inspection_report: { select: { status: true } },
+          estimate: {
+            select: {
+              revisions: {
+                orderBy: { revision_number: 'desc' },
+                take: 1,
+                select: { created_at: true },
+              },
+            },
+          },
+        },
       });
       if (!currentJob) throw new NotFoundException('Repair job not found');
-      if (currentJob.status !== 'inspection')
-        throw new BadRequestException(
-          'Estimates can only be sent for repair jobs in inspection',
-        );
+      let hasMechanicRevisionProposal = false;
+      if (
+        currentJob.status === 'on_hold' &&
+        typeof tx.jobNote?.findFirst === 'function'
+      ) {
+        const lastRevisionAt = currentJob.estimate?.revisions?.[0]?.created_at;
+        const proposalNote = await tx.jobNote.findFirst({
+          where: {
+            repair_job_id: id,
+            note: { startsWith: MECHANIC_PROPOSAL_PREFIX },
+            ...(lastRevisionAt ? { created_at: { gt: lastRevisionAt } } : {}),
+          },
+          select: { id: true },
+        });
+        hasMechanicRevisionProposal = Boolean(proposalNote);
+      }
+      assertInspectionSubmittedForEstimate({
+        ...currentJob,
+        hasMechanicRevisionProposal,
+      });
 
       const now = new Date();
       const saved = await tx.repairEstimate.upsert({
@@ -1385,6 +1697,41 @@ export class RepairJobService {
       const previousRevisions = await tx.estimateRevision.count({
         where: { estimate_id: saved.id },
       });
+      const previousRevision =
+        previousRevisions > 0 &&
+        typeof tx.estimateRevision.findFirst === 'function'
+          ? await tx.estimateRevision.findFirst({
+              where: { estimate_id: saved.id },
+              orderBy: { revision_number: 'desc' },
+              include: { items: true },
+            })
+          : null;
+      const availableApproved = (previousRevision?.items ?? []).filter(
+        (prev) => prev.decision === 'approved',
+      );
+      const consumedIds = new Set<string>();
+      const revisionItemsData = items.map((item) => {
+        const match = availableApproved.find(
+          (prev) =>
+            !consumedIds.has(prev.id) &&
+            prev.item_type === item.item_type &&
+            prev.description === item.description &&
+            Number(prev.quantity) === Number(item.quantity) &&
+            Number(prev.unit_price) === Number(item.unit_price) &&
+            (prev.catalog_service_id ?? null) ===
+              (item.catalog_service_id ?? null) &&
+            (prev.catalog_part_id ?? null) === (item.catalog_part_id ?? null),
+        );
+        if (match) {
+          consumedIds.add(match.id);
+          return {
+            ...item,
+            decision: 'approved',
+            decision_at: match.decision_at ?? now,
+          };
+        }
+        return item;
+      });
       const revision = await tx.estimateRevision.create({
         data: {
           estimate_id: saved.id,
@@ -1395,12 +1742,12 @@ export class RepairJobService {
           total_amount: total,
           status: 'sent',
           created_by: actorId,
-          items: { create: items },
+          items: { create: revisionItemsData },
         },
         include: { items: true },
       });
       const changed = await tx.repairJob.updateMany({
-        where: { id, status: 'inspection' },
+        where: { id, status: currentJob.status },
         data: { status: 'awaiting_approval', updated_at: now },
       });
       if (changed.count !== 1)
@@ -1410,7 +1757,7 @@ export class RepairJobService {
       await tx.jobStatusHistory.create({
         data: {
           repair_job_id: id,
-          old_status: 'inspection',
+          old_status: currentJob.status,
           new_status: 'awaiting_approval',
           changed_by: actorId,
           changed_at: now,
@@ -1424,7 +1771,7 @@ export class RepairJobService {
           entity_id: id,
           details: JSON.stringify({
             total,
-            old_status: 'inspection',
+            old_status: currentJob.status,
             new_status: 'awaiting_approval',
             revision_id: revision.id,
           }),
@@ -1462,7 +1809,12 @@ export class RepairJobService {
     });
     if (!customer || !job || job.vehicle.customer_id !== customer.id)
       throw new ForbiddenException('You do not have access to this repair job');
-    if (!job.estimate || !['sent', 'approved', 'rejected', 'deferred'].includes(job.estimate.status))
+    if (
+      !job.estimate ||
+      !['sent', 'approved', 'rejected', 'deferred'].includes(
+        job.estimate.status,
+      )
+    )
       throw new BadRequestException(
         'There is no pending estimate for this job',
       );
@@ -1476,33 +1828,69 @@ export class RepairJobService {
         orderBy: { revision_number: 'desc' },
         include: { items: true },
       });
-      if (!latestRevision) throw new BadRequestException('The estimate has no current revision');
-      const itemDecision = dto.decision === 'approved' ? 'approved' : 'rejected';
-      for (const item of latestRevision.items) {
+      if (!latestRevision)
+        throw new BadRequestException('The estimate has no current revision');
+      const itemDecision =
+        dto.decision === 'approved' ? 'approved' : 'rejected';
+      const pendingItems = latestRevision.items.filter(
+        (item) => !item.decision || item.decision === 'pending',
+      );
+      const targetItems =
+        pendingItems.length > 0 ? pendingItems : latestRevision.items;
+      for (const item of targetItems) {
+        if (item.decision === 'approved' && dto.decision === 'rejected') {
+          continue;
+        }
         await tx.estimateRevisionItem.update({
           where: { id: item.id },
           data: { decision: itemDecision, decision_at: new Date() },
         });
         await tx.estimateItemDecision.create({
-          data: { revision_item_id: item.id, decision: itemDecision, decided_by: userId },
+          data: {
+            revision_item_id: item.id,
+            decision: itemDecision,
+            decided_by: userId,
+          },
         });
       }
-      const approvedLabor =
-        dto.decision === 'approved'
-          ? latestRevision.items
-              .filter((item) => item.item_type === 'labor')
-              .reduce((sum, item) => sum + Number(item.quantity) * Number(item.unit_price), 0)
-          : 0;
-      const approvedParts =
-        dto.decision === 'approved'
-          ? latestRevision.items
-              .filter((item) => item.item_type === 'part')
-              .reduce((sum, item) => sum + Number(item.quantity) * Number(item.unit_price), 0)
-          : 0;
+      const decidedMap = new Map(
+        targetItems
+          .filter(
+            (i) => !(i.decision === 'approved' && dto.decision === 'rejected'),
+          )
+          .map((i) => [i.id, itemDecision]),
+      );
+      const effectiveItems = latestRevision.items.map((item) => ({
+        ...item,
+        decision: decidedMap.get(item.id) ?? item.decision,
+      }));
+      const approvedLabor = effectiveItems
+        .filter(
+          (item) => item.item_type === 'labor' && item.decision === 'approved',
+        )
+        .reduce(
+          (sum, item) => sum + Number(item.quantity) * Number(item.unit_price),
+          0,
+        );
+      const approvedParts = effectiveItems
+        .filter(
+          (item) => item.item_type === 'part' && item.decision === 'approved',
+        )
+        .reduce(
+          (sum, item) => sum + Number(item.quantity) * Number(item.unit_price),
+          0,
+        );
+      const hasAnyApproved = effectiveItems.some(
+        (i) => i.decision === 'approved',
+      );
+      const finalStatus =
+        dto.decision === 'rejected' && hasAnyApproved
+          ? 'approved'
+          : dto.decision;
       const updated = await tx.repairEstimate.update({
         where: { repair_job_id: id },
         data: {
-          status: dto.decision,
+          status: finalStatus,
           customer_decision_at: new Date(),
           ...(latestRevision.items.length
             ? {
@@ -1516,54 +1904,111 @@ export class RepairJobService {
         },
       });
       await tx.estimateRevision.update({
-          where: { id: latestRevision.id },
-          data: { status: dto.decision, customer_decision_at: updated.customer_decision_at },
+        where: { id: latestRevision.id },
+        data: {
+          status: finalStatus,
+          customer_decision_at: updated.customer_decision_at,
+        },
       });
       return updated;
     });
     await this.audit(userId, `estimate_${dto.decision}`, 'repair_job', id);
-    await this.notifyActiveAdvisors(`Customer submitted a ${dto.decision} decision for repair job ${job.job_number}.`);
+    await this.notifyActiveAdvisors(
+      `Customer submitted a ${dto.decision} decision for repair job ${job.job_number}.`,
+    );
     return estimate;
   }
 
-  async decideEstimateItem(userId: string, id: string, dto: DecideEstimateItemDto) {
-    const customer = await this.prisma.customer.findUnique({ where: { user_id: userId } });
+  async decideEstimateItem(
+    userId: string,
+    id: string,
+    dto: DecideEstimateItemDto,
+  ) {
+    const customer = await this.prisma.customer.findUnique({
+      where: { user_id: userId },
+    });
     const job = await this.prisma.repairJob.findUnique({
-      where: { id }, include: { estimate: true, vehicle: true },
+      where: { id },
+      include: { estimate: true, vehicle: true },
     });
     if (!customer || !job || job.vehicle.customer_id !== customer.id)
       throw new ForbiddenException('You do not have access to this repair job');
-    if (!job.estimate) throw new BadRequestException('There is no estimate for this job');
+    if (!job.estimate)
+      throw new BadRequestException('There is no estimate for this job');
     if (job.status !== 'awaiting_approval')
       throw new BadRequestException(
         'Estimate decisions are only accepted while the repair is awaiting your approval',
       );
     const result = await this.prisma.$transaction(async (tx) => {
       const revision = await tx.estimateRevision.findFirst({
-        where: { estimate_id: job.estimate!.id }, orderBy: { revision_number: 'desc' },
+        where: { estimate_id: job.estimate!.id },
+        orderBy: { revision_number: 'desc' },
         include: { items: true },
       });
-      const item = revision?.items.find((candidate) => candidate.id === dto.revision_item_id);
-      if (!revision || !item) throw new BadRequestException('Decisions must reference an item in the current estimate revision');
-      if (revision.status !== 'sent') throw new BadRequestException('The current estimate revision is not awaiting customer decisions');
+      const item = revision?.items.find(
+        (candidate) => candidate.id === dto.revision_item_id,
+      );
+      if (!revision || !item)
+        throw new BadRequestException(
+          'Decisions must reference an item in the current estimate revision',
+        );
+      if (revision.status !== 'sent')
+        throw new BadRequestException(
+          'The current estimate revision is not awaiting customer decisions',
+        );
       const decidedAt = new Date();
-      await tx.estimateRevisionItem.update({ where: { id: item.id }, data: { decision: dto.decision, decision_at: decidedAt } });
-      const history = await tx.estimateItemDecision.create({ data: { revision_item_id: item.id, decision: dto.decision, decided_by: userId } });
+      await tx.estimateRevisionItem.update({
+        where: { id: item.id },
+        data: { decision: dto.decision, decision_at: decidedAt },
+      });
+      const history = await tx.estimateItemDecision.create({
+        data: {
+          revision_item_id: item.id,
+          decision: dto.decision,
+          decided_by: userId,
+        },
+      });
       const decisions = await tx.estimateRevisionItem.findMany({
         where: { revision_id: revision.id },
-        select: { decision: true, item_type: true, quantity: true, unit_price: true },
+        select: {
+          decision: true,
+          item_type: true,
+          quantity: true,
+          unit_price: true,
+        },
       });
-      const hasPending = decisions.some((entry) => entry.decision === 'pending');
-      const hasApproved = decisions.some((entry) => entry.decision === 'approved');
-      const status = hasPending ? 'sent' : hasApproved ? 'approved' : 'rejected';
-      await tx.estimateRevision.update({ where: { id: revision.id }, data: { status, customer_decision_at: hasPending ? null : decidedAt } });
-      const approvedItems = decisions.filter((entry) => entry.decision === 'approved');
+      const hasPending = decisions.some(
+        (entry) => entry.decision === 'pending',
+      );
+      const hasApproved = decisions.some(
+        (entry) => entry.decision === 'approved',
+      );
+      const status = hasPending
+        ? 'sent'
+        : hasApproved
+          ? 'approved'
+          : 'rejected';
+      await tx.estimateRevision.update({
+        where: { id: revision.id },
+        data: { status, customer_decision_at: hasPending ? null : decidedAt },
+      });
+      const approvedItems = decisions.filter(
+        (entry) => entry.decision === 'approved',
+      );
       const approvedLabor = approvedItems
         .filter((entry) => entry.item_type === 'labor')
-        .reduce((sum, entry) => sum + Number(entry.quantity) * Number(entry.unit_price), 0);
+        .reduce(
+          (sum, entry) =>
+            sum + Number(entry.quantity) * Number(entry.unit_price),
+          0,
+        );
       const approvedParts = approvedItems
         .filter((entry) => entry.item_type === 'part')
-        .reduce((sum, entry) => sum + Number(entry.quantity) * Number(entry.unit_price), 0);
+        .reduce(
+          (sum, entry) =>
+            sum + Number(entry.quantity) * Number(entry.unit_price),
+          0,
+        );
       await tx.repairEstimate.update({
         where: { id: job.estimate!.id },
         data: {
@@ -1578,16 +2023,36 @@ export class RepairJobService {
               }),
         },
       });
-      return history;
+      return { history, hasPending, status };
     });
-    await this.audit(userId, 'estimate_item_decision_submitted', 'repair_job', id, `${dto.revision_item_id}:${dto.decision}`);
-    await this.notifyActiveAdvisors(`Customer submitted an item decision for repair job ${job.job_number}.`);
-    return result;
+    await this.audit(
+      userId,
+      'estimate_item_decision_submitted',
+      'repair_job',
+      id,
+      `${dto.revision_item_id}:${dto.decision}`,
+    );
+    if (!result.hasPending) {
+      await this.notifyActiveAdvisors(
+        `Customer finalized estimate response (${result.status}) for repair job ${job.job_number}.`,
+      );
+    }
+    return result.history;
   }
 
   private async notifyActiveAdvisors(message: string) {
-    const advisors = await this.prisma.user.findMany({ where: { role: 'service_advisor', is_active: true }, select: { id: true } });
-    if (advisors.length) await this.prisma.notification.createMany({ data: advisors.map((advisor) => ({ user_id: advisor.id, type: 'estimate_item_decision', message })) });
+    const advisors = await this.prisma.user.findMany({
+      where: { role: 'service_advisor', is_active: true },
+      select: { id: true },
+    });
+    if (advisors.length)
+      await this.prisma.notification.createMany({
+        data: advisors.map((advisor) => ({
+          user_id: advisor.id,
+          type: 'estimate_item_decision',
+          message,
+        })),
+      });
   }
 
   async updateStatus(
@@ -1600,8 +2065,12 @@ export class RepairJobService {
       const job = await tx.repairJob.findUnique({ where: { id } });
       if (!job) throw new NotFoundException('Repair job not found');
       if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
-        throw new ForbiddenException('You can only update jobs assigned to you');
-      if (['quality_check', 'ready_for_pickup', 'delivered'].includes(dto.status))
+        throw new ForbiddenException(
+          'You can only update jobs assigned to you',
+        );
+      if (
+        ['quality_check', 'ready_for_pickup', 'delivered'].includes(dto.status)
+      )
         throw new ForbiddenException(
           'Quality inspection and pickup readiness require the dedicated final-inspection workflow; delivery must use the dedicated delivery action',
         );
@@ -1609,21 +2078,23 @@ export class RepairJobService {
       const returningToWork =
         ['completed_for_quality_check', 'quality_check'].includes(job.status) &&
         dto.status === 'in_progress';
-      if (returningToWork && !['admin', 'service_advisor'].includes(role))
-        throw new ForbiddenException(
-          'Only an administrator or service advisor can return submitted work to the mechanic',
-        );
+      if (returningToWork) {
+        assertCanReturnFromQualityCheck(role);
+      }
       if (role === 'mechanic') {
         const allowedForMechanic =
           (job.status === 'scheduled' && dto.status === 'in_progress') ||
-          (job.status === 'in_progress' && ['completed_for_quality_check', 'on_hold'].includes(dto.status)) ||
+          (job.status === 'in_progress' &&
+            ['completed_for_quality_check', 'on_hold'].includes(dto.status)) ||
           (job.status === 'on_hold' && dto.status === 'in_progress');
         if (!allowedForMechanic)
           throw new ForbiddenException(
             'Mechanics may only start, hold, resume, or submit their assigned repair for quality inspection',
           );
         if (dto.quality_check_notes !== undefined)
-          throw new ForbiddenException('Mechanics cannot enter independent quality-inspection results');
+          throw new ForbiddenException(
+            'Mechanics cannot enter independent quality-inspection results',
+          );
       }
 
       if (dto.status === 'scheduled') {
@@ -1704,10 +2175,13 @@ export class RepairJobService {
           }),
         ]);
         const partsAreInCurrentScope = parts.every(
-          (entry) => approvedItems.get(entry.estimate_revision_item_id ?? '') === 'part',
+          (entry) =>
+            approvedItems.get(entry.estimate_revision_item_id ?? '') === 'part',
         );
         const laborIsInCurrentScope = labor.every(
-          (entry) => approvedItems.get(entry.estimate_revision_item_id ?? '') === 'labor',
+          (entry) =>
+            approvedItems.get(entry.estimate_revision_item_id ?? '') ===
+            'labor',
         );
         if (!partsAreInCurrentScope || !laborIsInCurrentScope)
           throw new BadRequestException(
@@ -1745,7 +2219,9 @@ export class RepairJobService {
       await tx.auditLog.create({
         data: {
           actor_id: actorId,
-          action: returningToWork ? 'repair_returned_to_work' : 'repair_status_changed',
+          action: returningToWork
+            ? 'repair_returned_to_work'
+            : 'repair_status_changed',
           entity_type: 'repair_job',
           entity_id: id,
           details: JSON.stringify({
@@ -1773,6 +2249,15 @@ export class RepairJobService {
           },
         });
       }
+      if (dto.status === 'cancelled') {
+        await tx.appointment.updateMany({
+          where: {
+            id: job.appointment_id,
+            status: { in: ['requested', 'confirmed'] },
+          },
+          data: { status: 'cancelled', updated_at: now },
+        });
+      }
       const updated = await tx.repairJob.findUnique({
         where: { id },
         include: fullJobInclude,
@@ -1782,7 +2267,9 @@ export class RepairJobService {
     });
     this.realtime?.emit(
       'repair_jobs',
-      result.returningToWork ? 'repair_returned_to_work' : 'repair_status_changed',
+      result.returningToWork
+        ? 'repair_returned_to_work'
+        : 'repair_status_changed',
       id,
     );
     const customer = await this.prisma.customer.findFirst({
@@ -1816,13 +2303,17 @@ export class RepairJobService {
       const job = await tx.repairJob.findUnique({ where: { id } });
       if (!job) throw new NotFoundException('Repair job not found');
       if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
-        throw new ForbiddenException('You can only document jobs assigned to you');
+        throw new ForbiddenException(
+          'You can only document jobs assigned to you',
+        );
       if (role === 'mechanic' && job.status !== 'in_progress')
         throw new ForbiddenException(
           'Mechanics can edit work documentation only while the repair is in progress; an authorized return-to-work is required after submission',
         );
       if (role === 'mechanic' && dto.quality_check_notes !== undefined)
-        throw new ForbiddenException('Only quality-inspection staff may record quality-check results');
+        throw new ForbiddenException(
+          'Only quality-inspection staff may record quality-check results',
+        );
 
       const revision =
         dto.parts_used?.length || dto.labor_entries?.length
@@ -1833,7 +2324,9 @@ export class RepairJobService {
             })
           : null;
       if ((dto.parts_used?.length || dto.labor_entries?.length) && !revision)
-        throw new BadRequestException('An estimate revision is required before documenting work');
+        throw new BadRequestException(
+          'An estimate revision is required before documenting work',
+        );
       const approved = new Map(
         (revision?.items ?? [])
           .filter((item) => item.decision === 'approved')
@@ -1841,19 +2334,25 @@ export class RepairJobService {
       );
       for (const part of dto.parts_used ?? []) {
         if (approved.get(part.estimate_revision_item_id) !== 'part')
-          throw new ForbiddenException('Parts can only be documented against approved part items in the current estimate revision');
+          throw new ForbiddenException(
+            'Parts can only be documented against approved part items in the current estimate revision',
+          );
       }
       for (const labor of dto.labor_entries ?? []) {
         const description = labor.description.trim();
         if (
           description.length < 8 ||
-          ['labor', 'workshop labor', 'general labor'].includes(description.toLowerCase())
+          ['labor', 'workshop labor', 'general labor'].includes(
+            description.toLowerCase(),
+          )
         )
           throw new BadRequestException(
             'Provide a meaningful description of the labor performed',
           );
         if (approved.get(labor.estimate_revision_item_id) !== 'labor')
-          throw new ForbiddenException('Labor can only be documented against approved labor items in the current estimate revision');
+          throw new ForbiddenException(
+            'Labor can only be documented against approved labor items in the current estimate revision',
+          );
       }
 
       const now = new Date();
@@ -1874,7 +2373,9 @@ export class RepairJobService {
         data,
       });
       if (updateResult.count !== 1)
-        throw new ForbiddenException('The job is no longer available for this documentation update');
+        throw new ForbiddenException(
+          'The job is no longer available for this documentation update',
+        );
 
       if (dto.parts_used?.length)
         await tx.repairPartUsed.createMany({
@@ -1908,16 +2409,24 @@ export class RepairJobService {
           entity_type: 'repair_job',
           entity_id: id,
           details: JSON.stringify({
-            changed_fields: Object.keys(data).filter((field) => field !== 'updated_at'),
+            changed_fields: Object.keys(data).filter(
+              (field) => field !== 'updated_at',
+            ),
             previous_work_performed:
               dto.work_performed !== undefined ? job.work_performed : undefined,
             work_performed:
-              dto.work_performed !== undefined ? dto.work_performed.trim() : undefined,
+              dto.work_performed !== undefined
+                ? dto.work_performed.trim()
+                : undefined,
             parts_added: dto.parts_used?.length ?? 0,
             labor_added: dto.labor_entries?.length ?? 0,
             estimate_item_ids: [
-              ...(dto.parts_used ?? []).map((entry) => entry.estimate_revision_item_id),
-              ...(dto.labor_entries ?? []).map((entry) => entry.estimate_revision_item_id),
+              ...(dto.parts_used ?? []).map(
+                (entry) => entry.estimate_revision_item_id,
+              ),
+              ...(dto.labor_entries ?? []).map(
+                (entry) => entry.estimate_revision_item_id,
+              ),
             ],
           }),
           created_at: now,
@@ -1943,7 +2452,9 @@ export class RepairJobService {
       const job = await tx.repairJob.findUnique({ where: { id } });
       if (!job) throw new NotFoundException('Repair job not found');
       if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
-        throw new ForbiddenException('You can only add notes to jobs assigned to you');
+        throw new ForbiddenException(
+          'You can only add notes to jobs assigned to you',
+        );
       const now = new Date();
       const visibility = dto.visibility ?? 'customer';
       const noteRow = await tx.jobNote.create({
@@ -1969,6 +2480,19 @@ export class RepairJobService {
       return { noteRow, job, visibility };
     });
     this.realtime?.emit('repair_jobs', 'repair_note_added', id);
+    if (noteText.startsWith(MECHANIC_PROPOSAL_PREFIX)) {
+      const summary = noteText.replace(MECHANIC_PROPOSAL_PREFIX, '').trim();
+      await this.notifyActiveAdvisors(
+        `Mechanic proposed additional work / delay on ${created.job.job_number}: ${summary.slice(0, 120)}`,
+      );
+      if (created.job.assigned_inspector_id) {
+        await this.notify(
+          created.job.assigned_inspector_id,
+          'repair_message',
+          `Mechanic proposed additional work on ${created.job.job_number}: ${summary.slice(0, 120)}`,
+        );
+      }
+    }
     if (created.visibility === 'customer') {
       const customer = await this.prisma.customer.findFirst({
         where: { vehicles: { some: { id: created.job.vehicle_id } } },
@@ -2005,10 +2529,14 @@ export class RepairJobService {
       );
 
     if (role === 'customer' && job.vehicle?.customer?.user_id !== actorId) {
-      throw new ForbiddenException('You can only message on your own repair job');
+      throw new ForbiddenException(
+        'You can only message on your own repair job',
+      );
     }
     if (role === 'mechanic' && job.assigned_mechanic_id !== actorId) {
-      throw new ForbiddenException('You can only message on jobs assigned to you');
+      throw new ForbiddenException(
+        'You can only message on jobs assigned to you',
+      );
     }
 
     const now = new Date();

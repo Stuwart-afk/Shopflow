@@ -26,6 +26,8 @@ export default function BookServiceScreen({ navigation }: any) {
   const [vehiclePickerOpen, setVehiclePickerOpen] = useState(false);
   const [selected, setSelected] = useState<any[]>([]);
   const [categoryId, setCategoryId] = useState("all");
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(6);
   const [notes, setNotes] = useState("");
   const [showGuidance, setShowGuidance] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -67,14 +69,23 @@ export default function BookServiceScreen({ navigation }: any) {
     }, [load, services.length]),
   );
 
-  const visible = useMemo(
-    () =>
-      categoryId === "all"
-        ? services
-        : services.filter(
-            (s) => s.category_id === categoryId || s.category?.id === categoryId,
-          ),
-    [services, categoryId],
+  const visible = useMemo(() => {
+    const query = serviceSearch.trim().toLowerCase();
+    return services.filter((s) => {
+      const matchesCategory =
+        categoryId === "all" ||
+        s.category_id === categoryId ||
+        s.category?.id === categoryId;
+      if (!matchesCategory) return false;
+      if (!query) return true;
+      return `${s.name || ""} ${s.description || ""}`
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [services, categoryId, serviceSearch]);
+  const pagedServices = useMemo(
+    () => visible.slice(0, visibleLimit),
+    [visible, visibleLimit],
   );
   const totalMinutes = selected.reduce(
     (n, s) => n + Number(s.estimated_duration_minutes || 0),
@@ -217,7 +228,35 @@ export default function BookServiceScreen({ navigation }: any) {
           </View>
         ) : null}
 
-        <Text style={styles.section}>Browse services</Text>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.section}>Browse services</Text>
+          <Text style={styles.countText}>
+            Showing {pagedServices.length} of {visible.length}
+          </Text>
+        </View>
+        <View style={styles.searchWrap}>
+          <Ionicons name="search-outline" size={17} color={SF_COLORS.muted} />
+          <TextInput
+            value={serviceSearch}
+            onChangeText={(text) => {
+              setServiceSearch(text);
+              setVisibleLimit(6);
+            }}
+            placeholder="Search services (e.g. oil, brake, tune-up)..."
+            placeholderTextColor="#94A3B8"
+            style={styles.searchInput}
+          />
+          {serviceSearch ? (
+            <TouchableOpacity
+              onPress={() => {
+                setServiceSearch("");
+                setVisibleLimit(6);
+              }}
+            >
+              <Ionicons name="close-circle" size={17} color="#94A3B8" />
+            </TouchableOpacity>
+          ) : null}
+        </View>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -225,7 +264,10 @@ export default function BookServiceScreen({ navigation }: any) {
         >
           <TouchableOpacity
             style={[styles.filter, categoryId === "all" && styles.filterActive]}
-            onPress={() => setCategoryId("all")}
+            onPress={() => {
+              setCategoryId("all");
+              setVisibleLimit(6);
+            }}
           >
             <Text
               style={
@@ -244,7 +286,10 @@ export default function BookServiceScreen({ navigation }: any) {
                 styles.filter,
                 categoryId === c.id && styles.filterActive,
               ]}
-              onPress={() => setCategoryId(c.id)}
+              onPress={() => {
+                setCategoryId(c.id);
+                setVisibleLimit(6);
+              }}
             >
               <Text
                 style={
@@ -259,7 +304,15 @@ export default function BookServiceScreen({ navigation }: any) {
           ))}
         </ScrollView>
 
-        {visible.map((item) => {
+        {pagedServices.length === 0 ? (
+          <View style={styles.emptyServices}>
+            <Text style={styles.muted}>
+              No services match "{serviceSearch}".
+            </Text>
+          </View>
+        ) : null}
+
+        {pagedServices.map((item) => {
           const on = selected.some((s) => s.id === item.id);
           return (
             <TouchableOpacity
@@ -290,6 +343,24 @@ export default function BookServiceScreen({ navigation }: any) {
             </TouchableOpacity>
           );
         })}
+
+        {visible.length > pagedServices.length ? (
+          <TouchableOpacity
+            style={styles.showMoreBtn}
+            onPress={() => setVisibleLimit((n) => n + 6)}
+          >
+            <Text style={styles.showMoreText}>
+              Show more ({visible.length - pagedServices.length} remaining)
+            </Text>
+          </TouchableOpacity>
+        ) : visible.length > 6 ? (
+          <TouchableOpacity
+            style={styles.showMoreBtn}
+            onPress={() => setVisibleLimit(6)}
+          >
+            <Text style={styles.showMoreText}>Show fewer services</Text>
+          </TouchableOpacity>
+        ) : null}
 
         <View style={styles.review}>
           <Text style={styles.cardTitle}>Review selected services</Text>
@@ -688,4 +759,57 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   modalAddText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 18,
+    marginBottom: 8,
+  },
+  countText: {
+    ...SF_TYPE.secondary,
+    color: SF_COLORS.muted,
+    fontSize: 12,
+  },
+  searchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  searchInput: {
+    flex: 1,
+    ...SF_TYPE.body,
+    fontSize: 14,
+    color: SF_COLORS.text,
+    paddingVertical: 0,
+  },
+  emptyServices: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 16,
+    marginBottom: 10,
+  },
+  showMoreBtn: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    backgroundColor: "#EFF6FF",
+    paddingVertical: 11,
+    marginBottom: 10,
+  },
+  showMoreText: {
+    ...SF_TYPE.buttonSmall,
+    color: SF_COLORS.blue,
+  },
 });

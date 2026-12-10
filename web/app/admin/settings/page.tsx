@@ -164,7 +164,7 @@ export default function OperatingHoursPage() {
   }, [openRow]);
 
   return (
-    <StaffFrame role="admin" active="Operating hours">
+    <StaffFrame role="admin" active="Shop settings">
       <main className="sf-page min-h-full bg-[#f3f8fc] p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-end justify-between gap-5">
           <div>

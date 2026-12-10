@@ -73,6 +73,21 @@ export const staffApi = {
   async repairJobs(): Promise<RepairJob[]> {
     return (await api.get<RepairJob[]>("/repair-jobs")).data;
   },
+  async vehicleHistory(params: { vehicleId?: string; q?: string }): Promise<{
+    vehicles: Array<{
+      id: string;
+      make: string;
+      model: string;
+      year: number;
+      plate_number: string;
+      customer_name: string;
+      jobs: RepairJob[];
+    }>;
+  }> {
+    return (
+      await api.get("/repair-jobs/vehicle-history", { params })
+    ).data;
+  },
   async mechanics(): Promise<StaffUser[]> {
     return (await api.get<StaffUser[]>("/repair-jobs/mechanics")).data;
   },
@@ -195,6 +210,9 @@ export const staffApi = {
   },
   async operatingHours(): Promise<OperatingHour[]> {
     return (await api.get<OperatingHour[]>("/admin/operating-hours")).data;
+  },
+  async bookingSettings(): Promise<{ operating_hours: OperatingHour[]; closed_days: ClosedDay[] }> {
+    return (await api.get<{ operating_hours: OperatingHour[]; closed_days: ClosedDay[] }>("/booking-settings")).data;
   },
   async saveOperatingHour(payload: OperatingHour): Promise<OperatingHour> {
     return (await api.put<OperatingHour>("/admin/operating-hours", payload)).data;

@@ -17,6 +17,7 @@ import {
 } from "@/lib/types";
 import {
   currentEstimateItems,
+  currentEstimateRevision,
   formatPeso,
   statusBadgeClass,
   statusLabel,
@@ -97,7 +98,18 @@ function isSourceIncomplete(item: EstimateDraftItem): boolean {
   return false;
 }
 
-export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
+export default function CatalogEstimateBuilder({
+  jobId,
+  role = "advisor",
+}: {
+  jobId: string;
+  role?: "admin" | "advisor";
+}) {
+  const basePath = role === "admin" ? "/admin" : "/advisor";
+  const estimatesHref =
+    role === "admin" ? "/admin/operations" : "/advisor/estimates";
+  const estimatesLabel = role === "admin" ? "Live operations" : "Estimates";
+  const frameActive = role === "admin" ? "Live operations" : "Estimates";
   const router = useRouter();
   const [job, setJob] = useState<RepairJob | null>(null);
   const [report, setReport] = useState<InspectionReport | null>(null);
@@ -228,7 +240,27 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
     finding?: InspectionFinding;
   } | null>(null);
 
-  const isEditable = job?.status === "inspection";
+  const inspectionSubmitted = job?.inspection_report?.status === "submitted";
+  const latestRevision = currentEstimateRevision(job);
+  const mechanicProposalNote = useMemo(() => {
+    const notes = job?.notes || [];
+    const lastRevTime = latestRevision?.created_at
+      ? new Date(latestRevision.created_at).getTime()
+      : 0;
+    return (
+      [...notes]
+        .reverse()
+        .find(
+          (n) =>
+            n.note?.startsWith("[MECHANIC_PROPOSAL]") &&
+            new Date(n.created_at).getTime() > lastRevTime,
+        ) || null
+    );
+  }, [job?.notes, latestRevision]);
+  const isEditable =
+    inspectionSubmitted &&
+    (job?.status === "inspection" ||
+      (job?.status === "on_hold" && Boolean(mechanicProposalNote)));
 
   const addItem = (itemType: "labor" | "part", finding?: InspectionFinding) => {
     if (!job || !isEditable) return;
@@ -308,7 +340,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
           catalog_part_id: item.catalog_part_id || undefined,
         })),
       });
-      router.push(`/advisor/repair-jobs/${job.id}`);
+      router.push(`${basePath}/repair-jobs/${job.id}`);
     } catch (e: unknown) {
       setError(getErrorMessage(e, "Unable to send estimate."));
     } finally {
@@ -317,19 +349,19 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
   };
 
   return (
-    <StaffFrame role="advisor" active="Estimates">
+    <StaffFrame role={role} active={frameActive}>
       <main className="sf-page p-5 lg:p-8 xl:p-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-3 text-xs font-bold">
-              <Link href="/advisor/estimates" className="text-blue-600 hover:underline">
-                Estimates
+              <Link href={estimatesHref} className="text-blue-600 hover:underline">
+                {estimatesLabel}
               </Link>
               {job && (
                 <>
                   <span className="text-slate-300">/</span>
                   <Link
-                    href={`/advisor/repair-jobs/${job.id}`}
+                    href={`${basePath}/repair-jobs/${job.id}`}
                     className="text-blue-600 hover:underline"
                   >
                     {job.job_number} Hub
@@ -493,13 +525,45 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
                 </p>
               </div>
 
+              {mechanicProposalNote && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-950">
+                  <div className="font-bold text-sm">Mechanic Additional-Work Proposal</div>
+                  <p className="mt-1">
+                    {mechanicProposalNote.note.replace("[MECHANIC_PROPOSAL]", "").trim()}
+                  </p>
+                </div>
+              )}
+
               {!isEditable && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                  <div className="font-bold text-sm">Read-only estimate</div>
+                  <div className="font-bold text-sm">
+                    {job.status === "inspection" && !inspectionSubmitted
+                      ? "Inspection report required first"
+                      : job.status === "on_hold" && !mechanicProposalNote
+                        ? "Mechanic proposal required to revise"
+                        : "Read-only estimate"}
+                  </div>
                   <p className="mt-1">
-                    This repair job is currently{" "}
-                    <b>{statusLabel(job.status)}</b>. Estimates can only be
-                    prepared or revised while a job is in <b>Inspection</b>.
+                    {job.status === "inspection" && !inspectionSubmitted ? (
+                      <>
+                        An assigned <b>Vehicle Inspector</b> must submit
+                        inspection findings and recommendations before an
+                        estimate can be prepared or sent.
+                      </>
+                    ) : job.status === "on_hold" && !mechanicProposalNote ? (
+                      <>
+                        Estimate revisions while <b>On Hold</b> are locked until
+                        the assigned mechanic submits an additional-work or
+                        delay proposal.
+                      </>
+                    ) : (
+                      <>
+                        This repair job is currently{" "}
+                        <b>{statusLabel(job.status)}</b>. Estimates can only be
+                        prepared while in <b>Inspection</b>, or revised while{" "}
+                        <b>On Hold</b> after a mechanic proposal.
+                      </>
+                    )}
                   </p>
                 </div>
               )}
@@ -693,7 +757,7 @@ export default function CatalogEstimateBuilder({ jobId }: { jobId: string }) {
 
               <div className="sf-no-print flex flex-wrap items-center justify-end gap-2">
                 <Link
-                  href={`/advisor/repair-jobs/${job.id}`}
+                  href={`${basePath}/repair-jobs/${job.id}`}
                   className={
                     isEditable
                       ? "rounded-lg border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"

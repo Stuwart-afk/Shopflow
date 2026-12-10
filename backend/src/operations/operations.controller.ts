@@ -21,7 +21,7 @@ export class OperationsController {
   @Roles(Role.CUSTOMER)
   history(@Req() req: any) { return this.operations.history(req.user.userId); }
   @Get('booking-settings')
-  @Roles(Role.CUSTOMER)
+  @Roles(Role.CUSTOMER, Role.SERVICE_ADVISOR, Role.ADMIN)
   bookingSettings() { return this.operations.bookingSettings(); }
   @Get('audit-logs')
   @Roles(Role.ADMIN)

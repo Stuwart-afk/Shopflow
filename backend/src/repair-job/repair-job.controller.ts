@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -71,6 +72,14 @@ export class RepairJobController {
   @Roles(Role.VEHICLE_INSPECTOR)
   listInspectorAssigned(@Req() req: any) {
     return this.jobs.listInspectorAssigned(req.user.userId);
+  }
+  @Get('vehicle-history')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.VEHICLE_INSPECTOR, Role.MECHANIC)
+  getVehicleHistory(
+    @Query('vehicleId') vehicleId?: string,
+    @Query('q') q?: string,
+  ) {
+    return this.jobs.getVehicleHistoryForStaff({ vehicleId, q });
   }
   @Patch(':id/assign-inspector')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
