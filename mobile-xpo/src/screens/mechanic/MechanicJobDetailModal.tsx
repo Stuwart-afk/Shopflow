@@ -147,18 +147,30 @@ export default function MechanicJobDetailModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
       <View style={styles.screen}>
-        <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 10, 24) }]}>
+        <View
+          style={[
+            styles.topBar,
+            { paddingTop: Math.max(insets.top, 14) },
+          ]}
+        >
           <TouchableOpacity onPress={onClose} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
           </TouchableOpacity>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.topKicker}>{job.job_number}</Text>
-            <Text style={styles.topTitle}>Assigned job detail</Text>
+            <Text style={styles.topTitle} numberOfLines={1}>
+              Assigned job detail
+            </Text>
           </View>
           <View style={[styles.badge, { backgroundColor: meta.bg }]}>
-            <Text style={[styles.badgeText, { color: meta.color }]}>
+            <Text style={[styles.badgeText, { color: meta.color }]} numberOfLines={1}>
               {meta.label}
             </Text>
           </View>
@@ -256,8 +268,19 @@ export default function MechanicJobDetailModal({
 
           {/* Complaint & findings */}
           <View style={styles.card}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
-              <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Customer concern</Text>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <Text style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}>
+                Customer concern
+              </Text>
               {job.vehicle_id ? (
                 <TouchableOpacity
                   onPress={() => setHistoryOpen(true)}
@@ -386,7 +409,7 @@ export default function MechanicJobDetailModal({
           </View>
 
           {/* Work status summary */}
-          {job.status === "in_progress" ? (
+          {job.status === "in_progress" || job.status === "on_hold" ? (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Work summary & records</Text>
               <Text style={styles.body}>
@@ -409,7 +432,7 @@ export default function MechanicJobDetailModal({
                 style={styles.collapseHeader}
                 onPress={() => setShowHistory((v) => !v)}
               >
-                <Text style={styles.cardTitle}>
+                <Text style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}>
                   Progress history ({history.length})
                 </Text>
                 <Ionicons
@@ -458,7 +481,7 @@ export default function MechanicJobDetailModal({
                     size={18}
                     color={SF_COLORS.blue}
                   />
-                  <Text style={styles.secondaryBtnText}>
+                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
                     Work, parts & labor
                   </Text>
                 </TouchableOpacity>
@@ -471,7 +494,7 @@ export default function MechanicJobDetailModal({
                     size={18}
                     color={SF_COLORS.blue}
                   />
-                  <Text style={styles.secondaryBtnText}>
+                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
                     Notes ({job.notes?.length ?? 0})
                   </Text>
                 </TouchableOpacity>
@@ -500,7 +523,7 @@ export default function MechanicJobDetailModal({
                     size={18}
                     color={SF_COLORS.blue}
                   />
-                  <Text style={styles.secondaryBtnText}>
+                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
                     Work, parts & labor
                   </Text>
                 </TouchableOpacity>
@@ -513,7 +536,7 @@ export default function MechanicJobDetailModal({
                     size={18}
                     color={SF_COLORS.blue}
                   />
-                  <Text style={styles.secondaryBtnText}>
+                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
                     Notes ({job.notes?.length ?? 0})
                   </Text>
                 </TouchableOpacity>
@@ -545,7 +568,9 @@ export default function MechanicJobDetailModal({
                           "Save your completion summary in 'Work, parts & labor' before submitting for quality inspection.",
                         confirmLabel: "Open work form",
                         tone: "info",
-                        onConfirm: () => setWorkOpen(true),
+                        onConfirm: () => {
+                          setTimeout(() => setWorkOpen(true), 120);
+                        },
                       });
                       return;
                     }
@@ -793,9 +818,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: SF_COLORS.bg },
   topBar: {
     backgroundColor: SF_COLORS.navy,
-    paddingTop: 52,
-    paddingBottom: 16,
-    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 12,
+    paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
@@ -810,9 +835,15 @@ const styles = StyleSheet.create({
   },
   topKicker: { ...SF_TYPE.kicker, color: "#93B4F8" },
   topTitle: { ...SF_TYPE.sectionTitle, color: "#FFFFFF", marginTop: 2 },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  badge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    flexShrink: 0,
+    maxWidth: "45%",
+  },
   badgeText: { ...SF_TYPE.badge },
-  content: { padding: 20, paddingBottom: 32 },
+  content: { padding: 18, paddingBottom: 28 },
   card: {
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
@@ -908,13 +939,15 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderTopWidth: 1,
     borderTopColor: SF_COLORS.border,
-    padding: 16,
-    paddingBottom: 26,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 20,
   },
-  actionStack: { gap: 10 },
-  actionRow: { flexDirection: "row", gap: 10 },
+  actionStack: { gap: 8 },
+  actionRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   secondaryBtn: {
     flex: 1,
+    minWidth: 130,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -923,10 +956,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#BFDBFE",
     backgroundColor: SF_COLORS.blueSoft,
-    height: 46,
+    minHeight: 44,
     paddingHorizontal: 10,
+    paddingVertical: 10,
   },
-  secondaryBtnText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  secondaryBtnText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue, flexShrink: 1 },
   holdBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -936,14 +970,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#FCD34D",
     backgroundColor: "#FEF3C7",
-    height: 50,
+    minHeight: 48,
     paddingHorizontal: 14,
+    paddingVertical: 11,
   },
   holdBtnText: { ...SF_TYPE.buttonSmall, color: "#B45309" },
   primaryBtn: {
     backgroundColor: SF_COLORS.blue,
     borderRadius: 12,
-    height: 50,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     alignItems: "center",
     justifyContent: "center",
   },
