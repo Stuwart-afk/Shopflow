@@ -557,42 +557,33 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       );
       expect(propNoteRes.ok(), await propNoteRes.text()).toBeTruthy();
 
-      // Advisor UI: verify On hold & Revision unlocked in Job Hub + Builder
+      // Advisor UI: verify On hold & New Proposed Findings unlocked in Job Hub + Builder
       await advisorPage.goto(`/advisor/repair-jobs/${job2.id}`);
       await expect(advisorPage.getByText("On hold").first()).toBeVisible();
       await expect(
-        advisorPage.getByRole("link", { name: /Revise catalog estimate/i }),
+        advisorPage.getByRole("link", { name: /Add new proposed findings/i }),
       ).toBeVisible();
       await advisorPage
-        .getByRole("link", { name: /Revise catalog estimate/i })
+        .getByRole("link", { name: /Add new proposed findings/i })
         .click();
       await expect(
-        advisorPage.getByRole("heading", { name: "Revise catalog estimate" }),
+        advisorPage.getByRole("heading", { name: /New proposed findings/i }),
       ).toBeVisible();
       await expect(
         advisorPage.getByText("Mechanic proposal required to revise"),
       ).toHaveCount(0);
 
-      // Send Rev #2 and have Customer reject -> cleanly cancels job & appointment
+      // Send Statement #2 (only new finding) and have Customer reject Statement #2 ->
+      // Statement #1 stays approved, or Advisor cancels job
       const est2Rev2 = await request.post(
         `${API_URL}/repair-jobs/${job2.id}/estimate`,
         {
           headers: { Authorization: `Bearer ${advisorToken}` },
           data: {
-            description: "Scenario 2 Rev 2 (Rotor replacement)",
-            labor_amount: Number(services[0].labor_price || 500) + 1000,
+            description: "Scenario 2 Statement 2 (New Proposed Findings)",
+            labor_amount: 1000,
             parts_amount: 1500,
             items: [
-              {
-                description: services[0].name,
-                quantity: 1,
-                unit_price: Number(services[0].labor_price || 500),
-                item_type: "labor",
-                catalog_service_id: serviceId,
-                source_type: "requested_service",
-                source_id: serviceId,
-                source_label: services[0].name,
-              },
               {
                 description: "Front Brake Rotor Replacement",
                 quantity: 1,
@@ -618,6 +609,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       expect(reject2Res.ok(), await reject2Res.text()).toBeTruthy();
 
       await advisorPage.goto(`/advisor/repair-jobs/${job2.id}`);
+      await expect(advisorPage.getByText(/Statement #2 · New proposed findings/i)).toBeVisible();
       await expect(advisorPage.getByText(/rejected/i).first()).toBeVisible();
 
       const cancel2Res = await request.patch(
