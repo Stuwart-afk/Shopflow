@@ -1,7 +1,10 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -607,12 +610,13 @@ export default function MechanicJobDetailModal({
         animationType="fade"
         onRequestClose={() => setHoldModalOpen(false)}
       >
-        <View
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={{
             flex: 1,
             backgroundColor: "rgba(15, 23, 42, 0.55)",
             justifyContent: "center",
-            padding: 20,
+            padding: 18,
           }}
         >
           <View
@@ -620,16 +624,38 @@ export default function MechanicJobDetailModal({
               backgroundColor: "#FFFFFF",
               borderRadius: 16,
               padding: 18,
-              gap: 10,
+              maxHeight: "88%",
             }}
           >
-            <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 17, color: SF_COLORS.text }}>
-              Pause work (On hold)
-            </Text>
-            <Text style={{ ...SF_TYPE.secondary, color: SF_COLORS.muted }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: 4,
+              }}
+            >
+              <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 17, color: SF_COLORS.text }}>
+                Pause work (On hold)
+              </Text>
+              <TouchableOpacity
+                onPress={() => Keyboard.dismiss()}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={{ fontFamily: SF_FONTS.semibold, fontSize: 12, color: SF_COLORS.blue }}>
+                  Hide keyboard
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ ...SF_TYPE.secondary, color: SF_COLORS.muted, marginBottom: 10 }}>
               Select a quick reason to notify the advisor:
             </Text>
-            <View style={{ gap: 8, marginTop: 4 }}>
+
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
+            >
               {HOLD_PRESETS.map((preset) => {
                 const active = holdReason === preset;
                 return (
@@ -657,50 +683,74 @@ export default function MechanicJobDetailModal({
                   </TouchableOpacity>
                 );
               })}
-            </View>
-            {holdReason === "Awaiting extra estimate approval" ? (
-              <View style={{ gap: 8, marginTop: 4 }}>
-                <TextInput
-                  value={proposalFinding}
-                  onChangeText={setProposalFinding}
-                  placeholder="New finding / delay reason (required)"
-                  placeholderTextColor="#94A3B8"
-                  multiline
-                  style={{
-                    borderRadius: 10,
-                    borderWidth: 1,
-                    borderColor: SF_COLORS.border,
-                    backgroundColor: "#F8FAFC",
-                    paddingHorizontal: 12,
-                    paddingVertical: 9,
-                    fontSize: 13,
-                    color: SF_COLORS.text,
-                    minHeight: 60,
-                  }}
-                />
-                <TextInput
-                  value={proposalItems}
-                  onChangeText={setProposalItems}
-                  placeholder="Proposed service(s) & parts needed (optional)"
-                  placeholderTextColor="#94A3B8"
-                  multiline
-                  style={{
-                    borderRadius: 10,
-                    borderWidth: 1,
-                    borderColor: SF_COLORS.border,
-                    backgroundColor: "#F8FAFC",
-                    paddingHorizontal: 12,
-                    paddingVertical: 9,
-                    fontSize: 13,
-                    color: SF_COLORS.text,
-                    minHeight: 54,
-                  }}
-                />
-              </View>
-            ) : null}
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
+
+              {holdReason === "Awaiting extra estimate approval" ? (
+                <View style={{ gap: 8, marginTop: 6 }}>
+                  <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 12, color: SF_COLORS.text }}>
+                    New finding / delay reason *
+                  </Text>
+                  <TextInput
+                    value={proposalFinding}
+                    onChangeText={setProposalFinding}
+                    placeholder="e.g. Cracked lower arm bushing found"
+                    placeholderTextColor="#94A3B8"
+                    multiline
+                    textAlignVertical="top"
+                    style={{
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: SF_COLORS.border,
+                      backgroundColor: "#F8FAFC",
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 13,
+                      color: SF_COLORS.text,
+                      minHeight: 68,
+                      maxHeight: 120,
+                    }}
+                  />
+                  <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 12, color: SF_COLORS.text }}>
+                    Proposed service(s) & parts needed (optional)
+                  </Text>
+                  <TextInput
+                    value={proposalItems}
+                    onChangeText={setProposalItems}
+                    placeholder="e.g. Lower arm bushing replacement + alignment"
+                    placeholderTextColor="#94A3B8"
+                    multiline
+                    textAlignVertical="top"
+                    style={{
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: SF_COLORS.border,
+                      backgroundColor: "#F8FAFC",
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 13,
+                      color: SF_COLORS.text,
+                      minHeight: 60,
+                      maxHeight: 110,
+                    }}
+                  />
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View
+              style={{
+                flexDirection: "row",
+                gap: 10,
+                marginTop: 10,
+                paddingTop: 10,
+                borderTopWidth: 1,
+                borderTopColor: "#F1F5F9",
+              }}
+            >
               <TouchableOpacity
-                onPress={() => setHoldModalOpen(false)}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setHoldModalOpen(false);
+                }}
                 style={{
                   flex: 1,
                   alignItems: "center",
@@ -715,7 +765,10 @@ export default function MechanicJobDetailModal({
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => void confirmPauseWork()}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  void confirmPauseWork();
+                }}
                 style={{
                   flex: 1,
                   alignItems: "center",
@@ -730,7 +783,7 @@ export default function MechanicJobDetailModal({
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Modal>
   );
