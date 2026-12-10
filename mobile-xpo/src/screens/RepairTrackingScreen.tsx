@@ -448,14 +448,24 @@ const styles = StyleSheet.create({
   },
   top: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    columnGap: 8,
+    rowGap: 6,
   },
   job: {
     ...SF_TYPE.monoBold,
     color: SF_COLORS.blue,
+    flexShrink: 1,
+    minWidth: 0,
   },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  badge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    flexShrink: 0,
+  },
   badgeText: { ...SF_TYPE.badge },
   vehicle: {
     ...SF_TYPE.sectionTitle,
@@ -488,10 +498,19 @@ const styles = StyleSheet.create({
   },
   estimateHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    columnGap: 8,
+    rowGap: 6,
   },
-  estimateTitle: { ...SF_TYPE.cardTitle, fontSize: 15, color: SF_COLORS.text },
+  estimateTitle: {
+    ...SF_TYPE.cardTitle,
+    fontSize: 15,
+    color: SF_COLORS.text,
+    flexShrink: 1,
+    minWidth: 0,
+  },
   estimateBtn: {
     backgroundColor: SF_COLORS.blue,
     borderRadius: 8,
