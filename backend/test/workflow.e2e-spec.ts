@@ -431,13 +431,13 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .set('Authorization', `Bearer ${tokens.inspector}`)
       .expect(201);
 
-    // Send Rev 1
-    const rev1Res = await request(app.getHttpServer())
+    // Send Statement #1 (Initial Estimate: 1 item approved, 1 item deferred)
+    const stmt1Res = await request(app.getHttpServer())
       .post(`/repair-jobs/${jobId}/estimate`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .send({
-        description: 'Rev 1',
-        labor_amount: 600,
+        description: 'Statement 1',
+        labor_amount: 900,
         parts_amount: 0,
         items: [
           {
@@ -449,51 +449,37 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
             source_id: serviceId,
             source_label: 'Customer requested service',
           },
-        ],
-      })
-      .expect(201);
-
-    const rev1ItemId = rev1Res.body.revisions?.[0]?.items?.[0]?.id;
-    // Customer rejects Rev 1 via batch decisions endpoint
-    const rejectRev1Res = await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/estimate/decisions`)
-      .set('Authorization', `Bearer ${tokens.customer}`)
-      .send({
-        decisions: [{ revision_item_id: rev1ItemId, decision: 'rejected' }],
-      })
-      .expect(201);
-    expect(rejectRev1Res.body.status).toBe('rejected');
-
-    // Advisor can revise directly from awaiting_approval after rejection (without mechanic proposal)
-    const rev1bRes = await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/estimate`)
-      .set('Authorization', `Bearer ${tokens.advisor}`)
-      .send({
-        description: 'Rev 1b (Negotiated)',
-        labor_amount: 550,
-        parts_amount: 0,
-        items: [
           {
-            description: 'Stabilizer Link Labor',
+            description: 'Deferred Alignment Check',
             quantity: 1,
-            unit_price: 550,
+            unit_price: 300,
             item_type: 'labor',
-            source_type: 'requested_service',
-            source_id: serviceId,
-            source_label: 'Customer requested service',
+            source_type: 'documented_requirement',
+            source_label: 'Optional check',
           },
         ],
       })
       .expect(201);
 
-    const rev1bItemId = rev1bRes.body.revisions?.[0]?.items?.[0]?.id;
-    await request(app.getHttpServer())
+    const stmt1Items = stmt1Res.body.revisions?.[0]?.items || [];
+    const approveTarget = stmt1Items.find(
+      (i: any) => i.description === 'Stabilizer Link Labor',
+    );
+    const deferTarget = stmt1Items.find(
+      (i: any) => i.description === 'Deferred Alignment Check',
+    );
+    const decideStmt1Res = await request(app.getHttpServer())
       .post(`/repair-jobs/${jobId}/estimate/decisions`)
       .set('Authorization', `Bearer ${tokens.customer}`)
       .send({
-        decisions: [{ revision_item_id: rev1bItemId, decision: 'approved' }],
+        decisions: [
+          { revision_item_id: approveTarget.id, decision: 'approved' },
+          { revision_item_id: deferTarget.id, decision: 'deferred' },
+        ],
       })
       .expect(201);
+    expect(decideStmt1Res.body.status).toBe('approved');
+    expect(Number(decideStmt1Res.body.total_amount)).toBe(600);
 
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
@@ -551,23 +537,14 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       })
       .expect(201);
 
-    const rev2Res = await request(app.getHttpServer())
+    const stmt2Res = await request(app.getHttpServer())
       .post(`/repair-jobs/${jobId}/estimate`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .send({
-        description: 'Rev 2 with bushing',
-        labor_amount: 1350,
+        description: 'New Proposed Findings: Lower Control Arm Bushing',
+        labor_amount: 800,
         parts_amount: 0,
         items: [
-          {
-            description: 'Stabilizer Link Labor',
-            quantity: 1,
-            unit_price: 550,
-            item_type: 'labor',
-            source_type: 'requested_service',
-            source_id: serviceId,
-            source_label: 'Customer requested service',
-          },
           {
             description: 'Lower Control Arm Bushing Labor',
             quantity: 1,
@@ -580,15 +557,37 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       })
       .expect(201);
 
-    const rev2Items = rev2Res.body.revisions?.[0]?.items || [];
-    const carriedItem = rev2Items.find(
-      (i: any) => i.description === 'Stabilizer Link Labor',
-    );
-    const newItem = rev2Items.find(
-      (i: any) => i.description === 'Lower Control Arm Bushing Labor',
-    );
-    expect(carriedItem?.decision).toBe('approved');
-    expect(newItem?.decision).toBe('pending');
+    // Statement #2 contains ONLY the new proposed finding; Statement #1 keeps approved + deferred untouched
+    const stmt2Items = stmt2Res.body.revisions?.[0]?.items || [];
+    expect(stmt2Items).toHaveLength(1);
+    expect(stmt2Items[0].description).toBe('Lower Control Arm Bushing Labor');
+    expect(stmt2Items[0].decision).toBe('pending');
+
+    const stmt1FromDb = await prisma.estimateRevision.findFirst({
+      where: { estimate_id: stmt1Res.body.id, revision_number: 1 },
+      include: { items: true },
+    });
+    expect(
+      stmt1FromDb?.items.find((i) => i.description === 'Stabilizer Link Labor')
+        ?.decision,
+    ).toBe('approved');
+    expect(
+      stmt1FromDb?.items.find(
+        (i) => i.description === 'Deferred Alignment Check',
+      )?.decision,
+    ).toBe('deferred');
+
+    // Customer approves Statement #2 -> total rolls up across Statement #1 + #2 (600 + 800 = 1400)
+    const decideStmt2Res = await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate/decisions`)
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .send({
+        decisions: [
+          { revision_item_id: stmt2Items[0].id, decision: 'approved' },
+        ],
+      })
+      .expect(201);
+    expect(Number(decideStmt2Res.body.total_amount)).toBe(1400);
 
     // Scenario 5: Cancelling from awaiting_approval updates linked Appointment to cancelled
     await request(app.getHttpServer())
