@@ -130,7 +130,7 @@ export default function LoginScreen({ navigation, route }: any) {
           {/* ── Welcome text ───────────────────────────────── */}
           <Text style={styles.welcomeTitle}>Welcome</Text>
           <Text style={styles.welcomeSubtitle}>
-            Sign in to continue to ShopFlow.
+            Sign in to continue to ShopFlow
           </Text>
 
           {/* ── Dark hero card ─────────────────────────────── */}
