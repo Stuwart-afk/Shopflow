@@ -13,6 +13,7 @@ import {
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import StaffFrame from "@/components/StaffFrame";
 import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
+import { printReleaseSlip } from "@/lib/printReleaseSlip";
 import {
   currentEstimateItems,
   decisionLabel,
@@ -1213,6 +1214,15 @@ export default function OperationsPage({
                                     : "Mark scheduled"}
                                 </button>
                               )}
+                            {j.status === "delivered" && (
+                              <button
+                                type="button"
+                                onClick={() => printReleaseSlip(j)}
+                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                View / Print receipt
+                              </button>
+                            )}
                             <Link
                               href={`${basePath}/repair-jobs/${j.id}`}
                               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
@@ -2082,12 +2092,23 @@ export default function OperationsPage({
                                   : ""}
                               </div>
                             </div>
-                            <Link
-                              href={`${basePath}/repair-jobs/${j.id}`}
-                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 hover:border-blue-400"
-                            >
-                              Open hub →
-                            </Link>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {j.status === "delivered" && (
+                                <button
+                                  type="button"
+                                  onClick={() => printReleaseSlip(j)}
+                                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-bold text-emerald-700 hover:bg-emerald-100"
+                                >
+                                  View / Print receipt
+                                </button>
+                              )}
+                              <Link
+                                href={`${basePath}/repair-jobs/${j.id}`}
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 hover:border-blue-400"
+                              >
+                                Open hub →
+                              </Link>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -2166,6 +2187,15 @@ export default function OperationsPage({
                   >
                     Open hub →
                   </Link>
+                  {activeJob.status === "delivered" && (
+                    <button
+                      type="button"
+                      onClick={() => printReleaseSlip(activeJob)}
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      View / Print receipt
+                    </button>
+                  )}
                   <div className="flex flex-wrap items-center gap-2">
                     {activeJob.status === "received" &&
                       !activeJob.checked_in_at && (
