@@ -7,11 +7,11 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { SvgXml } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../api';
 import { authStorage } from '../lib/authStorage';
@@ -172,7 +172,10 @@ export default function HomeScreen({ navigation }: any) {
       {/* ── App Bar ──────────────────────────────────────── */}
       <View style={styles.appBar}>
         <View style={styles.appBarLeft}>
-          <SvgXml xml={LOGO_SVG} width={24} height={24} />
+          <Image
+            source={require('../../assets/icon.png')}
+            style={{ width: 26, height: 26, borderRadius: 7 }}
+          />
           <Text style={styles.appBarTitle}>ShopFlow</Text>
         </View>
         <View style={styles.appBarRight}>
