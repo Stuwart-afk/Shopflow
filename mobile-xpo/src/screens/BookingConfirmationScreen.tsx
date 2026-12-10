@@ -155,7 +155,7 @@ function Row({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: SF_COLORS.bg },
-  content: { padding: 22, paddingBottom: 38 },
+  content: { padding: 22, paddingBottom: 76 },
   title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
   subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
   statusBanner: {
