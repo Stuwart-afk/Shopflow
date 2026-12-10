@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import HomeScreen from "./HomeScreen";
 import VehiclesScreen from "./VehiclesScreen";
@@ -13,6 +14,8 @@ import { SF_COLORS, SF_FONTS } from "../theme";
 const Tab = createBottomTabNavigator();
 
 export default function CustomerShell() {
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -30,11 +33,11 @@ export default function CustomerShell() {
         tabBarActiveTintColor: SF_COLORS.blue,
         tabBarInactiveTintColor: SF_COLORS.muted,
         tabBarStyle: {
-          height: 68,
+          height: 60 + bottomPad,
           borderTopWidth: 1,
           borderTopColor: SF_COLORS.border,
           backgroundColor: "#fff",
-          paddingBottom: 8,
+          paddingBottom: bottomPad,
           paddingTop: 8,
         },
         tabBarLabelStyle: {
