@@ -336,9 +336,21 @@ export default function RepairJobDetailHub({
                       </Link>
                     ))}
                   {job.status === "awaiting_approval" && blockReason && (
-                    <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800">
-                      Awaiting customer decision
-                    </span>
+                    !job.assigned_mechanic_id &&
+                    approvedItems.length > 0 &&
+                    pendingItems.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setTab("mechanic")}
+                        className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
+                      >
+                        Assign mechanic to schedule →
+                      </button>
+                    ) : (
+                      <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800">
+                        Awaiting customer decision
+                      </span>
+                    )
                   )}
                   {job.status === "on_hold" && (
                     <button
@@ -611,9 +623,21 @@ export default function RepairJobDetailHub({
                         </p>
                       </div>
                       {job.status === "awaiting_approval" ? (
-                        <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">
-                          {blockReason ? "Awaiting customer decision" : "Customer approved"}
-                        </span>
+                        approvedItems.length > 0 && pendingItems.length === 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setTab("mechanic")}
+                            className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
+                          >
+                            {job.assigned_mechanic_id
+                              ? "Proceed to schedule →"
+                              : "Assign mechanic to schedule →"}
+                          </button>
+                        ) : (
+                          <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">
+                            Awaiting customer decision
+                          </span>
+                        )
                       ) : !canPrepareOrReviseEstimate ? (
                         <span className="rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-bold text-slate-400">
                           {job.status === "on_hold"
