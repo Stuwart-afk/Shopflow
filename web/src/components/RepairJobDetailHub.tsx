@@ -13,6 +13,7 @@ import {
   type StaffUser,
 } from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
+import { printReleaseSlip } from "@/lib/printReleaseSlip";
 import {
   WORKFLOW_STAGES,
   allEstimateItems,
@@ -401,6 +402,15 @@ export default function RepairJobDetailHub({
                       className="rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"
                     >
                       Review & record delivery →
+                    </button>
+                  )}
+                  {job.status === "delivered" && (
+                    <button
+                      type="button"
+                      onClick={() => printReleaseSlip(job)}
+                      className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                    >
+                      Print release slip
                     </button>
                   )}
                 </div>
@@ -1035,6 +1045,63 @@ export default function RepairJobDetailHub({
                           )}
                       </div>
                     </div>
+
+                    {job.status === "completed_for_quality_check" && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-slate-700">
+                            Final QC Inspector (pre-assigned from initial check)
+                          </div>
+                          <span className="text-xs font-semibold text-slate-600">
+                            Current:{" "}
+                            <b className="text-slate-900">
+                              {job.assigned_inspector?.name || "Unassigned"}
+                            </b>
+                          </span>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                          <label className="text-xs font-bold text-slate-600">
+                            Confirm or reassign inspector
+                            <select
+                              disabled={saving}
+                              value={inspectorId}
+                              onChange={(event) => setInspectorId(event.target.value)}
+                              className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+                            >
+                              <option value="">Choose an active inspector</option>
+                              {inspectors
+                                .filter(
+                                  (insp) => insp.id !== job.assigned_mechanic_id,
+                                )
+                                .map((insp) => (
+                                  <option key={insp.id} value={insp.id}>
+                                    {insp.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={
+                              saving ||
+                              !inspectorId ||
+                              inspectorId === job.assigned_inspector_id
+                            }
+                            onClick={() =>
+                              void runAction(
+                                () => staffApi.assignInspector(job.id, inspectorId),
+                                "Final QC inspector updated and notified.",
+                              )
+                            }
+                            className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-45"
+                          >
+                            {job.assigned_inspector_id
+                              ? "Reassign QC inspector"
+                              : "Assign QC inspector"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {latestQc ? (
                       <div className="rounded-xl border border-slate-200 p-4">
