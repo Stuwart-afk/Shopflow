@@ -88,6 +88,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
           ).json()
         ).access_token) as string;
 
+      expect(custToken, "custToken missing after register/login").toBeTruthy();
       const plate = `PWT-${String(uid).slice(-4)}`;
       const vehRes = await request.post(`${API_URL}/vehicle`, {
         headers: { Authorization: `Bearer ${custToken}` },
@@ -111,17 +112,20 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       const settingsRes = await request.get(`${API_URL}/booking-settings`, {
         headers: { Authorization: `Bearer ${custToken}` },
       });
+      expect(settingsRes.ok(), await settingsRes.text()).toBeTruthy();
       const settings = await settingsRes.json();
       const closedDates = new Set(
         (settings.closed_days || []).map((c: { date: string }) =>
           new Date(c.date).toISOString().slice(0, 10),
         ),
       );
-      const openDays = new Set(
-        (settings.operating_hours || [])
-          .filter((h: { is_closed: boolean }) => !h.is_closed)
-          .map((h: { day_of_week: number }) => h.day_of_week),
-      );
+      const openDays = settings.operating_hours?.length
+        ? new Set(
+            settings.operating_hours
+              .filter((h: { is_closed: boolean }) => !h.is_closed)
+              .map((h: { day_of_week: number }) => h.day_of_week),
+          )
+        : new Set([1, 2, 3, 4, 5, 6]);
       let appt: { id: string } | null = null;
       let lastApptErr = "";
       outer: for (let offset = 2; offset <= 21; offset++) {
