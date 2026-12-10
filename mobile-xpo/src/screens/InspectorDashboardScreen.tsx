@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -216,7 +217,10 @@ export default function InspectorDashboardScreen({ navigation }: any) {
       {tab !== "profile" ? (
         <View style={[styles.appBar, { paddingTop: topPad }]}>
           <View style={styles.appBarLeft}>
-            <Ionicons name="shield-checkmark" size={22} color={SF_COLORS.blue} />
+            <Image
+              source={require("../../assets/icon.png")}
+              style={{ width: 26, height: 26, borderRadius: 7 }}
+            />
             <Text style={styles.appBarTitle}>ShopFlow</Text>
           </View>
           <View style={styles.appBarRight}>
