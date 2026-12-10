@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -234,8 +235,11 @@ export default function MechanicDashboardScreen({ navigation }: any) {
       {tab !== "profile" ? (
         <View style={[styles.appBar, { paddingTop: topPad }]}>
           <View style={styles.appBarLeft}>
-            <Ionicons name="construct" size={22} color={SF_COLORS.blue} />
-            <Text style={styles.appBarTitle}>ShopFlow.</Text>
+            <Image
+              source={require("../../assets/icon.png")}
+              style={{ width: 26, height: 26, borderRadius: 7 }}
+            />
+            <Text style={styles.appBarTitle}>ShopFlow</Text>
           </View>
           <View style={styles.appBarRight}>
             <View style={styles.roleBadge}>
