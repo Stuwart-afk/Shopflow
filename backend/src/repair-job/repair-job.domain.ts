@@ -20,18 +20,10 @@ export function assertInspectionSubmittedForEstimate(job: {
   status: string;
   inspection_report?: { status?: string | null } | null;
   hasMechanicRevisionProposal?: boolean;
-  latestRevisionStatus?: string | null;
 }) {
-  const canNegotiateRejectedQuote =
-    job.status === 'awaiting_approval' &&
-    job.latestRevisionStatus === 'rejected';
-  if (
-    job.status !== 'inspection' &&
-    job.status !== 'on_hold' &&
-    !canNegotiateRejectedQuote
-  ) {
+  if (job.status !== 'inspection' && job.status !== 'on_hold') {
     throw new BadRequestException(
-      'Estimates can only be sent for repair jobs in inspection, awaiting a revised quote after rejection, or on hold after a mechanic proposal',
+      'Estimates can only be sent for repair jobs in inspection or on hold after a mechanic proposal',
     );
   }
   if (job.inspection_report?.status !== 'submitted') {
@@ -44,6 +36,49 @@ export function assertInspectionSubmittedForEstimate(job: {
       'A mechanic additional-work proposal is required before revising an estimate while on hold',
     );
   }
+}
+
+export function summarizeAllEstimateStatements(
+  revisions: Array<{
+    items: Array<{
+      decision: string | null;
+      item_type: string;
+      quantity: unknown;
+      unit_price: unknown;
+    }>;
+  }>,
+) {
+  const allItems = revisions.flatMap((rev) => rev.items);
+  const hasPending = allItems.some(
+    (entry) => !entry.decision || entry.decision === 'pending',
+  );
+  const approvedItems = allItems.filter(
+    (entry) => entry.decision === 'approved',
+  );
+  const status = hasPending
+    ? 'sent'
+    : approvedItems.length > 0
+      ? 'approved'
+      : 'rejected';
+  const approvedLabor = approvedItems
+    .filter((entry) => entry.item_type === 'labor')
+    .reduce(
+      (sum, entry) => sum + Number(entry.quantity) * Number(entry.unit_price),
+      0,
+    );
+  const approvedParts = approvedItems
+    .filter((entry) => entry.item_type === 'part')
+    .reduce(
+      (sum, entry) => sum + Number(entry.quantity) * Number(entry.unit_price),
+      0,
+    );
+  return {
+    hasPending,
+    status,
+    approvedLabor,
+    approvedParts,
+    approvedTotal: approvedLabor + approvedParts,
+  };
 }
 
 export function assertCanReturnFromQualityCheck(role: string) {

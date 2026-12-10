@@ -1066,12 +1066,25 @@ const styles = StyleSheet.create({
   },
   jobRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    columnGap: 8,
+    rowGap: 6,
   },
-  jobNum: { fontFamily: SF_FONTS.monoBold, fontSize: 14, color: SF_COLORS.blue },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  jobNum: {
+    fontFamily: SF_FONTS.monoBold,
+    fontSize: 14,
+    color: SF_COLORS.blue,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  badge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    flexShrink: 0,
+  },
   badgeText: { fontFamily: SF_FONTS.bold, fontSize: 11 },
   jobVehicle: {
     fontFamily: SF_FONTS.bold,
@@ -1132,8 +1145,11 @@ const styles = StyleSheet.create({
   qcBtnText: { ...SF_TYPE.buttonSmall, color: "#FFFFFF" },
   paginationBar: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
+    columnGap: 8,
+    rowGap: 8,
     paddingVertical: 8,
   },
   pageBtn: {

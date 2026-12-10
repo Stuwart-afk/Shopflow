@@ -200,11 +200,26 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
     justifyContent: "space-between",
+    columnGap: 10,
+    rowGap: 4,
     marginBottom: 10,
   },
-  bold: { ...SF_TYPE.label, fontFamily: SF_FONTS.bold, color: SF_COLORS.text },
-  muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted },
+  bold: {
+    ...SF_TYPE.label,
+    fontFamily: SF_FONTS.bold,
+    color: SF_COLORS.text,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  muted: {
+    ...SF_TYPE.secondary,
+    color: SF_COLORS.muted,
+    flexShrink: 1,
+    minWidth: 0,
+  },
   vehicle: {
     flexDirection: "row",
     gap: 10,

@@ -6,6 +6,7 @@ import StaffFrame from "@/components/StaffFrame";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import SuccessModal from "@/components/SuccessModal";
 import { staffApi } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
   getErrorMessage,
   type ChecklistItem,
@@ -97,6 +98,10 @@ export default function QualityInspectionEditor({ jobId }: { jobId: string }) {
   const canStart =
     job?.status === "completed_for_quality_check" ||
     (job?.status === "quality_check" && !attempt);
+
+  useRealtimeSync(() => {
+    if (!canEdit && !saving) void load();
+  }, ["repair_jobs"]);
 
   const updateCheck = (index: number, patch: Partial<Check>) =>
     setChecks((items) =>

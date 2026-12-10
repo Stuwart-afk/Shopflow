@@ -525,18 +525,24 @@ const styles = StyleSheet.create({
   },
   darkCardTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    columnGap: 8,
+    rowGap: 6,
   },
   jobNumber: {
     color: '#B8C7DE',
     ...SF_TYPE.monoBold,
+    flexShrink: 1,
+    minWidth: 0,
   },
   yellowBadge: {
     backgroundColor: '#FFF4DC',
     borderRadius: 100,
     paddingHorizontal: 11,
     paddingVertical: 5,
+    flexShrink: 0,
   },
   yellowBadgeText: {
     color: '#9A640D',
@@ -575,12 +581,17 @@ const styles = StyleSheet.create({
   // Appointment
   apptTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    columnGap: 8,
+    rowGap: 6,
   },
   apptDate: {
     ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
+    flexShrink: 1,
+    minWidth: 0,
   },
   apptService: {
     ...SF_TYPE.secondaryMedium,
@@ -608,8 +619,11 @@ const styles = StyleSheet.create({
   },
   hoursHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    columnGap: 8,
+    rowGap: 6,
     marginBottom: 8,
   },
   hoursStatusPill: {
@@ -638,16 +652,23 @@ const styles = StyleSheet.create({
   },
   hoursRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
+    alignItems: 'center',
+    columnGap: 8,
+    rowGap: 2,
     paddingVertical: 2,
   },
   hoursDay: {
     ...SF_TYPE.secondaryMedium,
     color: SF_COLORS.muted,
+    flexShrink: 1,
+    minWidth: 0,
   },
   hoursVal: {
     ...SF_TYPE.secondaryMedium,
     color: SF_COLORS.text,
+    flexShrink: 0,
   },
   hoursNote: {
     ...SF_TYPE.caption,

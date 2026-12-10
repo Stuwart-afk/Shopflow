@@ -52,6 +52,7 @@ export class NotificationService {
     options?: {
       emailSubject?: string;
       emailText?: string;
+      emailHtml?: string;
       pushTitle?: string;
       data?: Record<string, unknown>;
     },
@@ -73,6 +74,7 @@ export class NotificationService {
             text:
               options.emailText ??
               `Hello ${recipient.name},\n\n${message}\n\n— ShopFlow Workshop`,
+            ...(options.emailHtml ? { html: options.emailHtml } : {}),
           });
         }
         if (recipient.expo_push_token) {

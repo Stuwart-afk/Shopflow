@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Modal,
   RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -32,6 +34,8 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [receiptSearch, setReceiptSearch] = useState("");
+  const [receiptModalJob, setReceiptModalJob] = useState<any>(null);
 
   useEffect(() => {
     const paramVehicleId = route?.params?.vehicleId;
@@ -302,9 +306,84 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
               </Text>
             </View>
           ) : (
-            completed.map((repair: any) => (
-              <CompletedReceiptCard key={repair.id} repair={repair} />
-            ))
+            <>
+              <TextInput
+                value={receiptSearch}
+                onChangeText={setReceiptSearch}
+                placeholder="Search by job #, vehicle, plate, or service..."
+                placeholderTextColor="#94A3B8"
+                style={styles.searchInput}
+              />
+              {completed
+                .filter((repair: any) => {
+                  const q = receiptSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  const hay =
+                    `${repair.job_number || ""} ${repair.vehicle?.make || ""} ${repair.vehicle?.model || ""} ${repair.vehicle?.plate_number || ""} ${repair.appointment?.service?.name || ""}`.toLowerCase();
+                  return hay.includes(q);
+                })
+                .map((repair: any) => {
+                  const approved = repair.recommendations?.approved ?? [];
+                  const total = approved.reduce(
+                    (sum: number, item: any) =>
+                      sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+                    0,
+                  );
+                  return (
+                    <View key={repair.id} style={styles.compactReceiptCard}>
+                      <View style={styles.row}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.jobCode}>{repair.job_number}</Text>
+                          <Text style={styles.cardHeading}>
+                            {repair.appointment?.service?.name || "Completed service"}
+                          </Text>
+                          <Text style={styles.muted}>
+                            {repair.vehicle?.make} {repair.vehicle?.model} ·{" "}
+                            {repair.vehicle?.plate_number || "Vehicle"}
+                          </Text>
+                        </View>
+                        <View style={{ alignItems: "flex-end" }}>
+                          <View
+                            style={[
+                              styles.badge,
+                              { backgroundColor: SF_COLORS.successSoft },
+                            ]}
+                          >
+                            <Text style={[styles.badgeText, { color: SF_COLORS.success }]}>
+                              Delivered
+                            </Text>
+                          </View>
+                          <Text style={styles.compactTotal}>{formatPeso(total)}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.date}>
+                        Delivered: {formatDate(repair.delivery?.delivered_at)}
+                      </Text>
+                      <View style={styles.compactActions}>
+                        <TouchableOpacity
+                          style={styles.compactSecondaryBtn}
+                          onPress={() =>
+                            navigation.navigate("RepairTracking", {
+                              vehicleId: repair.vehicle_id,
+                              vehicleLabel: `${repair.vehicle?.make || ""} ${repair.vehicle?.model || ""}`.trim(),
+                            })
+                          }
+                        >
+                          <Ionicons name="construct-outline" size={14} color={SF_COLORS.blue} />
+                          <Text style={styles.compactSecondaryText}>View repair job</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.compactPrimaryBtn}
+                          onPress={() => setReceiptModalJob(repair)}
+                        >
+                          <Ionicons name="receipt-outline" size={14} color="#fff" />
+                          <Text style={styles.compactPrimaryText}>View receipt</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })}
+            </>
           )}
         </>
       )}
@@ -389,6 +468,31 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
           ) : null}
         </>
       )}
+      <Modal
+        visible={Boolean(receiptModalJob)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setReceiptModalJob(null)}
+      >
+        <View style={styles.receiptModalBackdrop}>
+          <View style={styles.receiptModalSheet}>
+            <View style={styles.receiptModalHeader}>
+              <Text style={styles.receiptModalTitle}>Service Receipt</Text>
+              <TouchableOpacity
+                onPress={() => setReceiptModalJob(null)}
+                style={styles.receiptModalClose}
+              >
+                <Text style={styles.receiptModalCloseText}>Close</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {receiptModalJob ? (
+                <CompletedReceiptCard repair={receiptModalJob} />
+              ) : null}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -470,7 +574,7 @@ function CompletedReceiptCard({ repair }: { repair: any }) {
         </Text>
         {approved.map((item: any) => (
           <Text key={item.id} style={styles.bullet}>
-            ✓ {item.description} × {item.quantity}
+            ✓ {item.statement_number ? `[#${item.statement_number}] ` : ""}{item.description} × {item.quantity} ({formatPeso(Number(item.quantity || 0) * Number(item.unit_price || 0))})
           </Text>
         ))}
         {repair.parts_used?.length > 0 ? (
@@ -493,11 +597,10 @@ function CompletedReceiptCard({ repair }: { repair: any }) {
 
       <ReceiptSection title="Quality inspection & delivery">
         <Text style={styles.detailText}>
-          Mechanic: {repair.mechanic?.name || "Not recorded"} · Final QC:{" "}
-          {repair.final_quality_result || "Not recorded"}
+          Mechanic: {repair.assigned_mechanic?.name || repair.mechanic?.name || "Not recorded"} · Advisor: {repair.delivery?.advisor?.name || "Service Advisor"}
         </Text>
         <Text style={styles.detailText}>
-          Recipient: {repair.delivery?.recipient_name || "Not recorded"} (
+          Final QC: {repair.final_quality_result || "Not recorded"} · Recipient: {repair.delivery?.recipient_name || "Not recorded"} (
           {repair.delivery?.recipient_type?.replaceAll("_", " ") || "—"})
         </Text>
       </ReceiptSection>
@@ -683,16 +786,30 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    gap: 8,
+    columnGap: 8,
+    rowGap: 6,
   },
   jobCode: {
     ...SF_TYPE.monoBold,
     color: SF_COLORS.blue,
+    flexShrink: 1,
+    minWidth: 0,
   },
-  cardHeading: { ...SF_TYPE.cardTitle, color: SF_COLORS.text },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  cardHeading: {
+    ...SF_TYPE.cardTitle,
+    color: SF_COLORS.text,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  badge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    flexShrink: 0,
+  },
   badgeText: { ...SF_TYPE.badge },
   muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 4 },
   cancelText: { ...SF_TYPE.secondaryMedium, color: SF_COLORS.danger, marginTop: 6 },
@@ -706,20 +823,39 @@ const styles = StyleSheet.create({
   },
   costRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
     justifyContent: "space-between",
+    columnGap: 10,
+    rowGap: 2,
     marginBottom: 5,
   },
-  costVal: { ...SF_TYPE.monoBold, color: SF_COLORS.text },
+  costVal: { ...SF_TYPE.monoBold, color: SF_COLORS.text, flexShrink: 0 },
   costTotalRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
     justifyContent: "space-between",
+    columnGap: 10,
+    rowGap: 4,
     borderTopWidth: 1,
     borderTopColor: "#D6E3FF",
     paddingTop: 8,
     marginTop: 6,
   },
-  costTotalLabel: { ...SF_TYPE.label, color: SF_COLORS.text },
-  costTotalVal: { fontFamily: SF_FONTS.monoBold, fontSize: 16, lineHeight: 22, color: SF_COLORS.blue },
+  costTotalLabel: {
+    ...SF_TYPE.label,
+    color: SF_COLORS.text,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  costTotalVal: {
+    fontFamily: SF_FONTS.monoBold,
+    fontSize: 16,
+    lineHeight: 22,
+    color: SF_COLORS.blue,
+    flexShrink: 0,
+  },
   disclaimer: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 6 },
   detailBlock: {
     marginTop: 12,
@@ -772,5 +908,102 @@ const styles = StyleSheet.create({
   shareBtnText: {
     ...SF_TYPE.buttonSmall,
     color: SF_COLORS.blue,
+  },
+  searchInput: {
+    backgroundColor: SF_COLORS.card,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+    color: SF_COLORS.text,
+    ...SF_TYPE.input,
+  },
+  compactReceiptCard: {
+    backgroundColor: SF_COLORS.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    padding: 15,
+    marginBottom: 10,
+  },
+  compactTotal: {
+    ...SF_TYPE.monoBold,
+    fontSize: 14,
+    color: SF_COLORS.text,
+    marginTop: 6,
+  },
+  compactActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+  },
+  compactSecondaryBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    height: 38,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    backgroundColor: SF_COLORS.blueSoft,
+  },
+  compactSecondaryText: {
+    ...SF_TYPE.buttonSmall,
+    color: SF_COLORS.blue,
+  },
+  compactPrimaryBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: SF_COLORS.blue,
+  },
+  compactPrimaryText: {
+    ...SF_TYPE.buttonSmall,
+    color: "#FFFFFF",
+  },
+  receiptModalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    justifyContent: "flex-end",
+  },
+  receiptModalSheet: {
+    maxHeight: "90%",
+    backgroundColor: SF_COLORS.bg,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 18,
+  },
+  receiptModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  receiptModalTitle: {
+    ...SF_TYPE.sectionTitle,
+    color: SF_COLORS.text,
+  },
+  receiptModalClose: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  receiptModalCloseText: {
+    ...SF_TYPE.buttonSmall,
+    color: SF_COLORS.muted,
   },
 });

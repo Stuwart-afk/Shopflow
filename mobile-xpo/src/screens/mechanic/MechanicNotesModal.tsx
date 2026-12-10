@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../../theme";
 import { useDialog } from "../../components/DialogProvider";
@@ -30,6 +31,7 @@ export default function MechanicNotesModal({
   onClose,
   onSaved,
 }: Props) {
+  const insets = useSafeAreaInsets();
   const dialog = useDialog();
   const [note, setNote] = useState("");
   const [visibility, setVisibility] = useState<"internal" | "customer">(
@@ -61,12 +63,17 @@ export default function MechanicNotesModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 14) }]}>
           <TouchableOpacity onPress={onClose} style={styles.backBtn}>
             <Ionicons name="close" size={22} color="#FFFFFF" />
           </TouchableOpacity>
@@ -213,9 +220,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: SF_COLORS.bg },
   topBar: {
     backgroundColor: SF_COLORS.navy,
-    paddingTop: 52,
-    paddingBottom: 16,
-    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 12,
+    paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,

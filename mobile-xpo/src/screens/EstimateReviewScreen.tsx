@@ -30,6 +30,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   const [askOpen, setAskOpen] = useState(false);
   const [askNote, setAskNote] = useState("");
   const [sendingQuestion, setSendingQuestion] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     try {
@@ -40,6 +41,18 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
         : jobs.find((item: any) => item.estimate);
       setJob(matched || null);
       setDrafts({});
+      const matchedRevs = matched?.estimate?.revisions ?? [];
+      if (matchedRevs.length) {
+        // LIFO stack default: newest statement (stack top) & any sent statement expanded; older finalized collapsed
+        const newestId = matchedRevs[matchedRevs.length - 1]?.id;
+        const initExpanded: Record<string, boolean> = {};
+        for (const rev of matchedRevs) {
+          initExpanded[rev.id] = rev.id === newestId || rev.status === "sent";
+        }
+        setExpandedIds(initExpanded);
+      } else {
+        setExpandedIds({ default: true });
+      }
     } catch {
       setError("Could not load estimate details.");
     } finally {
@@ -60,6 +73,36 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
     ? revisions[revisions.length - 1]
     : null;
   const items = currentRevision?.items ?? estimate?.items ?? [];
+  const allItems = useMemo(
+    () =>
+      revisions.length
+        ? revisions.flatMap((rev: any) => rev.items ?? [])
+        : (estimate?.items ?? []),
+    [revisions, estimate?.items],
+  );
+  const lifoStatements = useMemo(() => {
+    const base = revisions.length
+      ? revisions
+      : [{ id: "default", revision_number: 1, status: estimate?.status, total_amount: estimate?.total_amount, items }];
+    return [...base].reverse();
+  }, [revisions, estimate?.status, estimate?.total_amount, items]);
+
+  const allExpanded =
+    lifoStatements.length > 0 &&
+    lifoStatements.every((rev: any) => Boolean(expandedIds[rev.id]));
+
+  const toggleStatement = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleAllStatements = () => {
+    const nextValue = !allExpanded;
+    const next: Record<string, boolean> = {};
+    for (const rev of lifoStatements) {
+      next[rev.id] = nextValue;
+    }
+    setExpandedIds(next);
+  };
 
   const totals = useMemo(() => {
     let approved = 0;
@@ -70,7 +113,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
     let pendingCount = 0;
     let serverPendingCount = 0;
 
-    for (const item of items) {
+    for (const item of allItems) {
       const amount = Number(item.quantity || 0) * Number(item.unit_price || 0);
       const serverPending = !item.decision || item.decision === "pending";
       if (serverPending) serverPendingCount += 1;
@@ -99,7 +142,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
       pendingCount,
       serverPendingCount,
     };
-  }, [items, drafts]);
+  }, [allItems, drafts]);
 
   const toggleDraft = (
     itemId: string,
@@ -294,116 +337,165 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
           </View>
         ) : null}
 
-        <Text style={styles.sectionTitle}>
-          Proposed items ({items.length})
-        </Text>
+        {lifoStatements.length > 1 ? (
+          <View style={styles.lifoToolbar}>
+            <Text style={styles.lifoHint}>
+              Showing newest first ({lifoStatements.length} statements)
+            </Text>
+            <TouchableOpacity onPress={toggleAllStatements}>
+              <Text style={styles.lifoToggleText}>
+                {allExpanded ? "Collapse all" : "Expand all"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
-        {items.map((item: any) => {
-          const lineTotal =
-            Number(item.quantity || 0) * Number(item.unit_price || 0);
-          const itemMeta = statusMeta(item.decision || "pending");
-          const isPending = !item.decision || item.decision === "pending";
-          const isBusy = savingId === item.id || savingId === "all";
-
+        {lifoStatements.map((rev: any, index: number) => {
+          const revItems = rev.items ?? [];
+          const revMeta = statusMeta(rev.status || "sent");
+          const isCurrentRev = !currentRevision || rev.id === currentRevision.id;
+          const isOpen = expandedIds[rev.id] ?? index === 0;
+          const revSubtotal =
+            Number(rev.total_amount || 0) ||
+            revItems.reduce(
+              (sum: number, item: any) =>
+                sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+              0,
+            );
           return (
-            <View key={item.id} style={styles.itemCard}>
-              <View style={styles.itemTop}>
+            <View key={rev.id} style={{ marginTop: 14 }}>
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => toggleStatement(rev.id)}
+                style={styles.statementDropdownHeader}
+              >
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.itemName}>{item.description}</Text>
-                  <Text style={styles.itemMeta}>
-                    {item.item_type === "labor" ? "Catalog labor" : "Catalog part"}{" "}
-                    · Qty {item.quantity} × {formatPeso(item.unit_price)}
+                  <Text style={styles.sectionTitle}>
+                    {rev.revision_number === 1
+                      ? `Statement #1 · Initial Estimate`
+                      : `Statement #${rev.revision_number} · New Proposed Findings`}
+                  </Text>
+                  <Text style={styles.statementSub}>
+                    {revItems.length} item(s) · {formatPeso(revSubtotal)}
+                    {index === 0 && lifoStatements.length > 1 ? " · Latest" : ""}
                   </Text>
                 </View>
-                <Text style={styles.itemPrice}>{formatPeso(lineTotal)}</Text>
-              </View>
-
-              <View style={styles.sourcePill}>
-                <Ionicons
-                  name="link-outline"
-                  size={12}
-                  color={SF_COLORS.blue}
-                />
-                <Text style={styles.sourceText}>
-                  {item.source_label || "Documented requirement"}
-                </Text>
-              </View>
-
-              {isPending && canDecide ? (
-                <View style={styles.decisionRow}>
-                  {(
-                    [
-                      ["approved", "Approve"],
-                      ["deferred", "Defer"],
-                      ["rejected", "Reject"],
-                    ] as const
-                  ).map(([choice, label]) => {
-                    const active = drafts[item.id] === choice;
-                    const activeStyle =
-                      choice === "approved"
-                        ? styles.approveBtnActive
-                        : choice === "deferred"
-                          ? styles.neutralBtnActive
-                          : styles.rejectBtnActive;
-                    const baseStyle =
-                      choice === "approved"
-                        ? styles.approveBtn
-                        : choice === "deferred"
-                          ? styles.neutralBtn
-                          : styles.rejectBtn;
-                    const textStyle =
-                      choice === "approved"
-                        ? active
-                          ? styles.approveTextActive
-                          : styles.approveText
-                        : choice === "deferred"
-                          ? active
-                            ? styles.neutralTextActive
-                            : styles.neutralText
-                          : active
-                            ? styles.rejectTextActive
-                            : styles.rejectText;
-                    return (
-                      <TouchableOpacity
-                        key={choice}
-                        disabled={isBusy}
-                        style={[
-                          styles.decisionBtn,
-                          baseStyle,
-                          active && activeStyle,
-                        ]}
-                        onPress={() => toggleDraft(item.id, choice)}
-                      >
-                        <Text style={textStyle}>
-                          {active ? `${label} ✓` : label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              ) : (
-                <View style={styles.decidedRow}>
-                  <View
-                    style={[styles.badge, { backgroundColor: itemMeta.bg }]}
-                  >
-                    <Text style={[styles.badgeText, { color: itemMeta.color }]}>
-                      {item.decision === "approved" &&
-                      (currentRevision?.revision_number || 1) > 1 &&
-                      item.decision_at &&
-                      currentRevision?.created_at &&
-                      new Date(item.decision_at).getTime() <
-                        new Date(currentRevision.created_at).getTime()
-                        ? "Approved earlier (locked)"
-                        : itemMeta.label}
+                <View style={styles.statementRight}>
+                  <View style={[styles.badge, { backgroundColor: revMeta.bg }]}>
+                    <Text style={[styles.badgeText, { color: revMeta.color }]}>
+                      {revMeta.label}
                     </Text>
                   </View>
-                  {item.decision_at ? (
-                    <Text style={styles.muted}>
-                      {new Date(item.decision_at).toLocaleString()}
-                    </Text>
-                  ) : null}
+                  <Ionicons
+                    name={isOpen ? "chevron-up" : "chevron-down"}
+                    size={18}
+                    color={SF_COLORS.muted}
+                  />
                 </View>
-              )}
+              </TouchableOpacity>
+
+              {isOpen ? revItems.map((item: any) => {
+                const lineTotal =
+                  Number(item.quantity || 0) * Number(item.unit_price || 0);
+                const itemMeta = statusMeta(item.decision || "pending");
+                const isPending = !item.decision || item.decision === "pending";
+                const isBusy = savingId === item.id || savingId === "all";
+
+                return (
+                  <View key={item.id} style={styles.itemCard}>
+                    <View style={styles.itemTop}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.itemName}>{item.description}</Text>
+                        <Text style={styles.itemMeta}>
+                          {item.item_type === "labor" ? "Catalog labor" : "Catalog part"}{" "}
+                          · Qty {item.quantity} × {formatPeso(item.unit_price)}
+                        </Text>
+                      </View>
+                      <Text style={styles.itemPrice}>{formatPeso(lineTotal)}</Text>
+                    </View>
+
+                    <View style={styles.sourcePill}>
+                      <Ionicons
+                        name="link-outline"
+                        size={12}
+                        color={SF_COLORS.blue}
+                      />
+                      <Text style={styles.sourceText}>
+                        {item.source_label || "Documented requirement"}
+                      </Text>
+                    </View>
+
+                    {isPending && canDecide && isCurrentRev ? (
+                      <View style={styles.decisionRow}>
+                        {(
+                          [
+                            ["approved", "Approve"],
+                            ["deferred", "Defer"],
+                            ["rejected", "Reject"],
+                          ] as const
+                        ).map(([choice, label]) => {
+                          const active = drafts[item.id] === choice;
+                          const activeStyle =
+                            choice === "approved"
+                              ? styles.approveBtnActive
+                              : choice === "deferred"
+                                ? styles.neutralBtnActive
+                                : styles.rejectBtnActive;
+                          const baseStyle =
+                            choice === "approved"
+                              ? styles.approveBtn
+                              : choice === "deferred"
+                                ? styles.neutralBtn
+                                : styles.rejectBtn;
+                          const textStyle =
+                            choice === "approved"
+                              ? active
+                                ? styles.approveTextActive
+                                : styles.approveText
+                              : choice === "deferred"
+                                ? active
+                                  ? styles.neutralTextActive
+                                  : styles.neutralText
+                                : active
+                                  ? styles.rejectTextActive
+                                  : styles.rejectText;
+                          return (
+                            <TouchableOpacity
+                              key={choice}
+                              disabled={isBusy}
+                              style={[
+                                styles.decisionBtn,
+                                baseStyle,
+                                active && activeStyle,
+                              ]}
+                              onPress={() => toggleDraft(item.id, choice)}
+                            >
+                              <Text style={textStyle}>
+                                {active ? `${label} ✓` : label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    ) : (
+                      <View style={styles.decidedRow}>
+                        <View
+                          style={[styles.badge, { backgroundColor: itemMeta.bg }]}
+                        >
+                          <Text style={[styles.badgeText, { color: itemMeta.color }]}>
+                            {itemMeta.label}
+                          </Text>
+                        </View>
+                        {item.decision_at ? (
+                          <Text style={styles.muted}>
+                            {new Date(item.decision_at).toLocaleString()}
+                          </Text>
+                        ) : null}
+                      </View>
+                    )}
+                  </View>
+                );
+              }) : null}
             </View>
           );
         })}
@@ -540,13 +632,20 @@ const styles = StyleSheet.create({
   backText: { color: SF_COLORS.blue, ...SF_TYPE.buttonSmall },
   headerRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    gap: 10,
+    columnGap: 10,
+    rowGap: 8,
   },
   title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
   subtitle: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 3 },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  badge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    flexShrink: 0,
+  },
   badgeText: { ...SF_TYPE.badge },
   infoBox: {
     backgroundColor: SF_COLORS.blueSoft,
@@ -580,8 +679,33 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...SF_TYPE.cardTitle,
     color: SF_COLORS.text,
-    marginTop: 18,
-    marginBottom: 10,
+  },
+  lifoToolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 16,
+    marginBottom: 2,
+  },
+  lifoHint: { ...SF_TYPE.caption, color: SF_COLORS.muted },
+  lifoToggleText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  statementDropdownHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: SF_COLORS.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 8,
+  },
+  statementSub: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 2 },
+  statementRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   itemCard: {
     backgroundColor: SF_COLORS.card,
@@ -593,12 +717,15 @@ const styles = StyleSheet.create({
   },
   itemTop: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "flex-start",
+    columnGap: 10,
+    rowGap: 4,
   },
   itemName: { ...SF_TYPE.bodySemiBold, fontFamily: SF_FONTS.bold, color: SF_COLORS.text },
   itemMeta: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 3 },
-  itemPrice: { ...SF_TYPE.monoBold, fontSize: 15, color: SF_COLORS.text },
+  itemPrice: { ...SF_TYPE.monoBold, fontSize: 15, color: SF_COLORS.text, flexShrink: 0 },
   sourcePill: {
     flexDirection: "row",
     alignItems: "center",
@@ -609,12 +736,14 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     marginTop: 8,
     alignSelf: "flex-start",
+    maxWidth: "100%",
   },
-  sourceText: { ...SF_TYPE.caption, color: SF_COLORS.blue },
+  sourceText: { ...SF_TYPE.caption, color: SF_COLORS.blue, flexShrink: 1 },
   decisionRow: { flexDirection: "row", gap: 8, marginTop: 12 },
   decisionBtn: {
     flex: 1,
-    height: 42,
+    minHeight: 42,
+    paddingHorizontal: 6,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",

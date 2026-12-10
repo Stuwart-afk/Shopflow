@@ -275,7 +275,13 @@ export class OperationsService {
             orderBy: { attempt_number: 'asc' },
           },
           delivery: {
-            select: { delivered_at: true, recipient_type: true, recipient_name: true, recipient_relationship: true },
+            select: {
+              delivered_at: true,
+              recipient_type: true,
+              recipient_name: true,
+              recipient_relationship: true,
+              advisor: { select: { id: true, name: true } },
+            },
           },
           notes: {
             where: { visibility: 'customer' },
@@ -294,15 +300,24 @@ export class OperationsService {
         const passedAttempts = job.quality_inspections.filter(
           (attempt) => attempt.status === 'submitted' && attempt.outcome === 'passed',
         );
+        const revisions = job.estimate?.revisions ?? [];
         const authorizedRevisionId =
           passedAttempts.at(-1)?.estimate_revision_id ??
-          job.estimate?.revisions.find((revision) => revision.status === 'approved')?.id ??
+          revisions.find((revision) => revision.status === 'approved')?.id ??
           null;
         const authorizedRevision =
-          job.estimate?.revisions.find((revision) => revision.id === authorizedRevisionId) ?? null;
-        const items = authorizedRevision?.items ?? [];
+          revisions.find((revision) => revision.id === authorizedRevisionId) ??
+          revisions.at(-1) ??
+          null;
+        const items = revisions.flatMap((rev) =>
+          (rev.items ?? []).map((item) => ({
+            ...item,
+            statement_number: rev.revision_number,
+          })),
+        );
         const recommendations = items.map((item) => ({
           id: item.id,
+          statement_number: item.statement_number,
           description: item.description,
           quantity: item.quantity,
           unit_price: item.unit_price,
@@ -317,6 +332,7 @@ export class OperationsService {
           vehicle_id: job.vehicle_id,
           vehicle: job.vehicle,
           status: job.status,
+          assigned_mechanic: job.assigned_mechanic,
           completed_at: job.completed_at,
           updated_at: job.updated_at,
           appointment: job.appointment,
@@ -378,25 +394,30 @@ export class OperationsService {
     ]);
     return { operating_hours, closed_days };
   }
-  saveOperatingHour(dto: OperatingHourDto) {
-    return this.prisma.operatingHour.upsert({
+  async saveOperatingHour(dto: OperatingHourDto) {
+    const saved = await this.prisma.operatingHour.upsert({
       where: { day_of_week: dto.day_of_week },
       create: dto,
       update: dto,
     });
+    this.realtime?.emit('appointments', 'booking_settings_updated', saved.id);
+    return saved;
   }
   closedDays() {
     return this.prisma.closedDay.findMany({ orderBy: { date: 'asc' } });
   }
-  addClosedDay(dto: ClosedDayDto) {
-    return this.prisma.closedDay.upsert({
+  async addClosedDay(dto: ClosedDayDto) {
+    const saved = await this.prisma.closedDay.upsert({
       where: { date: new Date(dto.date) },
       create: { date: new Date(dto.date), reason: dto.reason },
       update: { reason: dto.reason },
     });
+    this.realtime?.emit('appointments', 'booking_settings_updated', saved.id);
+    return saved;
   }
   async removeClosedDay(id: string) {
     await this.prisma.closedDay.delete({ where: { id } });
+    this.realtime?.emit('appointments', 'booking_settings_updated', id);
     return { message: 'Closed day removed' };
   }
 

@@ -14,8 +14,10 @@ export const MECHANIC_STATUS_LABELS: Record<string, string> = {
 
 export function currentEstimateItems(job: any): any[] {
   const revisions = job?.estimate?.revisions;
-  if (!Array.isArray(revisions) || revisions.length === 0) return [];
-  return revisions[revisions.length - 1]?.items ?? [];
+  if (Array.isArray(revisions) && revisions.length > 0) {
+    return revisions.flatMap((rev: any) => rev.items ?? []);
+  }
+  return Array.isArray(job?.estimate?.items) ? job.estimate.items : [];
 }
 
 export function approvedEstimateItems(job: any): any[] {

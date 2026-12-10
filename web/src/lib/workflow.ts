@@ -93,10 +93,20 @@ export function currentEstimateItems(
   return job?.estimate?.items || [];
 }
 
+export function allEstimateItems(
+  job?: Pick<RepairJob, "estimate"> | null,
+): EstimateItem[] {
+  const revisions = job?.estimate?.revisions || [];
+  if (revisions.length) {
+    return revisions.flatMap((rev) => rev.items || []);
+  }
+  return job?.estimate?.items || [];
+}
+
 export function scheduleBlockReason(
   job?: Pick<RepairJob, "assigned_mechanic_id" | "estimate"> | null,
 ): string | null {
-  const items = currentEstimateItems(job);
+  const items = allEstimateItems(job);
   if (!job?.assigned_mechanic_id) {
     return "Assign an active mechanic before scheduling.";
   }
