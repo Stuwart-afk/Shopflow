@@ -123,6 +123,17 @@ export const api = {
     });
     return response.data ?? { operating_hours: [], closed_days: [] };
   },
+  async getAppointmentAvailability(params: {
+    date: string;
+    durationMinutes: number;
+    excludeAppointmentId?: string;
+  }) {
+    const response = await client.get("/appointments/availability", {
+      params,
+      headers: await authHeaders(),
+    });
+    return response.data;
+  },
   async requestPasswordReset(email: string) {
     const response = await client.post("/auth/request-password-reset", {
       email,
@@ -178,6 +189,20 @@ export const api = {
   },
   async decideEstimateItem(id: string, revision_item_id: string, decision: "approved" | "rejected" | "deferred") {
     const response = await client.post(`/repair-jobs/${id}/estimate/item-decision`, { revision_item_id, decision }, { headers: await authHeaders() });
+    return response.data;
+  },
+  async submitEstimateDecisions(
+    id: string,
+    decisions: Array<{
+      revision_item_id: string;
+      decision: "approved" | "rejected" | "deferred";
+    }>,
+  ) {
+    const response = await client.post(
+      `/repair-jobs/${id}/estimate/decisions`,
+      { decisions },
+      { headers: await authHeaders() },
+    );
     return response.data;
   },
   async getAssignedRepairJobs() {
