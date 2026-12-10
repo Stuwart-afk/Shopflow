@@ -16,6 +16,8 @@ import {
   assertConcurrentCapacityAvailable,
   assertVehicleHasNoConflict,
   assertWithinOperatingHours,
+  computeDailySlotsAvailability,
+  getWorkshopDateKeyBounds,
   getWorkshopDayBounds,
   getWorkshopTimeParts,
 } from './appointment.domain.js';
@@ -166,6 +168,64 @@ export class AppointmentService {
     });
     if (!customer) throw new ForbiddenException('Customer profile not found');
     return customer.id;
+  }
+
+  async getAvailability(params: {
+    date?: string;
+    durationMinutes?: number;
+    excludeAppointmentId?: string;
+  }) {
+    const todayParts = getWorkshopTimeParts(new Date());
+    const targetDateKey = params.date?.trim() || todayParts.dateKey;
+    const { dayStart, dayEnd, dateKey, dayOfWeek } =
+      getWorkshopDateKeyBounds(targetDateKey);
+    const isTargetToday = dateKey === todayParts.dateKey;
+
+    const [hours, closedDay, confirmedAppointments, todayActiveJobs] =
+      await Promise.all([
+        this.prisma.operatingHour.findUnique({
+          where: { day_of_week: dayOfWeek },
+        }),
+        this.prisma.closedDay.findFirst({
+          where: { date: { gte: dayStart, lt: dayEnd } },
+        }),
+        this.prisma.appointment.findMany({
+          where: {
+            status: 'confirmed',
+            start_at: { lt: dayEnd },
+            end_at: { gt: dayStart },
+            ...(params.excludeAppointmentId
+              ? { id: { not: params.excludeAppointmentId } }
+              : {}),
+          },
+          select: { start_at: true, end_at: true },
+        }),
+        isTargetToday && typeof (this.prisma as any).repairJob?.findMany === 'function'
+          ? this.prisma.repairJob.findMany({
+              where: {
+                status: {
+                  notIn: ['ready_for_pickup', 'delivered', 'cancelled'],
+                },
+              },
+              select: {
+                appointment: {
+                  select: { start_at: true, end_at: true, status: true },
+                },
+              },
+            })
+          : Promise.resolve([]),
+      ]);
+
+    const computed = computeDailySlotsAvailability({
+      dayStart,
+      hours,
+      closedDay,
+      durationMinutes: params.durationMinutes ?? 60,
+      confirmedAppointments,
+      todayActiveJobs,
+      isTargetToday,
+    });
+    return { date: dateKey, ...computed };
   }
 
   async create(userId: string, dto: CreateAppointmentDto) {
@@ -377,6 +437,7 @@ export class AppointmentService {
         data: {
           start_at: startAt,
           end_at: endAt,
+          status: 'requested',
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
         },
         include: {
@@ -551,7 +612,7 @@ export class AppointmentService {
         new Date(appointment.start_at),
         new Date(appointment.end_at),
         appointment.id,
-        undefined,
+        appointment.vehicle_id,
         tx,
       );
       return tx.appointment.update({
