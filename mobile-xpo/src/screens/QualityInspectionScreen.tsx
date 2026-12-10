@@ -447,7 +447,7 @@ function Field({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: SF_COLORS.bg },
-  content: { padding: 20, paddingBottom: 44 },
+  content: { padding: 20, paddingBottom: 80 },
   center: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: SF_COLORS.bg },
   header: { backgroundColor: "#101D32", marginHorizontal: -20, marginTop: -20, padding: 22, paddingTop: 26 },
   back: { color: "#8FB2FF", ...SF_TYPE.buttonSmall, marginBottom: 20 },
