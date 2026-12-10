@@ -173,7 +173,7 @@ export default function HomeScreen({ navigation }: any) {
       <View style={styles.appBar}>
         <View style={styles.appBarLeft}>
           <SvgXml xml={LOGO_SVG} width={24} height={24} />
-          <Text style={styles.appBarTitle}>ShopFlow.</Text>
+          <Text style={styles.appBarTitle}>ShopFlow</Text>
         </View>
         <View style={styles.appBarRight}>
           <View style={styles.roleBadge}>
