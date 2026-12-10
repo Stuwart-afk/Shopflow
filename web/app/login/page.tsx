@@ -131,7 +131,7 @@ export default function LoginPage() {
             alt="ShopFlow logo"
             width={30}
             height={30}
-            className="rounded-lg bg-white p-0.5 object-contain"
+            className="rounded-lg object-cover"
           />
           <span className="text-white text-2xl font-bold leading-8">
             ShopFlow
