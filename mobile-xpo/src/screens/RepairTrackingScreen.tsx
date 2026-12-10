@@ -401,7 +401,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: SF_COLORS.bg },
-  content: { padding: 20, paddingBottom: 40 },
+  content: { padding: 20, paddingBottom: 76 },
   center: {
     flex: 1,
     alignItems: "center",

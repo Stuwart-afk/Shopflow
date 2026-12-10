@@ -49,6 +49,22 @@ describe('RepairJobDomain (DDD Business Rules)', () => {
         hasMechanicRevisionProposal: true,
       }),
     ).not.toThrow();
+
+    expect(() =>
+      assertInspectionSubmittedForEstimate({
+        status: 'awaiting_approval',
+        inspection_report: { status: 'submitted' },
+        latestRevisionStatus: 'sent',
+      }),
+    ).toThrow(BadRequestException);
+
+    expect(() =>
+      assertInspectionSubmittedForEstimate({
+        status: 'awaiting_approval',
+        inspection_report: { status: 'submitted' },
+        latestRevisionStatus: 'rejected',
+      }),
+    ).not.toThrow();
   });
 
   it('blocks service_advisor from returning QC work to mechanic while allowing admin override', () => {

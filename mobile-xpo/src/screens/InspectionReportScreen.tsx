@@ -347,7 +347,7 @@ function Field({
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: SF_COLORS.bg },
-  content: { padding: 22, paddingBottom: 44 },
+  content: { padding: 22, paddingBottom: 80 },
   center: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: SF_COLORS.bg },
   header: {
     backgroundColor: "#101D32",

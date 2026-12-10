@@ -29,11 +29,11 @@ services:
       PORT: 3001
       DATABASE_URL: postgresql://${POSTGRES_USER:-shopflow}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-shopflow}?schema=public
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,https://stuwart-arc.tailfbd7fe.ts.net:8443,https://stuwart-arc.li-parrotfish.ts.net:8443}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       SHOPFLOW_METRICS_TOKEN: ${SHOPFLOW_METRICS_TOKEN:-}
     command: ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
     ports:
-      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:${API_PORT:-3001}:3001"
 
   web:
     build:
@@ -49,7 +49,7 @@ services:
       NODE_ENV: production
       PORT: 3000
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
 
 volumes:
   shopflow_pgdata:

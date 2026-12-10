@@ -257,9 +257,13 @@ export default function CatalogEstimateBuilder({
         ) || null
     );
   }, [job?.notes, latestRevision]);
+  const canNegotiateRejectedQuote =
+    job?.status === "awaiting_approval" &&
+    latestRevision?.status === "rejected";
   const isEditable =
     inspectionSubmitted &&
     (job?.status === "inspection" ||
+      Boolean(canNegotiateRejectedQuote) ||
       (job?.status === "on_hold" && Boolean(mechanicProposalNote)));
 
   const addItem = (itemType: "labor" | "part", finding?: InspectionFinding) => {
@@ -530,6 +534,15 @@ export default function CatalogEstimateBuilder({
                   <div className="font-bold text-sm">Mechanic Additional-Work Proposal</div>
                   <p className="mt-1">
                     {mechanicProposalNote.note.replace("[MECHANIC_PROPOSAL]", "").trim()}
+                  </p>
+                </div>
+              )}
+
+              {canNegotiateRejectedQuote && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                  <div className="font-bold text-sm">Customer rejected previous quote</div>
+                  <p className="mt-1">
+                    Adjust labor/parts scope or pricing below and send a revised estimate for customer approval.
                   </p>
                 </div>
               )}

@@ -432,7 +432,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .expect(201);
 
     // Send Rev 1
-    await request(app.getHttpServer())
+    const rev1Res = await request(app.getHttpServer())
       .post(`/repair-jobs/${jobId}/estimate`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .send({
@@ -453,10 +453,46 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       })
       .expect(201);
 
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/estimate/decision`)
+    const rev1ItemId = rev1Res.body.revisions?.[0]?.items?.[0]?.id;
+    // Customer rejects Rev 1 via batch decisions endpoint
+    const rejectRev1Res = await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate/decisions`)
       .set('Authorization', `Bearer ${tokens.customer}`)
-      .send({ decision: 'approved' })
+      .send({
+        decisions: [{ revision_item_id: rev1ItemId, decision: 'rejected' }],
+      })
+      .expect(201);
+    expect(rejectRev1Res.body.status).toBe('rejected');
+
+    // Advisor can revise directly from awaiting_approval after rejection (without mechanic proposal)
+    const rev1bRes = await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate`)
+      .set('Authorization', `Bearer ${tokens.advisor}`)
+      .send({
+        description: 'Rev 1b (Negotiated)',
+        labor_amount: 550,
+        parts_amount: 0,
+        items: [
+          {
+            description: 'Stabilizer Link Labor',
+            quantity: 1,
+            unit_price: 550,
+            item_type: 'labor',
+            source_type: 'requested_service',
+            source_id: serviceId,
+            source_label: 'Customer requested service',
+          },
+        ],
+      })
+      .expect(201);
+
+    const rev1bItemId = rev1bRes.body.revisions?.[0]?.items?.[0]?.id;
+    await request(app.getHttpServer())
+      .post(`/repair-jobs/${jobId}/estimate/decisions`)
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .send({
+        decisions: [{ revision_item_id: rev1bItemId, decision: 'approved' }],
+      })
       .expect(201);
 
     await request(app.getHttpServer())
@@ -520,13 +556,13 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .send({
         description: 'Rev 2 with bushing',
-        labor_amount: 1400,
+        labor_amount: 1350,
         parts_amount: 0,
         items: [
           {
             description: 'Stabilizer Link Labor',
             quantity: 1,
-            unit_price: 600,
+            unit_price: 550,
             item_type: 'labor',
             source_type: 'requested_service',
             source_id: serviceId,
@@ -563,5 +599,13 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
 
     const apptAfter = await prisma.appointment.findUnique({ where: { id: apptId } });
     expect(apptAfter?.status).toBe('cancelled');
+
+    // Scenario 6: Slot availability endpoint returns daily slot structure
+    const availRes = await request(app.getHttpServer())
+      .get('/appointments/availability?date=2026-12-20&durationMinutes=60')
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .expect(200);
+    expect(availRes.body.date).toBe('2026-12-20');
+    expect(Array.isArray(availRes.body.slots)).toBe(true);
   }, 30_000);
 });

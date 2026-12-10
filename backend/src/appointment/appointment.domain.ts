@@ -150,3 +150,118 @@ export function assertVehicleHasNoConflict(params: {
     );
   }
 }
+
+export type SlotAvailability = {
+  time: string;
+  startAt: string;
+  endAt: string;
+  remaining: number;
+  isFull: boolean;
+  isPast: boolean;
+};
+
+export function getWorkshopDateKeyBounds(
+  dateKey: string,
+  timeZone: string = DEFAULT_WORKSHOP_TIMEZONE,
+): { dayStart: Date; dayEnd: Date; dateKey: string; dayOfWeek: number } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim());
+  if (!match) {
+    throw new BadRequestException('Date must use YYYY-MM-DD format');
+  }
+  const probe = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0),
+  );
+  const { dayStart, dayEnd } = getWorkshopDayBounds(probe, timeZone);
+  const parts = getWorkshopTimeParts(probe, timeZone);
+  return { dayStart, dayEnd, dateKey: parts.dateKey, dayOfWeek: parts.dayOfWeek };
+}
+
+export function computeDailySlotsAvailability(params: {
+  dayStart: Date;
+  hours: {
+    open_time: string;
+    close_time: string;
+    is_closed: boolean;
+    capacity: number;
+  } | null;
+  closedDay: { reason?: string | null } | null;
+  durationMinutes: number;
+  confirmedAppointments: Array<{ start_at: Date; end_at: Date }>;
+  todayActiveJobs: Array<{
+    appointment?: { start_at: Date; end_at: Date; status: string } | null;
+  }>;
+  isTargetToday: boolean;
+  nowMs?: number;
+}): {
+  isClosed: boolean;
+  closedReason: string | null;
+  openTime: string | null;
+  closeTime: string | null;
+  capacity: number;
+  slots: SlotAvailability[];
+} {
+  const { dayStart, hours, closedDay, durationMinutes, confirmedAppointments, todayActiveJobs, isTargetToday } = params;
+  const nowMs = params.nowMs ?? Date.now();
+  if (closedDay || hours?.is_closed) {
+    return {
+      isClosed: true,
+      closedReason: closedDay?.reason ?? null,
+      openTime: hours?.open_time ?? null,
+      closeTime: hours?.close_time ?? null,
+      capacity: hours?.capacity ?? 0,
+      slots: [],
+    };
+  }
+  const effectiveHours = hours ?? {
+    open_time: '08:00',
+    close_time: '17:00',
+    is_closed: false,
+    capacity: 4,
+  };
+  const openMinutes = parseTimeMinutes(effectiveHours.open_time) ?? 8 * 60;
+  const closeMinutes = parseTimeMinutes(effectiveHours.close_time) ?? 17 * 60;
+  const duration = Math.max(15, durationMinutes || 30);
+  const latestStart = closeMinutes - duration;
+  const slots: SlotAvailability[] = [];
+
+  for (let mins = openMinutes; mins <= latestStart; mins += 30) {
+    const slotStart = new Date(dayStart.getTime() + mins * 60_000);
+    const slotEnd = new Date(slotStart.getTime() + duration * 60_000);
+    const overlappingConfirmedCount = confirmedAppointments.filter(
+      (a) =>
+        new Date(a.start_at) < slotEnd && new Date(a.end_at) > slotStart,
+    ).length;
+    const extraTodayActiveCount = isTargetToday
+      ? todayActiveJobs.filter((job) => {
+          const appt = job.appointment;
+          if (!appt) return true;
+          const overlapsAsConfirmed =
+            appt.status === 'confirmed' &&
+            new Date(appt.start_at) < slotEnd &&
+            new Date(appt.end_at) > slotStart;
+          return !overlapsAsConfirmed;
+        }).length
+      : 0;
+    const used = overlappingConfirmedCount + extraTodayActiveCount;
+    const remaining = Math.max(0, effectiveHours.capacity - used);
+    const hh = String(Math.floor(mins / 60)).padStart(2, '0');
+    const mm = String(mins % 60).padStart(2, '0');
+    slots.push({
+      time: `${hh}:${mm}`,
+      startAt: slotStart.toISOString(),
+      endAt: slotEnd.toISOString(),
+      remaining,
+      isFull: remaining <= 0,
+      isPast: slotStart.getTime() <= nowMs,
+    });
+  }
+
+  return {
+    isClosed: false,
+    closedReason: null,
+    openTime: effectiveHours.open_time,
+    closeTime: effectiveHours.close_time,
+    capacity: effectiveHours.capacity,
+    slots,
+  };
+}

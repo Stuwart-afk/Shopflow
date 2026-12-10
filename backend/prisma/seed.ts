@@ -350,6 +350,20 @@ async function main() {
       }
     }
 
+    for (let day = 0; day <= 6; day += 1) {
+      await prisma.operatingHour.upsert({
+        where: { day_of_week: day },
+        update: {},
+        create: {
+          day_of_week: day,
+          open_time: '08:00',
+          close_time: '17:00',
+          is_closed: day === 0,
+          capacity: 4,
+        },
+      });
+    }
+
     console.log(
       `Catalog ready: ${await prisma.serviceCategory.count()} categories, ${await prisma.service.count()} services, ${await prisma.part.count()} parts.`,
     );

@@ -1,61 +1,101 @@
 # ShopFlow — Automotive Workshop Operations Platform
 
-**ShopFlow** is a full-stack automotive repair shop operations platform that connects **Customers**, **Service Advisors**, **Vehicle Inspectors**, **Mechanics**, and **Shop Administrators/Owners** across a unified real-time workflow.
+**ShopFlow** is a cross-platform automotive repair shop management and digital job-tracking system. It connects **Customers**, **Service Advisors**, **Vehicle Inspectors**, **Mechanics**, and **Shop Administrators** across a unified real-time workflow—eliminating double bookings, paper job cards, and opaque repair statuses.
 
 ---
 
-## Core Workflow (End-to-End)
+## Tech Stack
 
-1. **Book Appointment:** Customers book service slots via the mobile app (`requested`), or staff create walk-in/phone bookings via the web portal (`confirmed`). Capacity, operating hours, closed dates, and vehicle conflicts are enforced automatically.
-2. **Confirm & Create Repair Job:** Service Advisors confirm requested bookings and convert them into tracked repair jobs (`SF-YYYY-NNNN`).
-3. **Vehicle Check-In & Initial Inspection:** Staff check in the vehicle (`received` → `inspection`), assign a Vehicle Inspector, and record diagnostic findings.
-4. **Catalog Estimate & Customer Approval:** Advisors build itemized labor/parts estimates (`awaiting_approval`), and Customers approve or reject items from mobile.
-5. **Mechanic Assignment & Repair Execution:** Advisors dispatch Mechanics (`scheduled` → `in_progress`), who document work performed, parts used, and hand off for quality check (`completed_for_quality_check`).
-6. **Final Quality Inspection (QC):** The assigned Vehicle Inspector (enforced not to be the assigned Mechanic) verifies every approved estimate item (`quality_check`). Failed checks return the job to `in_progress`; passing all checks moves it to `ready_for_pickup`.
-7. **Vehicle Delivery & Completion:** Advisors record recipient identity verification and complete delivery (`delivered`), automatically marking the linked appointment as **`completed`**.
+| Layer | Technology |
+| :--- | :--- |
+| **Backend API** | NestJS 12, TypeScript, Prisma 7, PostgreSQL, Swagger / OpenAPI (`/docs`), Server-Sent Events (`/realtime/stream`), Nodemailer |
+| **Web Portal** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
+| **Mobile App** | Expo (~58), React Native 0.88, React Navigation, Expo SecureStore |
+| **Testing & Lint** | Vitest (backend unit & E2E), Playwright (web E2E), Oxlint, ESLint, TypeScript (`tsc --noEmit`) |
+| **DevOps & Monitoring** | Docker Compose, Prometheus + Grafana (`monitoring/`) |
+
+---
+
+## User Roles & Platforms
+
+| Role | Platform | Core Responsibilities |
+| :--- | :--- | :--- |
+| **Admin / Shop Owner** (`admin`) | Web (`web/`) | Manage users & roles, service/parts catalog & pricing history, shop hours/closed days, live operations, operational reports, and audit logs. |
+| **Service Advisor** (`service_advisor`) | Web (`web/`) | Confirm/reschedule appointments, check in vehicles, build versioned repair estimates, dispatch mechanics, and complete vehicle delivery. |
+| **Vehicle Inspector** (`vehicle_inspector`) | Web (`web/`) & Mobile (`mobile-xpo/`) | Perform initial diagnostic inspections (`InspectionReport`) and independent final quality checks (`QualityInspectionAttempt`) before pickup. |
+| **Mechanic** (`mechanic`) | Mobile (`mobile-xpo/`) | View assigned jobs, start/pause repair work, log labor & parts used, and submit completed work for quality inspection. |
+| **Customer** (`customer`) | Mobile (`mobile-xpo/`) | Book appointments, manage vehicles, track live repair job progress, approve/reject itemized estimates, and view repair history. |
+
+---
+
+## End-to-End Repair Workflow
+
+```mermaid
+flowchart LR
+    A["Book Appointment<br/>(requested / confirmed)"] --> B["Check-In & Job Card<br/>SF-YYYY-NNNN (received)"]
+    B --> C["Initial Inspection<br/>(inspection)"]
+    C --> D["Estimate & Approval<br/>(awaiting_approval)"]
+    D --> E["Assign & Repair<br/>(scheduled → in_progress)"]
+    E --> F["Quality Check (QC)<br/>(completed_for_quality_check / quality_check)"]
+    F -- "Failed QC" --> E
+    F -- "Passed QC" --> G["Ready for Pickup<br/>(ready_for_pickup)"]
+    G --> H["Vehicle Delivery<br/>(delivered + Appointment completed)"]
+```
+
+1. **Appointment Scheduling:** Customers request slots via mobile (`requested`), or staff create walk-in/phone bookings (`confirmed`). The backend enforces shop operating hours, closed dates, bay capacity, and vehicle booking conflicts.
+2. **Check-In & Job Card Creation:** Advisors confirm bookings and convert them into tracked repair jobs (`SF-YYYY-NNNN`).
+3. **Initial Inspection:** Staff check in the vehicle (`received` → `inspection`), assign a Vehicle Inspector, and log diagnostic findings.
+4. **Versioned Estimates & Approval:** Advisors build itemized labor/parts estimates (`awaiting_approval`). Customers approve or reject line items from the mobile app, with full revision history (`EstimateRevision`).
+5. **Mechanic Execution:** Advisors dispatch Mechanics (`scheduled` → `in_progress`), who log work performed and parts used before handing off (`completed_for_quality_check`).
+6. **Independent Quality Inspection (QC):** A Vehicle Inspector (enforced not to be the job's assigned Mechanic) verifies every approved item. Failed checks return the job to `in_progress`; passing all checks advances it to `ready_for_pickup`.
+7. **Delivery & Completion:** Advisors verify recipient identity (`VehicleDelivery`) and mark the job `delivered`, automatically marking the linked appointment **`completed`**.
 
 ---
 
 ## Repository Structure
 
-| Directory / File | Description |
+| Path | Description |
 | :--- | :--- |
-| `backend/` | NestJS 12 REST API + SSE realtime stream (`/realtime/stream`), Prisma 7 + PostgreSQL, Swagger UI (`/docs`), Prometheus metrics (`/metrics`). |
-| `web/` | Next.js 16 + React 19 + Tailwind CSS 4 staff portal for **Admin / Owner**, **Service Advisor**, and **Vehicle Inspector**. |
+| `backend/` | NestJS 12 REST API, Prisma 7 schema/migrations/seed, SSE realtime stream (`/realtime/stream`), Swagger UI (`/docs`), and Prometheus metrics (`/metrics`). |
+| `web/` | Next.js 16 staff portal for **Admin**, **Service Advisor**, and **Vehicle Inspector** (`/admin/*`, `/advisor/*`, `/inspector/*`). |
 | `mobile-xpo/` | Expo (~58) + React Native app for **Customer**, **Mechanic**, and **Vehicle Inspector**. |
 | `monitoring/` | Optional Prometheus + Grafana Docker stack (`monitoring/compose.yaml`). |
+| `docker-compose.yml` | Production-style container setup for PostgreSQL 16, `backend`, and `web`. |
+| `.env.docker.example` | Environment template for `docker-compose.yml`. |
 | `shopflow-openapi.yaml` | OpenAPI 3 specification served by the backend at `/docs` in development. |
-| `Makefile` | Convenience commands (e.g. `make dev` to launch `web`, `backend`, and `mobile-xpo` on Windows). |
+| `Makefile` | Windows convenience shortcut (`make dev`) to launch `web`, `backend`, and `mobile-xpo`. |
 
 ---
 
 ## Prerequisites
 
 - **Node.js** 20+ and **npm**
-- **PostgreSQL** 15+ (running locally or accessible via connection string)
+- **PostgreSQL** 15+ (local installation or Docker)
 - **Git**
 - *(Mobile)* **Expo Go** on a physical iOS/Android device, or Android Studio / Xcode simulator
-- *(Optional)* **Docker Desktop** for `monitoring/`
+- *(Optional)* **Docker Desktop** (for `docker-compose.yml` or `monitoring/`)
 
 ---
 
 ## Getting Started From Scratch
 
-### 1. Clone the Repository
+### Option A: Local Development (Recommended for Coding)
+
+#### 1. Clone the Repository
 
 ```bash
 git clone <your-repo-url>
 cd Shopflow
 ```
 
-### 2. Backend Setup (`backend/`)
+#### 2. Backend Setup (`backend/`)
 
 ```bash
 cd backend
 npm install
 ```
 
-Create your environment file from the example:
+Create `backend/.env` from the example:
 
 ```bash
 # macOS / Linux
@@ -65,13 +105,19 @@ cp .env.example .env
 Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` and set at least:
-- `DATABASE_URL` — your PostgreSQL connection string (e.g. `postgresql://postgres:your_password@localhost:5432/shopflow?schema=public`)
-- `JWT_SECRET` — a long random secret string
-- `PORT=3001`
-- `CORS_ORIGINS="http://localhost:3000,http://127.0.0.1:3000"`
+Update `backend/.env` with your PostgreSQL credentials and a strong JWT secret:
 
-Run Prisma migrations, generate the client, and seed initial data:
+```env
+DATABASE_URL="postgresql://postgres:your_postgres_password@localhost:5432/shopflow?schema=public"
+JWT_SECRET="replace-with-a-long-random-secret-key"
+PORT=3001
+NODE_ENV="development"
+CORS_ORIGINS="http://localhost:3000,http://127.0.0.1:3000"
+```
+
+*(Optional)* Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` in `backend/.env` if you want email notifications and password-reset emails enabled.
+
+Run database migrations, generate the Prisma client, and seed initial data:
 
 ```bash
 npx prisma migrate dev
@@ -85,12 +131,10 @@ Start the backend API server:
 npm run start:dev
 ```
 
-- API base URL: `http://localhost:3001`
-- Swagger UI (non-production): `http://localhost:3001/docs`
+- **API Base URL:** `http://localhost:3001`
+- **Swagger UI (non-production):** `http://localhost:3001/docs`
 
----
-
-### 3. Web Staff Portal Setup (`web/`)
+#### 3. Web Staff Portal Setup (`web/`)
 
 Open a new terminal:
 
@@ -121,12 +165,10 @@ Start the Next.js development server:
 npm run dev
 ```
 
-- Web portal URL: `http://localhost:3000`
-- Staff login page: `http://localhost:3000/login`
+- **Web Portal:** `http://localhost:3000`
+- **Login Page:** `http://localhost:3000/login`
 
----
-
-### 4. Mobile App Setup (`mobile-xpo/`)
+#### 4. Mobile App Setup (`mobile-xpo/`)
 
 Open a new terminal:
 
@@ -145,8 +187,8 @@ cp .env.example .env.local
 Copy-Item .env.example .env.local
 ```
 
-Update `mobile-xpo/.env.local` with the backend URL reachable from your device/emulator:
-- **Physical phone (Expo Go on same Wi-Fi):** `EXPO_PUBLIC_API_URL=http://<YOUR_PC_LAN_IP>:3001`
+Set `EXPO_PUBLIC_API_URL` in `mobile-xpo/.env.local` to match how you are running the app:
+- **Physical device (Expo Go on same Wi-Fi):** `EXPO_PUBLIC_API_URL=http://<YOUR_PC_LAN_IP>:3001`
 - **Android Emulator:** `EXPO_PUBLIC_API_URL=http://10.0.2.2:3001`
 - **iOS Simulator / Web:** `EXPO_PUBLIC_API_URL=http://localhost:3001`
 
@@ -156,25 +198,11 @@ Start Expo:
 npx expo start -c
 ```
 
-Scan the QR code with **Expo Go**, or press `a` (Android) / `i` (iOS) / `w` (Web).
+Scan the QR code with **Expo Go**, or press `a` (Android), `i` (iOS), or `w` (Web).
 
----
+#### Quick Start Shortcut (Windows `Makefile`)
 
-### 5. Optional: Monitoring Stack (`monitoring/`)
-
-To run Prometheus and Grafana alongside the backend:
-
-```bash
-docker compose -f monitoring/compose.yaml up -d
-```
-
-See [monitoring/README.md](monitoring/README.md) for dashboard and token configuration.
-
----
-
-## Quick Start (Windows `Makefile`)
-
-If you have `make` installed on Windows and your `.env` files and database are already configured, you can launch `web`, `backend`, and `mobile-xpo` together in separate PowerShell windows:
+Once `.env` files and PostgreSQL are configured, you can start `web`, `backend`, and `mobile-xpo` together in separate PowerShell windows:
 
 ```powershell
 make dev
@@ -182,17 +210,54 @@ make dev
 
 ---
 
+### Option B: Docker Compose (PostgreSQL + Backend + Web)
+
+To run PostgreSQL, the NestJS backend (automatically running `npx prisma migrate deploy`), and the Next.js web portal in containers:
+
+```bash
+# macOS / Linux
+cp .env.docker.example .env
+
+# Windows PowerShell
+Copy-Item .env.docker.example .env
+```
+
+Edit `.env` to set `POSTGRES_PASSWORD`, `JWT_SECRET`, `NEXT_PUBLIC_API_URL`, and `CORS_ORIGINS`, then build and start:
+
+```bash
+docker compose up -d --build
+```
+
+- **Web Portal:** `http://localhost:3000`
+- **Backend API:** `http://localhost:3001`
+
+---
+
+### Optional: Prometheus & Grafana Monitoring (`monitoring/`)
+
+To spin up Prometheus and Grafana dashboards for backend metrics (`/metrics`):
+
+```bash
+docker compose -f monitoring/compose.yaml up -d
+```
+
+See [monitoring/README.md](monitoring/README.md) for dashboard setup and `SHOPFLOW_METRICS_TOKEN` configuration.
+
+---
+
 ## Testing & Verification
 
 ### Backend (`backend/`)
+
 ```bash
 npm test          # Unit tests (Vitest)
-npm run test:e2e  # End-to-end tests
+npm run test:e2e  # End-to-end tests (Vitest E2E config)
 npm run lint      # Oxlint type-aware lint
 npm run build     # Production NestJS build
 ```
 
 ### Web (`web/`)
+
 ```bash
 npx tsc --noEmit  # TypeScript check
 npm run lint      # ESLint
@@ -201,6 +266,7 @@ npm run build     # Production Next.js build
 ```
 
 ### Mobile (`mobile-xpo/`)
+
 ```bash
 npx tsc --noEmit  # TypeScript check
 ```

@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -22,6 +23,21 @@ import { CancelAppointmentDto } from './dto/cancel-appointment.dto.js';
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class AppointmentController {
   constructor(private readonly appointments: AppointmentService) {}
+
+  @Get('availability')
+  @Roles(Role.CUSTOMER, Role.ADMIN, Role.SERVICE_ADVISOR)
+  getAvailability(
+    @Query('date') date?: string,
+    @Query('durationMinutes') durationMinutes?: string,
+    @Query('excludeAppointmentId') excludeAppointmentId?: string,
+  ) {
+    const parsedDuration = Number(durationMinutes);
+    return this.appointments.getAvailability({
+      date,
+      durationMinutes: Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : 60,
+      excludeAppointmentId,
+    });
+  }
 
   @Post()
   @Roles(Role.CUSTOMER)

@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import type { NavigationContainerRefWithCurrent } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
@@ -41,6 +42,7 @@ export default function LiveNotificationBanner({
 }: {
   navigationRef?: NavigationContainerRefWithCurrent<any>;
 }) {
+  const insets = useSafeAreaInsets();
   const [activeNotif, setActiveNotif] = useState<NotificationItem | null>(null);
   const slideAnim = useRef(new Animated.Value(-120)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -238,6 +240,7 @@ export default function LiveNotificationBanner({
       style={[
         styles.wrapper,
         {
+          top: Math.max(insets.top + 8, Platform.OS === "ios" ? 54 : 38),
           opacity: opacityAnim,
           transform: [{ translateY: slideAnim }],
         },

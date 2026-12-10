@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -16,6 +15,11 @@ import { api } from "../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 import { useDialog } from "../components/DialogProvider";
 import ErrorBanner from "../components/ErrorBanner";
+import {
+  buildUpcomingBookableDates,
+  toLocalDateKey,
+  type BookingSlot,
+} from "../lib/bookingSlots";
 
 type TabKey = "upcoming" | "past";
 type PastFilter = "all" | "completed" | "cancelled";
@@ -80,7 +84,11 @@ export default function BookingsScreen({ navigation }: any) {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [rescheduleTarget, setRescheduleTarget] = useState<any>(null);
-  const [rescheduleInput, setRescheduleInput] = useState("");
+  const [bookingSettings, setBookingSettings] = useState<any>(null);
+  const [rescheduleDate, setRescheduleDate] = useState<Date | undefined>();
+  const [rescheduleSlots, setRescheduleSlots] = useState<BookingSlot[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [rescheduleSlot, setRescheduleSlot] = useState<BookingSlot | null>(null);
   const [rescheduling, setRescheduling] = useState(false);
 
   const load = async () => {
@@ -95,36 +103,74 @@ export default function BookingsScreen({ navigation }: any) {
     }
   };
 
-  const openReschedule = (booking: any) => {
-    const next = new Date(
-      Math.max(new Date(booking.start_at).getTime(), Date.now()) + 24 * 60 * 60_000,
-    );
-    const localFormatted = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")} ${String(Math.max(8, Math.min(15, next.getHours()))).padStart(2, "0")}:00`;
+  const rescheduleDates = useMemo(
+    () => buildUpcomingBookableDates(bookingSettings, 8),
+    [bookingSettings],
+  );
+
+  const openReschedule = async (booking: any) => {
     setRescheduleTarget(booking);
-    setRescheduleInput(localFormatted);
+    setRescheduleSlot(null);
+    setRescheduleSlots([]);
+    let settings = bookingSettings;
+    if (!settings) {
+      settings = await api.getBookingSettings().catch(() => null);
+      setBookingSettings(settings);
+    }
+    const dates = buildUpcomingBookableDates(settings, 8);
+    setRescheduleDate(dates[0]);
   };
 
-  const submitReschedule = async () => {
-    if (!rescheduleTarget) return;
-    const parsed = new Date(rescheduleInput.trim().replace(" ", "T"));
-    if (Number.isNaN(parsed.getTime())) {
-      dialog.alert({
-        title: "Invalid date/time",
-        message: "Enter date and time as YYYY-MM-DD HH:MM (e.g. 2026-12-10 10:00).",
-        tone: "warning",
+  useEffect(() => {
+    if (!rescheduleTarget || !rescheduleDate) return;
+    let cancelled = false;
+    const duration =
+      rescheduleTarget.services?.reduce(
+        (sum: number, s: any) =>
+          sum + Number(s?.service?.estimated_duration_minutes || 0),
+        0,
+      ) ||
+      Number(rescheduleTarget.service?.estimated_duration_minutes || 60);
+    setLoadingSlots(true);
+    api
+      .getAppointmentAvailability({
+        date: toLocalDateKey(rescheduleDate),
+        durationMinutes: duration,
+        excludeAppointmentId: rescheduleTarget.id,
+      })
+      .then((res) => {
+        if (!cancelled) {
+          const open: BookingSlot[] = (res?.slots || []).filter(
+            (s: BookingSlot) => !s.isPast,
+          );
+          setRescheduleSlots(open);
+          setRescheduleSlot(open.find((s) => !s.isFull) ?? null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRescheduleSlots([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSlots(false);
       });
-      return;
-    }
+    return () => {
+      cancelled = true;
+    };
+  }, [rescheduleTarget, rescheduleDate]);
+
+  const submitReschedule = async () => {
+    if (!rescheduleTarget || !rescheduleSlot || rescheduleSlot.isFull) return;
     setRescheduling(true);
     try {
+      const targetStart = new Date(rescheduleSlot.startAt);
       await api.rescheduleMyAppointment(rescheduleTarget.id, {
-        start_at: parsed.toISOString(),
+        start_at: rescheduleSlot.startAt,
       });
       setRescheduleTarget(null);
       await load();
       dialog.alert({
         title: "Booking rescheduled",
-        message: `Moved to ${parsed.toLocaleString()}.`,
+        message: `Moved to ${targetStart.toLocaleString()}. Advisor confirmation will be updated shortly.`,
         tone: "success",
       });
     } catch (e: any) {
@@ -405,16 +451,83 @@ export default function BookingsScreen({ navigation }: any) {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Reschedule booking</Text>
             <Text style={styles.modalSub}>
-              Enter your new preferred date & time (YYYY-MM-DD HH:MM). Changes within 2 hours of start must be handled by the shop.
+              Pick a new open drop-off day & slot. Changes within 2 hours of start must be handled by the shop.
             </Text>
-            <TextInput
-              value={rescheduleInput}
-              onChangeText={setRescheduleInput}
-              placeholder="2026-12-10 10:00"
-              placeholderTextColor="#94A3B8"
-              style={styles.modalInput}
-              autoCapitalize="none"
-            />
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ marginTop: 12 }}
+            >
+              {rescheduleDates.map((d) => {
+                const selected = d.toDateString() === rescheduleDate?.toDateString();
+                return (
+                  <TouchableOpacity
+                    key={d.toISOString()}
+                    style={[styles.rDay, selected && styles.rDaySelected]}
+                    onPress={() => setRescheduleDate(d)}
+                  >
+                    <Text style={[styles.rDayWeek, selected && styles.white]}>
+                      {d.toDateString() === new Date().toDateString()
+                        ? "Today"
+                        : d.toLocaleDateString("en-US", { weekday: "short" })}
+                    </Text>
+                    <Text style={[styles.rDayNum, selected && styles.white]}>
+                      {d.getDate()}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {loadingSlots ? (
+              <ActivityIndicator color={SF_COLORS.blue} style={{ marginVertical: 16 }} />
+            ) : rescheduleSlots.length ? (
+              <ScrollView style={{ maxHeight: 190, marginTop: 10 }}>
+                <View style={styles.rGrid}>
+                  {rescheduleSlots.map((slot) => {
+                    const selected =
+                      rescheduleSlot?.time === slot.time && !slot.isFull;
+                    return (
+                      <TouchableOpacity
+                        key={slot.time}
+                        disabled={slot.isFull}
+                        style={[
+                          styles.rSlot,
+                          selected && styles.rSlotSelected,
+                          slot.isFull && styles.rSlotFull,
+                        ]}
+                        onPress={() => setRescheduleSlot(slot)}
+                      >
+                        <Text
+                          style={[
+                            styles.rSlotText,
+                            selected && styles.white,
+                            slot.isFull && styles.rSlotFullText,
+                          ]}
+                        >
+                          {slot.time}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.rSlotSub,
+                            selected && styles.white,
+                            slot.isFull && styles.rSlotFullText,
+                          ]}
+                        >
+                          {slot.isFull ? "Full" : `${slot.remaining} left`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+            ) : (
+              <Text style={[styles.muted, { marginTop: 12 }]}>
+                No open slots available for this day.
+              </Text>
+            )}
+
             <View style={styles.modalActions}>
               <TouchableOpacity
                 disabled={rescheduling}
@@ -424,9 +537,12 @@ export default function BookingsScreen({ navigation }: any) {
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                disabled={rescheduling}
+                disabled={rescheduling || !rescheduleSlot || rescheduleSlot.isFull}
                 onPress={submitReschedule}
-                style={styles.modalSaveBtn}
+                style={[
+                  styles.modalSaveBtn,
+                  (!rescheduleSlot || rescheduleSlot.isFull) && { opacity: 0.5 },
+                ]}
               >
                 <Text style={styles.modalSaveText}>
                   {rescheduling ? "Saving..." : "Confirm slot"}
@@ -578,16 +694,32 @@ const styles = StyleSheet.create({
   },
   modalTitle: { ...SF_TYPE.sectionTitle, color: SF_COLORS.text },
   modalSub: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 6 },
-  modalInput: {
-    marginTop: 14,
-    borderWidth: 1,
-    borderColor: SF_COLORS.border,
+  white: { color: "#FFFFFF" },
+  rDay: {
+    width: 56,
+    alignItems: "center",
+    paddingVertical: 8,
     borderRadius: 10,
     backgroundColor: "#F8FAFC",
-    padding: 12,
-    color: SF_COLORS.text,
-    ...SF_TYPE.input,
+    marginRight: 6,
   },
+  rDaySelected: { backgroundColor: SF_COLORS.blue },
+  rDayWeek: { ...SF_TYPE.caption, color: SF_COLORS.muted },
+  rDayNum: { fontFamily: SF_FONTS.bold, fontSize: 16, color: SF_COLORS.text, marginTop: 2 },
+  rGrid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  rSlot: {
+    width: "23%",
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  rSlotSelected: { backgroundColor: SF_COLORS.blue, borderColor: SF_COLORS.blue },
+  rSlotFull: { backgroundColor: "#F1F5F9", borderColor: "#E2E8F0", opacity: 0.6 },
+  rSlotText: { ...SF_TYPE.label, fontSize: 12.5, color: SF_COLORS.text },
+  rSlotSub: { fontFamily: SF_FONTS.medium, fontSize: 10, color: SF_COLORS.muted, marginTop: 1 },
+  rSlotFullText: { color: "#94A3B8" },
   modalActions: {
     flexDirection: "row",
     justifyContent: "flex-end",

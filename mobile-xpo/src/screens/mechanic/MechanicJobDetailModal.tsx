@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../../theme";
 import { useDialog } from "../../components/DialogProvider";
@@ -49,6 +50,7 @@ export default function MechanicJobDetailModal({
   onRefresh,
   onDoneToToday,
 }: Props) {
+  const insets = useSafeAreaInsets();
   const dialog = useDialog();
   const [showFindings, setShowFindings] = useState(false);
   const [showExcluded, setShowExcluded] = useState(false);
@@ -144,7 +146,7 @@ export default function MechanicJobDetailModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={styles.screen}>
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 10, 24) }]}>
           <TouchableOpacity onPress={onClose} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
           </TouchableOpacity>
@@ -428,7 +430,7 @@ export default function MechanicJobDetailModal({
         </ScrollView>
 
         {/* Bottom action bar */}
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
           {job.status === "scheduled" ? (
             <TouchableOpacity
               disabled={starting}

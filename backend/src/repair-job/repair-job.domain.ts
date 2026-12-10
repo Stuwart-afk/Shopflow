@@ -20,10 +20,18 @@ export function assertInspectionSubmittedForEstimate(job: {
   status: string;
   inspection_report?: { status?: string | null } | null;
   hasMechanicRevisionProposal?: boolean;
+  latestRevisionStatus?: string | null;
 }) {
-  if (job.status !== 'inspection' && job.status !== 'on_hold') {
+  const canNegotiateRejectedQuote =
+    job.status === 'awaiting_approval' &&
+    job.latestRevisionStatus === 'rejected';
+  if (
+    job.status !== 'inspection' &&
+    job.status !== 'on_hold' &&
+    !canNegotiateRejectedQuote
+  ) {
     throw new BadRequestException(
-      'Estimates can only be sent for repair jobs in inspection or on hold after a mechanic proposal',
+      'Estimates can only be sent for repair jobs in inspection, awaiting a revised quote after rejection, or on hold after a mechanic proposal',
     );
   }
   if (job.inspection_report?.status !== 'submitted') {

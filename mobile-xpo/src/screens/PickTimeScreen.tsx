@@ -12,6 +12,11 @@ import { api } from "../api";
 import { Header } from "./BookServiceScreen";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
 import { useDialog } from "../components/DialogProvider";
+import {
+  buildUpcomingBookableDates,
+  toLocalDateKey,
+  type BookingSlot,
+} from "../lib/bookingSlots";
 
 const dayNames = [
   "Sunday",
@@ -22,8 +27,6 @@ const dayNames = [
   "Friday",
   "Saturday",
 ];
-const formatTime = (minutes: number) =>
-  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 export default function PickTimeScreen({ route, navigation }: any) {
   const dialog = useDialog();
@@ -33,6 +36,8 @@ export default function PickTimeScreen({ route, navigation }: any) {
     closed_days: [],
   });
   const [date, setDate] = useState<Date>();
+  const [slots, setSlots] = useState<BookingSlot[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
   const [time, setTime] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -46,68 +51,72 @@ export default function PickTimeScreen({ route, navigation }: any) {
       .finally(() => setLoading(false));
   }, []);
 
-  const dates = useMemo(() => {
-    const result: Date[] = [];
-    for (let offset = 1; offset <= 21 && result.length < 8; offset += 1) {
-      const candidate = new Date();
-      candidate.setHours(0, 0, 0, 0);
-      candidate.setDate(candidate.getDate() + offset);
-      const closed = settings.closed_days?.some(
-        (item: any) =>
-          new Date(item.date).toDateString() === candidate.toDateString(),
-      );
-      const hours = settings.operating_hours?.find(
-        (item: any) => item.day_of_week === candidate.getDay(),
-      );
-      if (!closed && hours && !hours.is_closed) result.push(candidate);
-    }
-    return result;
-  }, [settings]);
+  const totalDuration = useMemo(
+    () =>
+      services.reduce(
+        (total: number, item: any) =>
+          total + Number(item?.estimated_duration_minutes || 0),
+        0,
+      ) || 60,
+    [services],
+  );
+
+  const dates = useMemo(() => buildUpcomingBookableDates(settings, 8), [settings]);
 
   useEffect(() => {
     if (!date && dates.length) setDate(dates[0]);
   }, [date, dates]);
+
+  useEffect(() => {
+    if (!date) return;
+    let cancelled = false;
+    setLoadingSlots(true);
+    api
+      .getAppointmentAvailability({
+        date: toLocalDateKey(date),
+        durationMinutes: totalDuration,
+      })
+      .then((res) => {
+        if (!cancelled) setSlots(Array.isArray(res?.slots) ? res.slots : []);
+      })
+      .catch(() => {
+        if (!cancelled) setSlots([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSlots(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [date, totalDuration]);
+
   const selectedHours = settings.operating_hours?.find(
     (item: any) => item.day_of_week === date?.getDay(),
   );
-  const times = useMemo(() => {
-    if (!selectedHours || selectedHours.is_closed) return [];
-    const [openHour, openMinute] = String(selectedHours.open_time)
-      .split(":")
-      .map(Number);
-    const [closeHour, closeMinute] = String(selectedHours.close_time)
-      .split(":")
-      .map(Number);
-    const openMinutes = openHour * 60 + openMinute;
-    const closeMinutes = closeHour * 60 + closeMinute;
-    const totalDuration = services.reduce((total: number, item: any) => total + Number(item.estimated_duration_minutes || 0), 0);
-    const latestStart = closeMinutes - totalDuration;
-    const now = new Date();
-    const isToday = date?.toDateString() === now.toDateString();
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-    return Array.from(
-      { length: Math.max(0, Math.floor((latestStart - openMinutes) / 30) + 1) },
-      (_, index) => openMinutes + index * 30,
-    )
-      .filter((minutes) => !isToday || minutes > nowMinutes)
-      .map((minutes) => formatTime(minutes));
-  }, [date, selectedHours, services]);
+
+  const bookableSlots = useMemo(
+    () => slots.filter((slot) => !slot.isPast),
+    [slots],
+  );
 
   useEffect(() => {
-    if (!times.includes(time)) setTime(times[0] || "");
-  }, [time, times]);
+    const valid = bookableSlots.find((s) => s.time === time && !s.isFull);
+    if (!valid) {
+      const firstOpen = bookableSlots.find((s) => !s.isFull);
+      setTime(firstOpen?.time || "");
+    }
+  }, [time, bookableSlots]);
+
   const submit = async () => {
-    if (!date || !time) return;
+    const picked = bookableSlots.find((s) => s.time === time && !s.isFull);
+    if (!date || !picked) return;
     setSaving(true);
     try {
-      const [h, m] = time.split(":").map(Number);
-      const start = new Date(date);
-      start.setHours(h, m, 0, 0);
       const appointment = await api.createAppointment({
         vehicle_id: vehicle.id,
         service_id: service.id,
         service_ids,
-        start_at: start.toISOString(),
+        start_at: picked.startAt,
         notes,
       });
       navigation.replace("BookingConfirmation", { appointment });
@@ -172,7 +181,9 @@ export default function PickTimeScreen({ route, navigation }: any) {
                           styles.white,
                       ]}
                     >
-                      {item.toLocaleDateString("en-US", { weekday: "short" })}
+                      {item.toDateString() === new Date().toDateString()
+                        ? "Today"
+                        : item.toLocaleDateString("en-US", { weekday: "short" })}
                     </Text>
                     <Text
                       style={[
@@ -203,29 +214,49 @@ export default function PickTimeScreen({ route, navigation }: any) {
               <Text style={styles.muted}>
                 {service.name} / {service.estimated_duration_minutes} minutes
               </Text>
-              {times.length ? (
+              {loadingSlots ? (
+                <ActivityIndicator color={SF_COLORS.blue} style={{ marginTop: 14 }} />
+              ) : bookableSlots.length ? (
                 <View style={styles.grid}>
-                  {times.map((item) => (
-                    <TouchableOpacity
-                      key={item}
-                      style={[
-                        styles.slot,
-                        item === time && styles.slotSelected,
-                      ]}
-                      onPress={() => setTime(item)}
-                    >
-                      <Text
-                        style={[styles.slotText, item === time && styles.white]}
+                  {bookableSlots.map((slot) => {
+                    const selected = slot.time === time && !slot.isFull;
+                    return (
+                      <TouchableOpacity
+                        key={slot.time}
+                        disabled={slot.isFull}
+                        style={[
+                          styles.slot,
+                          selected && styles.slotSelected,
+                          slot.isFull && styles.slotFull,
+                        ]}
+                        onPress={() => setTime(slot.time)}
                       >
-                        {item}
-                        {item === time ? " ✓" : ""}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                        <Text
+                          style={[
+                            styles.slotText,
+                            selected && styles.white,
+                            slot.isFull && styles.slotFullText,
+                          ]}
+                        >
+                          {slot.time}
+                          {selected ? " ✓" : ""}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.slotSub,
+                            selected && styles.white,
+                            slot.isFull && styles.slotFullText,
+                          ]}
+                        >
+                          {slot.isFull ? "Full" : `${slot.remaining} left`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               ) : (
                 <Text style={styles.muted}>
-                  No slots are available for this date.
+                  No open slots remain for this date.
                 </Text>
               )}
               <Text style={styles.help}>
@@ -275,7 +306,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: SF_COLORS.bg,
   },
-  content: { padding: 22, paddingBottom: 38 },
+  content: { padding: 22, paddingBottom: 76 },
   title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
   step: { ...SF_TYPE.kicker, color: SF_COLORS.muted, marginTop: 4, marginBottom: 14 },
   card: {
@@ -314,7 +345,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   slotSelected: { backgroundColor: "#245FF2", borderColor: "#245FF2" },
+  slotFull: { backgroundColor: "#F1F5F9", borderColor: "#E2E8F0", opacity: 0.65 },
   slotText: { ...SF_TYPE.label, fontSize: 13.5, color: SF_COLORS.text },
+  slotSub: { fontFamily: SF_FONTS.medium, fontSize: 10, color: SF_COLORS.muted, marginTop: 2 },
+  slotFullText: { color: "#94A3B8" },
   help: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 12 },
   summary: {
     backgroundColor: "#EAF0FF",

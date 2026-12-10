@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -11,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
@@ -38,6 +40,9 @@ const statusLabels: Record<string, string> = {
 };
 
 export default function InspectorDashboardScreen({ navigation }: any) {
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
+  const topPad = Math.max(insets.top + 8, 24);
   const [jobs, setJobs] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [userName, setUserName] = useState("Inspector");
@@ -210,10 +215,13 @@ export default function InspectorDashboardScreen({ navigation }: any) {
   return (
     <View style={styles.shell}>
       {tab !== "profile" ? (
-        <View style={styles.appBar}>
+        <View style={[styles.appBar, { paddingTop: topPad }]}>
           <View style={styles.appBarLeft}>
-            <Ionicons name="shield-checkmark" size={22} color={SF_COLORS.blue} />
-            <Text style={styles.appBarTitle}>ShopFlow.</Text>
+            <Image
+              source={require("../../assets/icon.png")}
+              style={{ width: 26, height: 26, borderRadius: 7 }}
+            />
+            <Text style={styles.appBarTitle}>ShopFlow</Text>
           </View>
           <View style={styles.appBarRight}>
             <View style={styles.roleBadge}>
@@ -755,7 +763,12 @@ export default function InspectorDashboardScreen({ navigation }: any) {
       )}
 
       {/* Bottom Tab Bar (matching MechanicDashboardScreen) */}
-      <View style={styles.bottomBar}>
+      <View
+        style={[
+          styles.bottomBar,
+          { height: 60 + bottomPad, paddingBottom: bottomPad },
+        ]}
+      >
         {(
           [
             ["today", "Today", "today", "today-outline"],

@@ -16,6 +16,7 @@ import {
   NavigationContainer,
   createNavigationContainerRef,
 } from "@react-navigation/native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { setSessionExpiredHandler } from "./src/api";
 import { SF_COLORS } from "./src/theme";
@@ -77,9 +78,10 @@ export default function App() {
   }
 
   return (
-    <DialogProvider>
-      <LiveNotificationBanner navigationRef={navigationRef} />
-      <NavigationContainer ref={navigationRef}>
+    <SafeAreaProvider>
+      <DialogProvider>
+        <LiveNotificationBanner navigationRef={navigationRef} />
+        <NavigationContainer ref={navigationRef}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="CustomerShell" component={CustomerShell} />
@@ -113,5 +115,6 @@ export default function App() {
       </Stack.Navigator>
     </NavigationContainer>
     </DialogProvider>
+    </SafeAreaProvider>
   );
 }

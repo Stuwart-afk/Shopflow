@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -119,14 +120,17 @@ export default function LoginScreen({ navigation, route }: any) {
         >
           {/* ── Header ─────────────────────────────────────── */}
           <View style={styles.header}>
-            <Ionicons name="construct" size={26} color="#245FF2" />
+            <Image
+              source={require('../../assets/icon.png')}
+              style={{ width: 32, height: 32, borderRadius: 8 }}
+            />
             <Text style={styles.headerTitle}>ShopFlow</Text>
           </View>
 
           {/* ── Welcome text ───────────────────────────────── */}
           <Text style={styles.welcomeTitle}>Welcome</Text>
           <Text style={styles.welcomeSubtitle}>
-            Sign in to continue to ShopFlow.
+            Sign in to continue to ShopFlow
           </Text>
 
           {/* ── Dark hero card ─────────────────────────────── */}
