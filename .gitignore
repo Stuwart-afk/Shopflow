@@ -26,7 +26,7 @@
 # Environment and secrets
 **/.env
 **/.env.*
-!**/.env.example
+!**/.env
 
 # Logs and local runtime files
 **/*.log
