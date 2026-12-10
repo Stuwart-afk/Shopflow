@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "mobile-xpo",
+    "name": "ShopFlow",
     "slug": "mobile-xpo",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,6 +10,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.shopflow.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -24,6 +25,11 @@
     "plugins": [
       "expo-font",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "d31927a5-2e2b-4a00-820a-0bad4cb54300"
+      }
+    }
   }
 }
