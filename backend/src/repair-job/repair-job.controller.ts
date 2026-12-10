@@ -26,7 +26,12 @@ import {
   UpdateRepairDocumentationDto,
   UpdateRepairStatusDto,
 } from './dto/repair-job.dto.js';
-import { CreateEstimateDto, DecideEstimateDto, DecideEstimateItemDto } from './dto/estimate.dto.js';
+import {
+  CreateEstimateDto,
+  DecideEstimateDto,
+  DecideEstimateItemDto,
+  SubmitEstimateDecisionsDto,
+} from './dto/estimate.dto.js';
 import { RepairJobService } from './repair-job.service.js';
 
 @Controller('repair-jobs')
@@ -206,6 +211,15 @@ export class RepairJobController {
     @Body() dto: DecideEstimateItemDto,
   ) {
     return this.jobs.decideEstimateItem(req.user.userId, id, dto);
+  }
+  @Post(':id/estimate/decisions')
+  @Roles(Role.CUSTOMER)
+  submitEstimateDecisions(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: SubmitEstimateDecisionsDto,
+  ) {
+    return this.jobs.submitEstimateDecisions(req.user.userId, id, dto);
   }
   @Patch(':id/status')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
