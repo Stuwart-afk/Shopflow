@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -85,7 +86,10 @@ export default function RegisterScreen({ navigation }: any) {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.brand}>
-          <Ionicons name="construct-outline" size={25} color="#245FF2" />
+          <Image
+            source={require("../../assets/icon.png")}
+            style={{ width: 26, height: 26, borderRadius: 7 }}
+          />
           <Text style={styles.brandText}>ShopFlow</Text>
           <Text style={styles.code}>CUSTOMER PORTAL</Text>
         </View>
