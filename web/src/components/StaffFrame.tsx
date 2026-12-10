@@ -570,7 +570,7 @@ function BrandMark() {
       alt="ShopFlow logo"
       width={28}
       height={28}
-      className="rounded-lg bg-white p-0.5 object-contain"
+      className="rounded-lg object-cover"
     />
   );
 }
