@@ -141,6 +141,13 @@ export default function RepairJobDetailHub({
 
   const items = useMemo(() => allEstimateItems(job), [job]);
   const revision = useMemo(() => currentEstimateRevision(job), [job]);
+  const lifoRevisions = useMemo(
+    () => [...(job?.estimate?.revisions || [])].reverse(),
+    [job?.estimate?.revisions],
+  );
+  const [expandedStatements, setExpandedStatements] = useState<
+    Record<string, boolean>
+  >({});
   const approvedItems = useMemo(
     () => items.filter((item) => item.decision === "approved"),
     [items],
@@ -698,32 +705,125 @@ export default function RepairJobDetailHub({
                           </div>
                         </div>
 
-                        {(job.estimate.revisions?.length ?? 0) > 1 && (
-                          <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
-                            <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                              Estimate statements
-                            </div>
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              {job.estimate.revisions?.map((rev) => (
-                                <div
-                                  key={rev.id}
-                                  className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs"
+                        {lifoRevisions.length > 0 && (
+                          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                                Estimate statements · Newest first ({lifoRevisions.length})
+                              </div>
+                              {lifoRevisions.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const allOpen = lifoRevisions.every(
+                                      (r, i) =>
+                                        expandedStatements[r.id] ??
+                                        (i === 0 || r.status === "sent"),
+                                    );
+                                    const next: Record<string, boolean> = {};
+                                    for (const r of lifoRevisions) {
+                                      next[r.id] = !allOpen;
+                                    }
+                                    setExpandedStatements(next);
+                                  }}
+                                  className="text-xs font-semibold text-blue-600 hover:underline"
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-bold text-slate-900">
-                                      {rev.revision_number === 1
-                                        ? "Statement #1 · Initial estimate"
-                                        : `Statement #${rev.revision_number} · New proposed findings`}
-                                    </span>
-                                    <span className={statusBadgeClass(rev.status)}>
-                                      {statusLabel(rev.status)}
-                                    </span>
+                                  {lifoRevisions.every(
+                                    (r, i) =>
+                                      expandedStatements[r.id] ??
+                                      (i === 0 || r.status === "sent"),
+                                  )
+                                    ? "Collapse all"
+                                    : "Expand all"}
+                                </button>
+                              )}
+                            </div>
+                            <div className="space-y-2">
+                              {lifoRevisions.map((rev, index) => {
+                                const isOpen =
+                                  expandedStatements[rev.id] ??
+                                  (index === 0 || rev.status === "sent");
+                                const revItems = rev.items || [];
+                                return (
+                                  <div
+                                    key={rev.id}
+                                    className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50/70"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedStatements((prev) => ({
+                                          ...prev,
+                                          [rev.id]: !isOpen,
+                                        }))
+                                      }
+                                      className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs hover:bg-slate-100/70"
+                                    >
+                                      <div>
+                                        <span className="font-bold text-slate-900">
+                                          {rev.revision_number === 1
+                                            ? "Statement #1 · Initial estimate"
+                                            : `Statement #${rev.revision_number} · New proposed findings`}
+                                        </span>
+                                        <span className="ml-2 text-slate-500">
+                                          {revItems.length} item(s) · {formatPeso(rev.total_amount)}
+                                          {index === 0 && lifoRevisions.length > 1
+                                            ? " · Latest"
+                                            : ""}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        <span className={statusBadgeClass(rev.status)}>
+                                          {statusLabel(rev.status)}
+                                        </span>
+                                        <span className="text-slate-400">
+                                          {isOpen ? "▴" : "▾"}
+                                        </span>
+                                      </div>
+                                    </button>
+                                    {isOpen && (
+                                      <div className="divide-y divide-slate-100 border-t border-slate-200 bg-white">
+                                        {revItems.map((item) => (
+                                          <div
+                                            key={item.id}
+                                            className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs"
+                                          >
+                                            <div>
+                                              <div className="font-semibold text-slate-900">
+                                                {item.description}
+                                              </div>
+                                              <div className="text-slate-500">
+                                                {item.item_type} · Qty {item.quantity} ×{" "}
+                                                {formatPeso(item.unit_price)}
+                                                {item.source_label
+                                                  ? ` · ${item.source_label}`
+                                                  : ""}
+                                              </div>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                              <span className="sf-money font-semibold text-slate-800">
+                                                {formatPeso(
+                                                  Number(item.quantity || 0) *
+                                                    Number(item.unit_price || 0),
+                                                )}
+                                              </span>
+                                              <span
+                                                className={statusBadgeClass(
+                                                  item.decision || "pending",
+                                                )}
+                                              >
+                                                {statusLabel(
+                                                  item.decision || "pending",
+                                                )}
+                                              </span>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
-                                  <div className="mt-1 text-slate-600">
-                                    {(rev.items || []).length} item(s) · {formatPeso(rev.total_amount)}
-                                  </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           </div>
                         )}
@@ -733,12 +833,14 @@ export default function RepairJobDetailHub({
                           tone="emerald"
                           empty="No items approved by the customer yet."
                           items={approvedItems}
+                          defaultOpen
                         />
                         <EstimateBucket
                           title={`Pending customer decision (${pendingItems.length})`}
                           tone="amber"
                           empty="No pending items."
                           items={pendingItems}
+                          defaultOpen
                         />
                         <EstimateBucket
                           title={`Rejected · Do not perform (${rejectedItems.length})`}
@@ -1279,12 +1381,30 @@ function EstimateBucket({
   tone,
   empty,
   items,
+  defaultOpen = false,
 }: {
   title: string;
   tone: "emerald" | "amber" | "red" | "slate";
   empty: string;
   items: EstimateItem[];
+  defaultOpen?: boolean;
 }) {
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const [filter, setFilter] = useState("");
+  const isOpen = toggled ?? (defaultOpen && items.length > 0);
+  const bucketTotal = items.reduce(
+    (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+    0,
+  );
+  const query = filter.trim().toLowerCase();
+  const visibleItems = query
+    ? items.filter((item) =>
+        `${item.description || ""} ${item.source_label || ""}`
+          .toLowerCase()
+          .includes(query),
+      )
+    : items;
+
   const borderClass =
     tone === "emerald"
       ? "border-emerald-200 bg-emerald-50/60"
@@ -1295,31 +1415,73 @@ function EstimateBucket({
           : "border-slate-200 bg-slate-50";
 
   return (
-    <div>
-      <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-600">
-        {title}
-      </h3>
-      {items.length === 0 ? (
-        <p className="mt-1.5 text-xs text-slate-400">{empty}</p>
-      ) : (
-        <div className="mt-2 space-y-2">
-          {items.map((item) => (
-            <div key={item.id} className={`rounded-xl border p-3 text-xs ${borderClass}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <b className="text-sm text-slate-900">{item.description}</b>
-                <span className="sf-money font-bold text-slate-900">
-                  {formatPeso(Number(item.quantity || 0) * Number(item.unit_price || 0))}
-                </span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-slate-600">
-                <span>
-                  {item.item_type === "labor" ? "Catalog labor" : "Catalog part"} · Qty{" "}
-                  {item.quantity} · Source: {item.source_label || "Documented requirement"}
-                </span>
-                <span className="font-semibold">{decisionLabel(item.decision)}</span>
-              </div>
-            </div>
-          ))}
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <button
+        type="button"
+        onClick={() => setToggled(!isOpen)}
+        className="flex w-full items-center justify-between gap-3 bg-slate-50/80 px-4 py-2.5 text-left hover:bg-slate-100/80"
+      >
+        <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
+          {title}
+        </h3>
+        <div className="flex items-center gap-2.5">
+          {items.length > 0 && (
+            <span className="sf-money text-xs font-bold text-slate-700">
+              {formatPeso(bucketTotal)}
+            </span>
+          )}
+          <span className="text-xs text-slate-400">{isOpen ? "▴" : "▾"}</span>
+        </div>
+      </button>
+      {isOpen && (
+        <div className="border-t border-slate-100 p-3">
+          {items.length === 0 ? (
+            <p className="text-xs text-slate-400">{empty}</p>
+          ) : (
+            <>
+              {items.length > 5 && (
+                <input
+                  type="text"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder="Filter items..."
+                  className="mb-2.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500"
+                />
+              )}
+              {visibleItems.length === 0 ? (
+                <p className="text-xs text-slate-400">No items match that filter.</p>
+              ) : (
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                  {visibleItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`rounded-xl border p-3 text-xs ${borderClass}`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <b className="text-sm text-slate-900">{item.description}</b>
+                        <span className="sf-money font-bold text-slate-900">
+                          {formatPeso(
+                            Number(item.quantity || 0) *
+                              Number(item.unit_price || 0),
+                          )}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                        <span>
+                          {item.item_type === "labor" ? "Catalog labor" : "Catalog part"} · Qty{" "}
+                          {item.quantity} · Source:{" "}
+                          {item.source_label || "Documented requirement"}
+                        </span>
+                        <span className="font-semibold">
+                          {decisionLabel(item.decision)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>
