@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "../api";
@@ -34,6 +35,9 @@ const PAGE_SIZE = 6;
 const NOTIF_PAGE_SIZE = 8;
 
 export default function MechanicDashboardScreen({ navigation }: any) {
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
+  const topPad = Math.max(insets.top + 8, 24);
   const [tab, setTab] = useState<MechanicTab>("today");
   const [jobFilter, setJobFilter] = useState<JobFilterTab>("active");
   const [search, setSearch] = useState("");
@@ -228,7 +232,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
   return (
     <View style={styles.shell}>
       {tab !== "profile" ? (
-        <View style={styles.appBar}>
+        <View style={[styles.appBar, { paddingTop: topPad }]}>
           <View style={styles.appBarLeft}>
             <Ionicons name="construct" size={22} color={SF_COLORS.blue} />
             <Text style={styles.appBarTitle}>ShopFlow.</Text>
@@ -820,7 +824,12 @@ export default function MechanicDashboardScreen({ navigation }: any) {
       )}
 
       {/* Bottom Tab Bar */}
-      <View style={styles.bottomBar}>
+      <View
+        style={[
+          styles.bottomBar,
+          { height: 60 + bottomPad, paddingBottom: bottomPad },
+        ]}
+      >
         {(
           [
             ["today", "Today", "today", "today-outline"],
