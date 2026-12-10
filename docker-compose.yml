@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: shopflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shopflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shopflow_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-shopflow}
+    volumes:
+      - shopflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shopflow} -d ${POSTGRES_DB:-shopflow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: shopflow-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shopflow}:${POSTGRES_PASSWORD:-shopflow_change_me}@postgres:5432/${POSTGRES_DB:-shopflow}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-replace-with-a-long-random-secret-key}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://stuwart-arc.tailfbd7fe.ts.net:8443,https://stuwart-arc.li-parrotfish.ts.net:8443,http://localhost:3000}
+      SHOPFLOW_METRICS_TOKEN: ${SHOPFLOW_METRICS_TOKEN:-}
+    command: ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
+    ports:
+      - "127.0.0.1:3001:3001"
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://stuwart-arc.tailfbd7fe.ts.net:10000}
+    container_name: shopflow-web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  shopflow_pgdata:
