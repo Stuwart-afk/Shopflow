@@ -1,3 +1,4 @@
+import { WorkshopCalendar } from './workshop-calendar.js';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import {
@@ -5,9 +6,7 @@ import {
   assertConcurrentCapacityAvailable,
   assertVehicleHasNoConflict,
   assertWithinOperatingHours,
-  computeAppointmentEndAt,
   computeBookableDates,
-  computeDailySlotsAvailability,
   detectOverloadedAppointmentIds,
   getWorkshopDateKeyBounds,
   getWorkshopDayBounds,
@@ -22,21 +21,35 @@ describe('AppointmentDomain (DDD Business Rules)', () => {
       { id: 'a', start_at: at(9), end_at: at(10) },
       { id: 'b', start_at: at(10), end_at: at(11) },
     ];
-    const firstSlot = () => computeDailySlotsAvailability({
-      dayStart,
-      hours: { open_time: '09:00', close_time: '17:00', capacity: 2, is_closed: false },
-      closedDay: null,
-      durationMinutes: 120,
-      bookedAppointments: visits,
-      todayActiveJobs: [],
-      isTargetToday: false,
-      nowMs: +dayStart,
-    }).slots[0];
+    const calendar = new WorkshopCalendar(
+      [
+        {
+          day_of_week: 1,
+          open_time: '09:00',
+          close_time: '17:00',
+          capacity: 2,
+          is_closed: false,
+        },
+      ],
+      [],
+    );
+    const firstSlot = () => {
+      const remaining = calendar.remaining(
+        calendar.reserve(at(9), 120),
+        visits,
+      );
+      return { remaining, isFull: !remaining };
+    };
     expect(firstSlot()).toMatchObject({ remaining: 1, isFull: false });
-    const overloaded = () => detectOverloadedAppointmentIds({
-      capacity: 2, todayActiveJobCount: 0,
-      upcomingConfirmedAppointments: [...visits, { id: 'c', start_at: at(9), end_at: at(11) }],
-    });
+    const overloaded = () =>
+      detectOverloadedAppointmentIds({
+        capacity: 2,
+        todayActiveJobCount: 0,
+        upcomingConfirmedAppointments: [
+          ...visits,
+          { id: 'c', start_at: at(9), end_at: at(11) },
+        ],
+      });
     expect(overloaded()).toEqual([]);
     visits[1].start_at = at(9.5);
     expect(firstSlot()).toMatchObject({ remaining: 0, isFull: true });
@@ -135,30 +148,24 @@ describe('AppointmentDomain (DDD Business Rules)', () => {
     const { dayStart } = getWorkshopDateKeyBounds('2026-12-10', 'Asia/Manila');
     const nineAm = new Date('2026-12-10T01:00:00.000Z'); // 09:00 Manila
     const tenAm = new Date('2026-12-10T02:00:00.000Z'); // 10:00 Manila
-    const result = computeDailySlotsAvailability({
-      dayStart,
-      hours: {
-        open_time: '08:00',
-        close_time: '12:00',
-        is_closed: false,
-        capacity: 2,
-      },
-      closedDay: null,
-      durationMinutes: 60,
-      confirmedAppointments: [{ start_at: nineAm, end_at: tenAm }],
-      todayActiveJobs: [{ appointment: null }],
-      isTargetToday: true,
-      nowMs: new Date('2026-12-10T00:15:00.000Z').getTime(), // 08:15 Manila
-    });
-
-    const slot0800 = result.slots.find((s) => s.time === '08:00');
-    const slot0900 = result.slots.find((s) => s.time === '09:00');
-    const slot1000 = result.slots.find((s) => s.time === '10:00');
-    expect(slot0800?.isPast).toBe(true);
-    expect(slot0900?.isFull).toBe(true);
-    expect(slot0900?.remaining).toBe(0);
-    expect(slot1000?.isFull).toBe(false);
-    expect(slot1000?.remaining).toBe(1);
+    const calendar = new WorkshopCalendar(
+      [
+        {
+          day_of_week: 4,
+          open_time: '08:00',
+          close_time: '12:00',
+          capacity: 2,
+          is_closed: false,
+        },
+      ],
+      [],
+    );
+    const visits = [
+      { start_at: nineAm, end_at: tenAm },
+      { start_at: dayStart, end_at: new Date(+dayStart + 12 * 3600000) },
+    ];
+    expect(calendar.remaining(calendar.reserve(nineAm, 60), visits)).toBe(0);
+    expect(calendar.remaining(calendar.reserve(tenAm, 60), visits)).toBe(1);
   });
 
   it('enforces valid appointment status transitions including no_show', () => {
@@ -179,35 +186,14 @@ describe('AppointmentDomain (DDD Business Rules)', () => {
     );
   });
 
-  it('caps multi-day service duration to closing time so full-day slots remain bookable', () => {
-    const { dayStart } = getWorkshopDateKeyBounds('2026-12-10', 'Asia/Manila');
-    const hours = {
-      open_time: '08:00',
-      close_time: '17:00',
-      is_closed: false,
-      capacity: 4,
-    };
-    const startAt = new Date('2026-12-10T00:00:00.000Z'); // 08:00 Manila
-    const endAt = computeAppointmentEndAt({
-      startAt,
-      durationMinutes: 720, // 12 hours > 9 hour shift
-      hours,
-      timeZone: 'Asia/Manila',
-    });
-    expect(endAt.toISOString()).toBe('2026-12-10T09:00:00.000Z'); // 17:00 Manila
-
-    const availability = computeDailySlotsAvailability({
-      dayStart,
-      hours,
-      closedDay: null,
-      durationMinutes: 720,
-      bookedAppointments: [],
-      todayActiveJobs: [],
-      isTargetToday: false,
-      nowMs: new Date('2026-12-09T00:00:00.000Z').getTime(),
-    });
-    expect(availability.slots.length).toBeGreaterThan(0);
-    expect(availability.slots[0]?.endAt).toBe('2026-12-10T09:00:00.000Z');
+  it('reserves all working hours of a long visit and skips holidays', () => {
+    const calendar = new WorkshopCalendar(
+      [],
+      [{ date: new Date('2026-12-11T00:00:00+08:00') }],
+    );
+    const parts = calendar.reserve(new Date('2026-12-10T08:00:00+08:00'), 720);
+    expect(parts).toHaveLength(2);
+    expect(parts[1].end_at.toISOString()).toBe('2026-12-12T03:00:00.000Z');
   });
 
   it('computes bookable dates in workshop timezone and detects capacity overload', () => {
