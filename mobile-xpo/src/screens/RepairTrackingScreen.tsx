@@ -257,6 +257,21 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
                   </View>
                 ) : null}
 
+                {job.completion_source && job.completion_source !== "closed" && (
+                  <View style={styles.docBox}>
+                    <Text style={styles.label}>ESTIMATED COMPLETION / MANILA TIME</Text>
+                    <Text style={styles.docText}>
+                      {job.estimated_completion_at
+                        ? new Date(job.estimated_completion_at).toLocaleString("en-PH", {timeZone:"Asia/Manila",dateStyle:"medium",timeStyle:"short"})
+                        : job.status==="on_hold" ? "Paused until work resumes" : "Waiting for a workshop update"}
+                    </Text>
+                    <Text style={styles.muted}>
+                      {job.estimated_completion_at && new Date(job.estimated_completion_at) < new Date()
+                        ? "This estimate has passed. Please check with the workshop."
+                        : "Timing may change. Wait for the pickup notification before collecting your vehicle."}
+                    </Text>
+                  </View>
+                )}
                 <RepairTimeline status={job.status} history={job.status_history} />
 
                 {job.inspection_findings ? (
