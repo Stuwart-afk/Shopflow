@@ -58,8 +58,8 @@ export default function BookingConfirmationScreen({ route, navigation }: any) {
           </View>
           <Text style={styles.bannerTitle}>
             {isConfirmed
-              ? `See you on ${date.toLocaleDateString("en-US", { weekday: "long" })}.`
-              : `Requested for ${date.toLocaleDateString("en-US", {
+              ? `See you on ${date.toLocaleDateString("en-US", { timeZone:"Asia/Manila", weekday: "long" })}.`
+              : `Requested for ${date.toLocaleDateString("en-US", { timeZone:"Asia/Manila",
                   weekday: "long",
                   month: "short",
                   day: "numeric",
@@ -78,7 +78,7 @@ export default function BookingConfirmationScreen({ route, navigation }: any) {
           <Text style={styles.cardTitle}>Request summary</Text>
           <Row
             label="Requested date"
-            value={date.toLocaleDateString("en-US", {
+            value={date.toLocaleDateString("en-US", { timeZone:"Asia/Manila",
               weekday: "long",
               day: "numeric",
               month: "short",
@@ -87,7 +87,7 @@ export default function BookingConfirmationScreen({ route, navigation }: any) {
           />
           <Row
             label="Requested time"
-            value={date.toLocaleTimeString("en-US", {
+            value={date.toLocaleTimeString("en-US", { timeZone:"Asia/Manila",
               hour: "numeric",
               minute: "2-digit",
             })}
