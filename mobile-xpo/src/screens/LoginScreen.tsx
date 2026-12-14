@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -30,13 +30,9 @@ export default function LoginScreen({ navigation, route }: any) {
   const [password, setPassword] = useState('');
   const [obscurePassword, setObscurePassword] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-
-  useEffect(() => {
-    if (route?.params?.expired) {
-      setErrorMessage('Your session expired. Please sign in again.');
-    }
-  }, [route?.params?.expired]);
+  const [errorMessage, setErrorMessage] = useState(
+    route?.params?.expired ? 'Your session expired. Please sign in again.' : '',
+  );
   const [forgotMode, setForgotMode] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [resetToken, setResetToken] = useState('');
@@ -253,7 +249,7 @@ export default function LoginScreen({ navigation, route }: any) {
             onPress={() => navigation.navigate('Register')}
           >
             <Text style={styles.createAccountGray}>
-              Don't have an account?{'  '}
+              Don&apos;t have an account?{'  '}
             </Text>
             <Text style={styles.createAccountBlue}>Create now.</Text>
           </TouchableOpacity>
