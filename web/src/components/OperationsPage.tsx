@@ -911,7 +911,7 @@ export default function OperationsPage({
                         {a.status === "requested" && (
                           <button
                             onClick={() =>
-                              action(() => staffApi.confirmAppointment(a.id))
+                              action(() => staffApi.confirmAppointment(a.id,a.updated_at))
                             }
                             className="sf-primary rounded px-2.5 py-1.5 text-xs font-bold"
                           >
@@ -919,20 +919,20 @@ export default function OperationsPage({
                           </button>
                         )}
                         {a.status === "confirmed" &&
-                          new Date(a.start_at) <= new Date() && (
+                          !a.repair_job && new Date(a.no_show_after || a.start_at) <= new Date() && (
                             <button
                               onClick={() =>
-                                action(() => staffApi.markAppointmentNoShow(a.id))
+                                action(() => staffApi.markAppointmentNoShow(a.id,undefined,a.updated_at))
                               }
                               className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                             >
                               No-show
                             </button>
                           )}
-                        {["requested", "confirmed"].includes(a.status) && (
+                        {["requested", "confirmed"].includes(a.status) && !a.repair_job && (
                           <button
                             onClick={() =>
-                              action(() => staffApi.cancelAppointment(a.id))
+                              action(() => staffApi.cancelAppointment(a.id,undefined,a.updated_at))
                             }
                             className="rounded border border-slate-200 px-2.5 py-1.5 text-xs"
                           >
