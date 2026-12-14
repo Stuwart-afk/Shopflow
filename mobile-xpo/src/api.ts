@@ -123,6 +123,13 @@ export const api = {
     });
     return response.data ?? { operating_hours: [], closed_days: [] };
   },
+  async getBookableDates(days = 21) {
+    const response = await client.get("/appointments/bookable-dates", {
+      params: { days },
+      headers: await authHeaders(),
+    });
+    return Array.isArray(response.data) ? response.data : [];
+  },
   async getAppointmentAvailability(params: {
     date: string;
     durationMinutes: number;
@@ -187,8 +194,16 @@ export const api = {
     );
     return response.data;
   },
-  async decideEstimateItem(id: string, revision_item_id: string, decision: "approved" | "rejected" | "deferred") {
-    const response = await client.post(`/repair-jobs/${id}/estimate/item-decision`, { revision_item_id, decision }, { headers: await authHeaders() });
+  async decideEstimateItem(
+    id: string,
+    revision_item_id: string,
+    decision: "approved" | "rejected" | "deferred",
+  ) {
+    const response = await client.post(
+      `/repair-jobs/${id}/estimate/item-decision`,
+      { revision_item_id, decision },
+      { headers: await authHeaders() },
+    );
     return response.data;
   },
   async submitEstimateDecisions(
@@ -255,9 +270,12 @@ export const api = {
     return response.data;
   },
   async getQualityInspectionContext(id: string) {
-    const response = await client.get(`/repair-jobs/${id}/quality-inspections`, {
-      headers: await authHeaders(),
-    });
+    const response = await client.get(
+      `/repair-jobs/${id}/quality-inspections`,
+      {
+        headers: await authHeaders(),
+      },
+    );
     return response.data;
   },
   async startQualityInspection(id: string) {
