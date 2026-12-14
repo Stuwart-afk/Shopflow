@@ -1,10 +1,14 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import {
+  assertAppointmentTransition,
   assertConcurrentCapacityAvailable,
   assertVehicleHasNoConflict,
   assertWithinOperatingHours,
+  computeAppointmentEndAt,
+  computeBookableDates,
   computeDailySlotsAvailability,
+  detectOverloadedAppointmentIds,
   getWorkshopDateKeyBounds,
   getWorkshopDayBounds,
   getWorkshopTimeParts,
@@ -29,7 +33,13 @@ describe('AppointmentDomain (DDD Business Rules)', () => {
     const hours = { open_time: '08:00', close_time: '17:00', is_closed: false };
 
     expect(() =>
-      assertWithinOperatingHours(startAt, endAt, hours, { id: 'closed-1' }, 'Asia/Manila'),
+      assertWithinOperatingHours(
+        startAt,
+        endAt,
+        hours,
+        { id: 'closed-1' },
+        'Asia/Manila',
+      ),
     ).toThrow(BadRequestException);
 
     const lateEnd = new Date('2026-12-10T09:30:00.000Z'); // 17:30 Manila
@@ -99,7 +109,12 @@ describe('AppointmentDomain (DDD Business Rules)', () => {
     const tenAm = new Date('2026-12-10T02:00:00.000Z'); // 10:00 Manila
     const result = computeDailySlotsAvailability({
       dayStart,
-      hours: { open_time: '08:00', close_time: '12:00', is_closed: false, capacity: 2 },
+      hours: {
+        open_time: '08:00',
+        close_time: '12:00',
+        is_closed: false,
+        capacity: 2,
+      },
       closedDay: null,
       durationMinutes: 60,
       confirmedAppointments: [{ start_at: nineAm, end_at: tenAm }],
@@ -116,5 +131,98 @@ describe('AppointmentDomain (DDD Business Rules)', () => {
     expect(slot0900?.remaining).toBe(0);
     expect(slot1000?.isFull).toBe(false);
     expect(slot1000?.remaining).toBe(1);
+  });
+
+  it('enforces valid appointment status transitions including no_show', () => {
+    expect(() =>
+      assertAppointmentTransition('confirmed', 'no_show'),
+    ).not.toThrow();
+    expect(() =>
+      assertAppointmentTransition('requested', 'confirmed'),
+    ).not.toThrow();
+    expect(() => assertAppointmentTransition('requested', 'no_show')).toThrow(
+      BadRequestException,
+    );
+    expect(() =>
+      assertAppointmentTransition('checked_in', 'cancelled'),
+    ).toThrow(BadRequestException);
+    expect(() => assertAppointmentTransition('no_show', 'confirmed')).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('caps multi-day service duration to closing time so full-day slots remain bookable', () => {
+    const { dayStart } = getWorkshopDateKeyBounds('2026-12-10', 'Asia/Manila');
+    const hours = {
+      open_time: '08:00',
+      close_time: '17:00',
+      is_closed: false,
+      capacity: 4,
+    };
+    const startAt = new Date('2026-12-10T00:00:00.000Z'); // 08:00 Manila
+    const endAt = computeAppointmentEndAt({
+      startAt,
+      durationMinutes: 720, // 12 hours > 9 hour shift
+      hours,
+      timeZone: 'Asia/Manila',
+    });
+    expect(endAt.toISOString()).toBe('2026-12-10T09:00:00.000Z'); // 17:00 Manila
+
+    const availability = computeDailySlotsAvailability({
+      dayStart,
+      hours,
+      closedDay: null,
+      durationMinutes: 720,
+      bookedAppointments: [],
+      todayActiveJobs: [],
+      isTargetToday: false,
+      nowMs: new Date('2026-12-09T00:00:00.000Z').getTime(),
+    });
+    expect(availability.slots.length).toBeGreaterThan(0);
+    expect(availability.slots[0]?.endAt).toBe('2026-12-10T09:00:00.000Z');
+  });
+
+  it('computes bookable dates in workshop timezone and detects capacity overload', () => {
+    const dates = computeBookableDates({
+      operatingHours: [
+        {
+          day_of_week: 0,
+          open_time: '08:00',
+          close_time: '17:00',
+          is_closed: true,
+          capacity: 0,
+        },
+      ],
+      closedDays: [
+        { date: new Date('2026-12-11T00:00:00.000Z'), reason: 'Holiday' },
+      ],
+      days: 3,
+      now: new Date('2026-12-10T01:00:00.000Z'), // 09:00 Manila
+      timeZone: 'Asia/Manila',
+    });
+    expect(dates).toHaveLength(3);
+    expect(dates[0]?.date).toBe('2026-12-10');
+    expect(dates[0]?.isClosed).toBe(false);
+    expect(dates[1]?.date).toBe('2026-12-11');
+    expect(dates[1]?.isClosed).toBe(true);
+    expect(dates[1]?.closedReason).toBe('Holiday');
+
+    const overloaded = detectOverloadedAppointmentIds({
+      capacity: 4,
+      todayActiveJobCount: 3,
+      upcomingConfirmedAppointments: [
+        {
+          id: 'appt-1',
+          start_at: new Date('2026-12-10T01:00:00.000Z'),
+          end_at: new Date('2026-12-10T02:00:00.000Z'),
+        },
+        {
+          id: 'appt-2',
+          start_at: new Date('2026-12-10T01:00:00.000Z'),
+          end_at: new Date('2026-12-10T02:00:00.000Z'),
+        },
+      ],
+    });
+    expect(overloaded).toEqual(['appt-1', 'appt-2']);
   });
 });
