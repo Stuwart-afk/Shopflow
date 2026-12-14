@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,6 +25,7 @@ export default function ProfileScreen({ navigation }: any) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
 
+  const showAlert = dialog.alert;
   const load = useCallback(async () => {
     try {
       const result = await api.getProfile();
@@ -34,11 +34,11 @@ export default function ProfileScreen({ navigation }: any) {
       setEmail(result?.email || '');
       setPhone(result?.phone || '');
     } catch {
-      dialog.alert({ title: 'Unable to load profile', message: 'Please try again.', tone: 'danger' });
+      showAlert({ title: 'Unable to load profile', message: 'Please try again.', tone: 'danger' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showAlert]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
