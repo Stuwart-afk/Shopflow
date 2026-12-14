@@ -17,6 +17,7 @@ function nextOpenWeekdayAt(hour: number, minute = 0, daysAhead = 3) {
 
 function bookedBays(start: Date, count: number) {
   return Array.from({ length: count }, () => ({
+    service: { estimated_duration_minutes: 60 },
     start_at: start,
     end_at: new Date(+start + 3_600_000),
   }));
@@ -40,6 +41,22 @@ describe('AppointmentService', () => {
       auditLog: { create: vi.fn() },
       notification: { create: vi.fn() },
     };
+    prisma.$transaction = vi.fn((fn) => fn(prisma));
+    prisma.$executeRaw = vi.fn();
+    prisma.repairJob = { findFirst: vi.fn().mockResolvedValue(null) };
+    prisma.operatingHour.findMany = vi.fn(async () => {
+      const row = await prisma.operatingHour.findUnique();
+      return row
+        ? Array.from({ length: 7 }, (_, day_of_week) => ({
+            ...row,
+            day_of_week,
+          }))
+        : [];
+    });
+    prisma.closedDay.findMany = vi.fn(async () => {
+      const row = await prisma.closedDay.findFirst();
+      return row ? [{ ...row, date: nextOpenWeekdayAt(10) }] : [];
+    });
     const realtime: any = { emit: vi.fn() };
     const notifications: any = {
       notifyUser: vi.fn(),
@@ -165,7 +182,9 @@ describe('AppointmentService', () => {
     });
     prisma.closedDay.findFirst.mockResolvedValue(null);
     prisma.appointment.findMany.mockResolvedValue(bookedBays(startAt, 1));
-    prisma.appointment.findFirst.mockResolvedValue({ id: 'existing-appt' });
+    prisma.appointment.findMany.mockResolvedValue(
+      bookedBays(startAt, 1).map((a) => ({ ...a, vehicle_id: 'veh-1' })),
+    );
 
     await expect(
       service.create('user-1', {
