@@ -285,6 +285,28 @@ export function getWorkshopDateKeyBounds(
   };
 }
 
+// End events precede starts at the same instant so bays can be reused.
+export function peakBookedBays(
+  bookings: Array<{ start_at: Date; end_at: Date }>,
+  start: Date,
+  end: Date,
+): number {
+  const events: [number, number][] = [];
+  for (const booking of bookings) {
+    const from = Math.max(+start, +booking.start_at);
+    const to = Math.min(+end, +booking.end_at);
+    if (from < to) events.push([from, 1], [to, -1]);
+  }
+  events.sort(([a, x], [b, y]) => a - b || x - y);
+  let occupied = 0;
+  let peak = 0;
+  for (const [, change] of events) {
+    occupied += change;
+    peak = Math.max(peak, occupied);
+  }
+  return peak;
+}
+
 export function computeDailySlotsAvailability(params: {
   dayStart: Date;
   hours: {
@@ -346,9 +368,7 @@ export function computeDailySlotsAvailability(params: {
     const slotEnd = isFullDayIntake
       ? new Date(dayStart.getTime() + closeMinutes * 60_000)
       : new Date(slotStart.getTime() + slotDuration * 60_000);
-    const overlappingBookedCount = bookedAppointments.filter(
-      (a) => new Date(a.start_at) < slotEnd && new Date(a.end_at) > slotStart,
-    ).length;
+    const overlappingBookedCount = peakBookedBays(bookedAppointments, slotStart, slotEnd);
     const extraTodayActiveCount = isTargetToday
       ? todayActiveJobs.filter((job) => {
           const appt = job.appointment;
@@ -467,10 +487,7 @@ export function detectOverloadedAppointmentIds(params: {
   for (const target of params.upcomingConfirmedAppointments) {
     const start = new Date(target.start_at);
     const end = new Date(target.end_at);
-    const overlappingConfirmed = params.upcomingConfirmedAppointments.filter(
-      (other) =>
-        new Date(other.start_at) < end && new Date(other.end_at) > start,
-    ).length;
+    const overlappingConfirmed = peakBookedBays(params.upcomingConfirmedAppointments, start, end);
     if (params.todayActiveJobCount + overlappingConfirmed > params.capacity) {
       overloaded.add(target.id);
     }
