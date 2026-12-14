@@ -5,6 +5,7 @@ export const STATUS_LABELS: Record<string, string> = {
   confirmed: "Confirmed",
   cancelled: "Cancelled",
   no_show: "No-show",
+  expired: "Expired",
   received: "Received",
   inspection: "Inspection",
   awaiting_approval: "Awaiting approval",
@@ -58,6 +59,7 @@ export function statusBadgeClass(status?: string | null): string {
     case "sent":
       return "sf-status sf-status-warning";
     case "cancelled":
+    case "expired":
     case "no_show":
     case "rejected":
     case "failed":
