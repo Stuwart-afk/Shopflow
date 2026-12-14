@@ -239,7 +239,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
                 </Text>
               )}
               <Text style={styles.help}>
-                Preferred drop-off time only — actual completion depends on
+                Manila time. Contact the workshop for short-notice bookings. Preferred drop-off time only — actual completion depends on
                 inspection and your estimate approval. The workshop checks
                 capacity and vehicle conflicts before confirming.
               </Text>
