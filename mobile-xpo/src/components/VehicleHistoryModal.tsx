@@ -20,21 +20,23 @@ type Props = {
   onClose: () => void;
 };
 
-export default function VehicleHistoryModal({
+export default function VehicleHistoryModal(props: Props) {
+  return props.visible ? <HistoryContent key={props.vehicleId} {...props} /> : null;
+}
+
+function HistoryContent({
   visible,
   vehicleId,
   vehicleTitle,
   onClose,
 }: Props) {
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(vehicleId));
   const [error, setError] = useState("");
   const [vehicle, setVehicle] = useState<any>(null);
 
   useEffect(() => {
     if (!visible || !vehicleId) return;
     let cancelled = false;
-    setLoading(true);
-    setError("");
     api
       .getVehicleHistory({ vehicleId })
       .then((res) => {
