@@ -18,24 +18,23 @@ import { authStorage } from '../lib/authStorage';
 import { formatPeso, SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from '../theme';
 
 
-// ── Your wrench logo as SVG XML ────────────────────────────────
-const LOGO_SVG = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"
-    stroke="#245FF2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>`;
-
 export default function HomeScreen({ navigation }: any) {
   const [userName, setUserName] = useState('Customer');
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [activeJob, setActiveJob] = useState<any>(null);
   const [upcomingAppointment, setUpcomingAppointment] = useState<any>(null);
   const [bookingSettings, setBookingSettings] = useState<{
-    operating_hours?: Array<{ day_of_week: number; open_time: string; close_time: string; is_closed: boolean }>;
-    closed_days?: Array<{ date: string; reason?: string | null }>;
+    operating_hours?: { day_of_week: number; open_time: string; close_time: string; is_closed: boolean }[];
+    closed_days?: { date: string; reason?: string | null }[];
   } | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
+
+  const handleLogout = useCallback(async () => {
+    await authStorage.clearSession();
+    navigation.replace('Login');
+  }, [navigation]);
 
   const loadData = useCallback(async (silent = false) => {
     try {
@@ -96,7 +95,7 @@ export default function HomeScreen({ navigation }: any) {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [handleLogout]);
 
   useFocusEffect(
     useCallback(() => {
@@ -117,10 +116,7 @@ export default function HomeScreen({ navigation }: any) {
   );
 
   // ── Logout ───────────────────────────────────────────────────
-  const handleLogout = async () => {
-    await authStorage.clearSession();
-    navigation.replace('Login');
-  };
+
 
   // ── Helpers ──────────────────────────────────────────────────
   const getGreeting = () => {
