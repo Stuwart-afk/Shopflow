@@ -158,7 +158,7 @@ export default function OperatingHoursPage() {
     const [endH, endM] = row.close_time.split(":").map(Number);
     for (let mins = startH * 60 + startM; mins < endH * 60 + endM; mins += 60) {
       const time = `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
-      result.push({ time, text: `${row.capacity} of ${row.capacity} bays` });
+      result.push({ time, text: `Up to ${row.capacity} concurrent services` });
     }
     return result;
   }, [openRow]);
@@ -329,7 +329,7 @@ export default function OperatingHoursPage() {
               <label className="mt-4 block text-xs font-bold text-slate-500">
                 CONCURRENT SERVICE CAPACITY
                 <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
-                  {openRow.capacity} service bays
+                  {openRow.capacity} concurrent services
                 </div>
               </label>
               <label className="mt-4 block text-xs font-bold text-slate-500">
@@ -363,7 +363,7 @@ export default function OperatingHoursPage() {
                 </div>
               ))}
               <p className="mt-4 text-xs leading-5 text-slate-500">
-                Preview uses Monday&apos;s published hours and capacity. Closed dates
+                Preview shows Monday&apos;s capacity before bookings. Closed dates
                 override the weekly schedule.
               </p>
             </section>
