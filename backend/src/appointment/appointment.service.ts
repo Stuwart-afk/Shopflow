@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -13,20 +14,28 @@ import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
 import { CreateStaffAppointmentDto } from './dto/create-staff-appointment.dto.js';
 import { RescheduleAppointmentDto } from './dto/reschedule-appointment.dto.js';
 import {
+  assertAppointmentTransition,
   assertConcurrentCapacityAvailable,
   assertVehicleHasNoConflict,
   assertWithinOperatingHours,
+  BOOKABLE_APPOINTMENT_STATUSES,
+  computeAppointmentEndAt,
+  computeBookableDates,
   computeDailySlotsAvailability,
+  detectOverloadedAppointmentIds,
   getWorkshopDateKeyBounds,
   getWorkshopDayBounds,
   getWorkshopTimeParts,
+  resolveOperatingHours,
 } from './appointment.domain.js';
 
-const BOOKABLE_STATUSES = ['requested', 'confirmed'];
+const BOOKABLE_STATUSES: string[] = [...BOOKABLE_APPOINTMENT_STATUSES];
 const CUSTOMER_CHANGE_CUTOFF_MS = 2 * 60 * 60 * 1000;
 
 @Injectable()
 export class AppointmentService {
+  private readonly logger = new Logger(AppointmentService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly realtime?: RealtimeService,
@@ -57,16 +66,75 @@ export class AppointmentService {
     message: string,
     emailSubject?: string,
   ) {
-    if (this.notifications) {
-      await this.notifications.notifyUser(userId, type, message, {
-        emailSubject,
-        pushTitle: emailSubject ?? 'ShopFlow Appointment Update',
+    try {
+      if (this.notifications) {
+        await this.notifications.notifyUser(userId, type, message, {
+          emailSubject,
+          pushTitle: emailSubject ?? 'ShopFlow Appointment Update',
+        });
+        return;
+      }
+      await this.prisma.notification.create({
+        data: { user_id: userId, type, message },
       });
-      return;
+    } catch (error) {
+      this.logger.warn(
+        `Non-fatal customer notification failure (${type}): ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
-    await this.prisma.notification.create({
-      data: { user_id: userId, type, message },
+  }
+
+  private notifyRolesSafe(
+    roles: string[],
+    type: string,
+    message: string,
+    subject: string,
+  ) {
+    if (!this.notifications) return;
+    void Promise.resolve(
+      this.notifications.notifyRoles(roles, type, message, subject),
+    ).catch((error) => {
+      this.logger.warn(
+        `Non-fatal role notification failure (${type}): ${error instanceof Error ? error.message : String(error)}`,
+      );
     });
+  }
+
+  private async acquireDayBookingLock(db: any, dateKey: string) {
+    if (typeof db.$executeRaw === 'function') {
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`appt:${dateKey}`}))`;
+    }
+  }
+
+  private async resolveSelectedServices(
+    serviceId: string,
+    serviceIds?: string[],
+  ) {
+    const requestedServiceIds = Array.from(
+      new Set([serviceId, ...(serviceIds ?? [])]),
+    );
+    const services = await this.prisma.service.findMany({
+      where: { id: { in: requestedServiceIds } },
+    });
+    if (
+      services.length !== requestedServiceIds.length ||
+      services.some((item) => !item.is_active)
+    ) {
+      throw new BadRequestException('Selected service is unavailable');
+    }
+    const serviceById = new Map(services.map((item) => [item.id, item]));
+    const selectedServices = requestedServiceIds.map((id) =>
+      serviceById.get(id)!,
+    );
+    const totalDuration = selectedServices.reduce(
+      (total, item) => total + item.estimated_duration_minutes,
+      0,
+    );
+    return {
+      selectedServices,
+      primaryService: selectedServices[0],
+      totalDuration,
+    };
   }
 
   private async runInTransaction<T>(fn: (db: any) => Promise<T>): Promise<T> {
@@ -84,6 +152,7 @@ export class AppointmentService {
     db: any = this.prisma,
   ) {
     const startParts = getWorkshopTimeParts(startAt);
+    await this.acquireDayBookingLock(db, startParts.dateKey);
     const todayParts = getWorkshopTimeParts(new Date());
     const isTargetToday = startParts.dateKey === todayParts.dateKey;
     const { dayStart, dayEnd } = getWorkshopDayBounds(startAt);
@@ -98,40 +167,44 @@ export class AppointmentService {
     ]);
     assertWithinOperatingHours(startAt, endAt, hours, closedDay);
 
-    if (hours) {
-      const where: any = {
-        status: 'confirmed',
-        start_at: { lt: endAt },
-        end_at: { gt: startAt },
-      };
-      if (excludeAppointmentId) where.id = { not: excludeAppointmentId };
-      const overlappingConfirmedCount = await db.appointment.count({ where });
-      const todayActiveJobCount =
-        isTargetToday && typeof db.repairJob?.count === 'function'
-          ? await db.repairJob.count({
-              where: {
-                status: {
-                  notIn: ['ready_for_pickup', 'delivered', 'cancelled'],
-                },
-                appointment: {
-                  is: {
-                    NOT: {
-                      status: 'confirmed',
-                      start_at: { lt: endAt },
-                      end_at: { gt: startAt },
+    const effectiveHours = resolveOperatingHours(hours);
+    const where: any = {
+      status: { in: BOOKABLE_STATUSES },
+      start_at: { lt: endAt },
+      end_at: { gt: startAt },
+    };
+    if (excludeAppointmentId) where.id = { not: excludeAppointmentId };
+    const overlappingBookedCount = await db.appointment.count({ where });
+    const todayActiveJobCount =
+      isTargetToday && typeof db.repairJob?.count === 'function'
+        ? await db.repairJob.count({
+            where: {
+              status: {
+                notIn: ['ready_for_pickup', 'delivered', 'cancelled'],
+              },
+              OR: [
+                { appointment_id: null },
+                {
+                  appointment: {
+                    is: {
+                      NOT: {
+                        status: { in: BOOKABLE_STATUSES },
+                        start_at: { lt: endAt },
+                        end_at: { gt: startAt },
+                      },
                     },
                   },
                 },
-              },
-            })
-          : 0;
-      assertConcurrentCapacityAvailable({
-        capacity: hours.capacity,
-        overlappingConfirmedCount,
-        todayActiveJobCount,
-        isTargetToday,
-      });
-    }
+              ],
+            },
+          })
+        : 0;
+    assertConcurrentCapacityAvailable({
+      capacity: effectiveHours.capacity,
+      overlappingBookedCount,
+      todayActiveJobCount,
+      isTargetToday,
+    });
 
     if (vehicleId) {
       const [activeRepairJob, overlappingAppointment] = await Promise.all([
@@ -146,7 +219,9 @@ export class AppointmentService {
           : null,
         db.appointment.findFirst({
           where: {
-            ...(excludeAppointmentId ? { id: { not: excludeAppointmentId } } : {}),
+            ...(excludeAppointmentId
+              ? { id: { not: excludeAppointmentId } }
+              : {}),
             vehicle_id: vehicleId,
             status: { in: BOOKABLE_STATUSES },
             start_at: { lt: endAt },
@@ -181,7 +256,7 @@ export class AppointmentService {
       getWorkshopDateKeyBounds(targetDateKey);
     const isTargetToday = dateKey === todayParts.dateKey;
 
-    const [hours, closedDay, confirmedAppointments, todayActiveJobs] =
+    const [hours, closedDay, bookedAppointments, todayActiveJobs] =
       await Promise.all([
         this.prisma.operatingHour.findUnique({
           where: { day_of_week: dayOfWeek },
@@ -191,7 +266,7 @@ export class AppointmentService {
         }),
         this.prisma.appointment.findMany({
           where: {
-            status: 'confirmed',
+            status: { in: BOOKABLE_STATUSES },
             start_at: { lt: dayEnd },
             end_at: { gt: dayStart },
             ...(params.excludeAppointmentId
@@ -200,7 +275,8 @@ export class AppointmentService {
           },
           select: { start_at: true, end_at: true },
         }),
-        isTargetToday && typeof (this.prisma as any).repairJob?.findMany === 'function'
+        isTargetToday &&
+        typeof (this.prisma as any).repairJob?.findMany === 'function'
           ? this.prisma.repairJob.findMany({
               where: {
                 status: {
@@ -221,11 +297,27 @@ export class AppointmentService {
       hours,
       closedDay,
       durationMinutes: params.durationMinutes ?? 60,
-      confirmedAppointments,
+      bookedAppointments,
       todayActiveJobs,
       isTargetToday,
     });
     return { date: dateKey, ...computed };
+  }
+
+  async getBookableDates(days = 14) {
+    const todayParts = getWorkshopTimeParts(new Date());
+    const { dayStart } = getWorkshopDateKeyBounds(todayParts.dateKey);
+    const [operatingHours, closedDays] = await Promise.all([
+      this.prisma.operatingHour.findMany(),
+      this.prisma.closedDay.findMany({
+        where: { date: { gte: dayStart } },
+      }),
+    ]);
+    return computeBookableDates({
+      operatingHours,
+      closedDays,
+      days,
+    });
   }
 
   async create(userId: string, dto: CreateAppointmentDto) {
@@ -238,24 +330,27 @@ export class AppointmentService {
         'Appointment must be scheduled in the future',
       );
 
-    const requestedServiceIds = Array.from(new Set([dto.service_id, ...(dto.service_ids ?? [])]));
-    const [vehicle, services] = await Promise.all([
+    const startParts = getWorkshopTimeParts(startAt);
+    const [
+      vehicle,
+      { selectedServices, primaryService, totalDuration },
+      dayHours,
+    ] = await Promise.all([
       this.prisma.vehicle.findUnique({ where: { id: dto.vehicle_id } }),
-      this.prisma.service.findMany({ where: { id: { in: requestedServiceIds } } }),
+      this.resolveSelectedServices(dto.service_id, dto.service_ids),
+      this.prisma.operatingHour.findUnique({
+        where: { day_of_week: startParts.dayOfWeek },
+      }),
     ]);
     if (!vehicle || vehicle.customer_id !== customerId) {
       throw new ForbiddenException('You do not have access to this vehicle');
     }
-    if (services.length !== requestedServiceIds.length || services.some((item) => !item.is_active))
-      throw new BadRequestException('Selected service is unavailable');
-    const serviceById = new Map(services.map((item) => [item.id, item]));
-    const selectedServices = requestedServiceIds.map((id) => serviceById.get(id)!);
-    const primaryService = selectedServices[0];
-    const totalDuration = selectedServices.reduce((total, item) => total + item.estimated_duration_minutes, 0);
 
-    const endAt = new Date(
-      startAt.getTime() + totalDuration * 60_000,
-    );
+    const endAt = computeAppointmentEndAt({
+      startAt,
+      durationMinutes: totalDuration,
+      hours: dayHours,
+    });
     const created = await this.runInTransaction(async (tx) => {
       await this.validateConfiguredSlot(
         startAt,
@@ -290,14 +385,12 @@ export class AppointmentService {
       });
     });
     this.realtime?.emit('appointments', 'appointment_requested', created.id);
-    if (this.notifications) {
-      void this.notifications.notifyRoles(
-        ['service_advisor', 'admin'],
-        'appointment_requested',
-        `New booking request from customer for ${created.vehicle?.plate_number || 'vehicle'} on ${startAt.toLocaleString()}.`,
-        'New Booking Request',
-      );
-    }
+    this.notifyRolesSafe(
+      ['service_advisor', 'admin'],
+      'appointment_requested',
+      `New booking request from customer for ${created.vehicle?.plate_number || 'vehicle'} on ${startAt.toLocaleString()}.`,
+      'New Booking Request',
+    );
     return created;
   }
 
@@ -308,7 +401,10 @@ export class AppointmentService {
       include: {
         vehicle: true,
         service: true,
-        services: { include: { service: true }, orderBy: { sort_order: 'asc' } },
+        services: {
+          include: { service: true },
+          orderBy: { sort_order: 'asc' },
+        },
         repair_job: { select: { id: true, job_number: true, status: true } },
       },
       orderBy: { start_at: 'desc' },
@@ -328,7 +424,10 @@ export class AppointmentService {
       include: {
         vehicle: true,
         service: true,
-        services: { include: { service: true }, orderBy: { sort_order: 'asc' } },
+        services: {
+          include: { service: true },
+          orderBy: { sort_order: 'asc' },
+        },
         repair_job: { select: { id: true, job_number: true, status: true } },
       },
     });
@@ -353,11 +452,11 @@ export class AppointmentService {
         'Checked-in or completed appointments cannot be cancelled',
       );
     }
-    if (!BOOKABLE_STATUSES.includes(appointment.status)) {
-      throw new BadRequestException(
-        'Only requested or confirmed appointments can be cancelled',
-      );
-    }
+    assertAppointmentTransition(
+      appointment.status,
+      'cancelled',
+      'Only requested or confirmed appointments can be cancelled',
+    );
     if (
       new Date(appointment.start_at).getTime() - Date.now() <
       CUSTOMER_CHANGE_CUTOFF_MS
@@ -374,15 +473,17 @@ export class AppointmentService {
       },
       include: { vehicle: true, service: true },
     });
-    this.realtime?.emit('appointments', 'appointment_cancelled', appointment.id);
-    if (this.notifications) {
-      void this.notifications.notifyRoles(
-        ['service_advisor', 'admin'],
-        'appointment_cancelled',
-        `Customer cancelled appointment for ${cancelled.vehicle?.plate_number || 'vehicle'}.`,
-        'Appointment Cancelled',
-      );
-    }
+    this.realtime?.emit(
+      'appointments',
+      'appointment_cancelled',
+      appointment.id,
+    );
+    this.notifyRolesSafe(
+      ['service_advisor', 'admin'],
+      'appointment_cancelled',
+      `Customer cancelled appointment for ${cancelled.vehicle?.plate_number || 'vehicle'}.`,
+      'Appointment Cancelled',
+    );
     return cancelled;
   }
 
@@ -423,7 +524,15 @@ export class AppointmentService {
           0,
         )
       : appointment.service.estimated_duration_minutes;
-    const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
+    const startParts = getWorkshopTimeParts(startAt);
+    const dayHours = await this.prisma.operatingHour.findUnique({
+      where: { day_of_week: startParts.dayOfWeek },
+    });
+    const endAt = computeAppointmentEndAt({
+      startAt,
+      durationMinutes,
+      hours: dayHours,
+    });
     const updated = await this.runInTransaction(async (tx) => {
       await this.validateConfiguredSlot(
         startAt,
@@ -450,15 +559,17 @@ export class AppointmentService {
         },
       });
     });
-    this.realtime?.emit('appointments', 'appointment_rescheduled', appointment.id);
-    if (this.notifications) {
-      void this.notifications.notifyRoles(
-        ['service_advisor', 'admin'],
-        'appointment_rescheduled',
-        `Customer rescheduled appointment for ${updated.vehicle?.plate_number || 'vehicle'} to ${startAt.toLocaleString()}.`,
-        'Appointment Rescheduled',
-      );
-    }
+    this.realtime?.emit(
+      'appointments',
+      'appointment_rescheduled',
+      appointment.id,
+    );
+    this.notifyRolesSafe(
+      ['service_advisor', 'admin'],
+      'appointment_rescheduled',
+      `Customer rescheduled appointment for ${updated.vehicle?.plate_number || 'vehicle'} to ${startAt.toLocaleString()}.`,
+      'Appointment Rescheduled',
+    );
     return updated;
   }
 
@@ -482,6 +593,7 @@ export class AppointmentService {
       'appointment_confirmed',
       'appointment_rescheduled',
       'appointment_cancelled',
+      'appointment_no_show',
       'repair_job_created',
       'appointment_checked_in',
       'inspection_submitted',
@@ -500,7 +612,9 @@ export class AppointmentService {
         OR: [
           {
             entity_type: 'appointment',
-            entity_id: { in: appointments.map((appointment) => appointment.id) },
+            entity_id: {
+              in: appointments.map((appointment) => appointment.id),
+            },
           },
           ...(jobIds.length
             ? [{ entity_type: 'repair_job', entity_id: { in: jobIds } }]
@@ -518,6 +632,42 @@ export class AppointmentService {
         actor: { select: { name: true, role: true } },
       },
     });
+    const todayParts = getWorkshopTimeParts(new Date());
+    const { dayStart, dayEnd, dayOfWeek } = getWorkshopDateKeyBounds(
+      todayParts.dateKey,
+    );
+    const [todayHours, todayActiveJobCount] = await Promise.all([
+      typeof (this.prisma as any).operatingHour?.findUnique === 'function'
+        ? this.prisma.operatingHour.findUnique({
+            where: { day_of_week: dayOfWeek },
+          })
+        : null,
+      typeof (this.prisma as any).repairJob?.count === 'function'
+        ? this.prisma.repairJob.count({
+            where: {
+              status: { notIn: ['ready_for_pickup', 'delivered', 'cancelled'] },
+            },
+          })
+        : 0,
+    ]);
+    const effectiveTodayHours = resolveOperatingHours(todayHours);
+    const now = new Date();
+    const upcomingTodayConfirmed = appointments.filter(
+      (a) =>
+        a.status === 'confirmed' &&
+        !a.repair_job &&
+        new Date(a.start_at) >= dayStart &&
+        new Date(a.start_at) < dayEnd &&
+        new Date(a.end_at) > now,
+    );
+    const overloadedSet = new Set(
+      detectOverloadedAppointmentIds({
+        capacity: effectiveTodayHours.capacity,
+        todayActiveJobCount,
+        upcomingConfirmedAppointments: upcomingTodayConfirmed,
+      }),
+    );
+
     return appointments.map((appointment) => ({
       ...appointment,
       status:
@@ -525,6 +675,7 @@ export class AppointmentService {
         appointment.status !== 'completed'
           ? 'completed'
           : appointment.status,
+      is_overloaded: overloadedSet.has(appointment.id),
       history: history.filter(
         (item) =>
           (item.entity_type === 'appointment' &&
@@ -541,24 +692,33 @@ export class AppointmentService {
       throw new BadRequestException(
         'Appointment must be scheduled in the future',
       );
-    const [customer, vehicle, service] = await Promise.all([
+    const startParts = getWorkshopTimeParts(startAt);
+    const [
+      customer,
+      vehicle,
+      { selectedServices, primaryService, totalDuration },
+      dayHours,
+    ] = await Promise.all([
       this.prisma.customer.findUnique({
         where: { id: dto.customer_id },
         include: { user: true },
       }),
       this.prisma.vehicle.findUnique({ where: { id: dto.vehicle_id } }),
-      this.prisma.service.findUnique({ where: { id: dto.service_id } }),
+      this.resolveSelectedServices(dto.service_id, dto.service_ids),
+      this.prisma.operatingHour.findUnique({
+        where: { day_of_week: startParts.dayOfWeek },
+      }),
     ]);
     if (!customer) throw new NotFoundException('Customer not found');
     if (!vehicle || vehicle.customer_id !== customer.id)
       throw new BadRequestException(
         'The selected vehicle does not belong to this customer',
       );
-    if (!service || !service.is_active)
-      throw new BadRequestException('Selected service is unavailable');
-    const endAt = new Date(
-      startAt.getTime() + service.estimated_duration_minutes * 60_000,
-    );
+    const endAt = computeAppointmentEndAt({
+      startAt,
+      durationMinutes: totalDuration,
+      hours: dayHours,
+    });
     const appointment = await this.runInTransaction(async (tx) => {
       await this.validateConfiguredSlot(
         startAt,
@@ -571,11 +731,17 @@ export class AppointmentService {
         data: {
           customer_id: customer.id,
           vehicle_id: vehicle.id,
-          service_id: service.id,
+          service_id: primaryService.id,
           start_at: startAt,
           end_at: endAt,
           status: 'confirmed',
           notes: dto.notes,
+          services: {
+            create: selectedServices.map((item, index) => ({
+              service_id: item.id,
+              sort_order: index,
+            })),
+          },
         },
         include: {
           customer: {
@@ -583,6 +749,10 @@ export class AppointmentService {
           },
           vehicle: true,
           service: true,
+          services: {
+            include: { service: true },
+            orderBy: { sort_order: 'asc' },
+          },
         },
       });
     });
@@ -603,11 +773,11 @@ export class AppointmentService {
         include: { customer: true },
       });
       if (!appointment) throw new NotFoundException('Appointment not found');
-      if (appointment.status !== 'requested') {
-        throw new BadRequestException(
-          'Only requested appointments can be confirmed',
-        );
-      }
+      assertAppointmentTransition(
+        appointment.status,
+        'confirmed',
+        'Only requested appointments can be confirmed',
+      );
       await this.validateConfiguredSlot(
         new Date(appointment.start_at),
         new Date(appointment.end_at),
@@ -651,11 +821,11 @@ export class AppointmentService {
         'Checked-in or completed appointments cannot be cancelled',
       );
     }
-    if (!BOOKABLE_STATUSES.includes(appointment.status)) {
-      throw new BadRequestException(
-        'Only requested or confirmed appointments can be cancelled',
-      );
-    }
+    assertAppointmentTransition(
+      appointment.status,
+      'cancelled',
+      'Only requested or confirmed appointments can be cancelled',
+    );
     const updated = await this.prisma.appointment.update({
       where: { id: appointmentId },
       data: { status: 'cancelled', cancellation_reason: reason.trim() },
@@ -718,7 +888,15 @@ export class AppointmentService {
           0,
         )
       : appointment.service.estimated_duration_minutes;
-    const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
+    const startParts = getWorkshopTimeParts(startAt);
+    const dayHours = await this.prisma.operatingHour.findUnique({
+      where: { day_of_week: startParts.dayOfWeek },
+    });
+    const endAt = computeAppointmentEndAt({
+      startAt,
+      durationMinutes,
+      hours: dayHours,
+    });
     const updated = await this.runInTransaction(async (tx) => {
       await this.validateConfiguredSlot(
         startAt,
@@ -750,6 +928,61 @@ export class AppointmentService {
         `Your appointment was moved to ${startAt.toLocaleString()}.`,
         'ShopFlow Appointment Rescheduled',
       );
+    return updated;
+  }
+
+  async markNoShowForStaff(
+    appointmentId: string,
+    actorId: string,
+    reason?: string,
+  ) {
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      include: { customer: true, repair_job: { select: { id: true } } },
+    });
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    if (appointment.repair_job) {
+      throw new BadRequestException(
+        'Checked-in or completed appointments cannot be marked as no-show',
+      );
+    }
+    assertAppointmentTransition(
+      appointment.status,
+      'no_show',
+      'Only confirmed appointments can be marked as no-show',
+    );
+    if (new Date(appointment.start_at) > new Date()) {
+      throw new BadRequestException(
+        'Future appointments cannot be marked as no-show before their start time',
+      );
+    }
+    const finalReason = reason?.trim() || 'Customer did not arrive (no-show)';
+    const updated = await this.prisma.appointment.update({
+      where: { id: appointmentId },
+      data: {
+        status: 'no_show',
+        cancellation_reason: finalReason,
+      },
+      include: {
+        customer: {
+          include: { user: { select: { name: true, email: true } } },
+        },
+        vehicle: true,
+        service: true,
+      },
+    });
+    await this.audit(
+      actorId,
+      'appointment_no_show',
+      appointmentId,
+      finalReason,
+    );
+    await this.notifyCustomer(
+      appointment.customer.user_id,
+      'appointment_no_show',
+      'Your ShopFlow appointment was marked as a no-show because the vehicle did not arrive on time.',
+      'ShopFlow Appointment Marked No-Show',
+    );
     return updated;
   }
 }
