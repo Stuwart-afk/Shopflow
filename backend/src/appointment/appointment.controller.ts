@@ -27,6 +27,7 @@ export class AppointmentController {
   @Get('availability')
   @Roles(Role.CUSTOMER, Role.ADMIN, Role.SERVICE_ADVISOR)
   getAvailability(
+    @Req() req: any,
     @Query('date') date?: string,
     @Query('durationMinutes') durationMinutes?: string,
     @Query('excludeAppointmentId') excludeAppointmentId?: string,
@@ -34,10 +35,8 @@ export class AppointmentController {
     const parsedDuration = Number(durationMinutes);
     return this.appointments.getAvailability({
       date,
-      durationMinutes:
-        Number.isFinite(parsedDuration) && parsedDuration > 0
-          ? parsedDuration
-          : 60,
+      durationMinutes: durationMinutes === undefined ? 60 : parsedDuration,
+      customer: req.user.role === Role.CUSTOMER,
       excludeAppointmentId,
     });
   }
@@ -76,7 +75,12 @@ export class AppointmentController {
     @Param('id') id: string,
     @Body() body?: { reason?: string },
   ) {
-    return this.appointments.cancel(req.user.userId, id, body?.reason);
+    return this.appointments.cancel(
+      req.user.userId,
+      id,
+      body?.reason,
+      req.query?.expectedUpdatedAt,
+    );
   }
 
   @Patch('me/:id/reschedule')
@@ -86,7 +90,12 @@ export class AppointmentController {
     @Param('id') id: string,
     @Body() dto: RescheduleAppointmentDto,
   ) {
-    return this.appointments.rescheduleMine(req.user.userId, id, dto);
+    return this.appointments.rescheduleMine(
+      req.user.userId,
+      id,
+      dto,
+      req.query?.expectedUpdatedAt,
+    );
   }
 
   @Get()
@@ -104,7 +113,11 @@ export class AppointmentController {
   @Post(':id/confirm')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
   confirmForStaff(@Req() req: any, @Param('id') id: string) {
-    return this.appointments.confirmForStaff(id, req.user.userId);
+    return this.appointments.confirmForStaff(
+      id,
+      req.user.userId,
+      req.query?.expectedUpdatedAt,
+    );
   }
 
   @Post(':id/staff-cancel')
@@ -114,7 +127,12 @@ export class AppointmentController {
     @Param('id') id: string,
     @Body() dto: CancelAppointmentDto,
   ) {
-    return this.appointments.cancelForStaff(id, req.user.userId, dto.reason);
+    return this.appointments.cancelForStaff(
+      id,
+      req.user.userId,
+      dto.reason,
+      req.query?.expectedUpdatedAt,
+    );
   }
 
   @Post(':id/no-show')
@@ -128,6 +146,7 @@ export class AppointmentController {
       id,
       req.user.userId,
       body?.reason,
+      req.query?.expectedUpdatedAt,
     );
   }
 
@@ -138,6 +157,11 @@ export class AppointmentController {
     @Param('id') id: string,
     @Body() dto: RescheduleAppointmentDto,
   ) {
-    return this.appointments.rescheduleForStaff(id, dto, req.user.userId);
+    return this.appointments.rescheduleForStaff(
+      id,
+      dto,
+      req.user.userId,
+      req.query?.expectedUpdatedAt,
+    );
   }
 }
