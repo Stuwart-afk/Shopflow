@@ -13,8 +13,10 @@ import { Header } from "./BookServiceScreen";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
 import { useDialog } from "../components/DialogProvider";
 import {
+  bookableDatesToDateList,
   buildUpcomingBookableDates,
   toLocalDateKey,
+  type BookableDateSummary,
   type BookingSlot,
 } from "../lib/bookingSlots";
 
@@ -35,6 +37,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
     operating_hours: [],
     closed_days: [],
   });
+  const [serverBookableDates, setServerBookableDates] = useState<BookableDateSummary[] | null>(null);
   const [date, setDate] = useState<Date>();
   const [slots, setSlots] = useState<BookingSlot[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -44,9 +47,14 @@ export default function PickTimeScreen({ route, navigation }: any) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api
-      .getBookingSettings()
-      .then(setSettings)
+    Promise.all([
+      api.getBookingSettings(),
+      api.getBookableDates(21).catch(() => null),
+    ])
+      .then(([sched, bookable]) => {
+        setSettings(sched);
+        if (Array.isArray(bookable)) setServerBookableDates(bookable);
+      })
       .catch(() => setError("Could not load the workshop schedule."))
       .finally(() => setLoading(false));
   }, []);
@@ -61,7 +69,13 @@ export default function PickTimeScreen({ route, navigation }: any) {
     [services],
   );
 
-  const dates = useMemo(() => buildUpcomingBookableDates(settings, 8), [settings]);
+  const dates = useMemo(
+    () =>
+      serverBookableDates?.length
+        ? bookableDatesToDateList(serverBookableDates, 8)
+        : buildUpcomingBookableDates(settings, 8),
+    [serverBookableDates, settings],
+  );
 
   useEffect(() => {
     if (!date && dates.length) setDate(dates[0]);
