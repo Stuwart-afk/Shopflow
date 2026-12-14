@@ -1,4 +1,11 @@
-import { IsISO8601, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsArray,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateStaffAppointmentDto {
   @IsUUID()
@@ -9,6 +16,11 @@ export class CreateStaffAppointmentDto {
 
   @IsUUID()
   service_id: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID(undefined, { each: true })
+  service_ids?: string[];
 
   @IsISO8601()
   start_at: string;
