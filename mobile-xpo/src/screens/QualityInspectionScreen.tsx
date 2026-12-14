@@ -34,7 +34,7 @@ export default function QualityInspectionScreen({ route, navigation }: any) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       setError("");
       const data = await api.getQualityInspectionContext(jobId);
@@ -54,12 +54,12 @@ export default function QualityInspectionScreen({ route, navigation }: any) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [jobId]);
 
   useFocusEffect(
     useCallback(() => {
       void load();
-    }, [jobId]),
+    }, [load]),
   );
 
   const start = async () => {
