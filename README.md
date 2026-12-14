@@ -42,7 +42,7 @@ flowchart LR
     G --> H["Vehicle Delivery<br/>(delivered + Appointment completed)"]
 ```
 
-1. **Appointment Scheduling:** Customers request slots via mobile (`requested`), or staff create walk-in/phone bookings (`confirmed`). The backend enforces shop operating hours, closed dates, bay capacity, and vehicle booking conflicts.
+1. **Appointment Scheduling:** Customers request slots via mobile (`requested`), or staff create walk-in/phone bookings (`confirmed`). The backend enforces shop operating hours, closed dates, concurrent service capacity, and vehicle booking conflicts.
 2. **Check-In & Job Card Creation:** Advisors confirm bookings and convert them into tracked repair jobs (`SF-YYYY-NNNN`).
 3. **Initial Inspection:** Staff check in the vehicle (`received` → `inspection`), assign a Vehicle Inspector, and log diagnostic findings.
 4. **Versioned Estimates & Approval:** Advisors build itemized labor/parts estimates (`awaiting_approval`). Customers approve or reject line items from the mobile app, with full revision history (`EstimateRevision`).
@@ -51,6 +51,15 @@ flowchart LR
 7. **Delivery & Completion:** Advisors verify recipient identity (`VehicleDelivery`) and mark the job `delivered`, automatically marking the linked appointment **`completed`**.
 
 ---
+
+## Appointment timing and estimated completion
+
+- The shop uses Manila time. Starts occur every 30 minutes from opening. One visit reserves one place across all selected services. Unfinished work continues on open days, skipping closed dates. The server checks each shift again when saving.
+- Customer booking lead time (`CUSTOMER_LEAD_MINUTES`) and the customer cancellation or rescheduling cutoff (`CUSTOMER_CHANGE_MINUTES`) both default to 120 minutes. Staff can book earlier openings. Set these backend variables in minutes and restart the API.
+- An unconfirmed request appears as expired at its scheduled start and releases capacity. This is calculated on read. Staff mark confirmed arrivals as no-shows manually after `NO_SHOW_GRACE_MINUTES` (default 30) if no job exists. Appointment updates can send the latest `updated_at` as the `expectedUpdatedAt` query parameter. Refresh after a 409 conflict.
+- Automatic completion uses the scheduled start until work starts, then uses actual start and recorded holds. A hold with no revised time pauses the estimate and releases capacity. Started work that runs late stays reserved through the current shift. Review conflicts when extending work or changing hours.
+- In the advisor or admin repair job view, select **Adjust estimate**, enter a future time during workshop hours and save. Check the customer's repair tracking screen and in-app notifications. **Restore automatic timing** removes the override. Preserve the `completion_estimate_adjusted` audit records because the latest event stores the override or reset. Times are estimates and disappear at ready for pickup, delivery or cancellation.
+- To check carryover, book two hours at 4 PM with the shop open 8 AM to 5 PM. Expect 9 AM on the next open day. With capacity one, an overlapping 8 AM booking should fail and a 9 AM booking should fit for another vehicle.
 
 ## Repository Structure
 
