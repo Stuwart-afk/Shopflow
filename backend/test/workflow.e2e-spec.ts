@@ -102,8 +102,14 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     vehicleId = v1.id;
     vehicle2Id = v2.id;
 
-    const svc = await prisma.service.findFirst({ where: { is_active: true } });
-    if (!svc) throw new Error('No active service in DB for E2E test');
+    const svc = await prisma.service.create({
+      data: {
+        name: `Workflow service ${runId}`,
+        category: { create: { name: `Workflow category ${runId}` } },
+        labor_price: 500,
+        estimated_duration_minutes: 60,
+      },
+    });
     serviceId = svc.id;
   }, 30_000);
 
@@ -160,6 +166,10 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       await prisma.notification.deleteMany({ where: { user_id: { in: userIds } } });
       await prisma.auditLog.deleteMany({ where: { actor_id: { in: userIds } } });
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
+    if (serviceId) {
+      const svc = await prisma.service.delete({ where: { id: serviceId } });
+      await prisma.serviceCategory.delete({ where: { id: svc.category_id } });
     }
     await app?.close();
   });
