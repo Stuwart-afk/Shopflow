@@ -21,6 +21,7 @@ export type AppointmentStatus =
   | 'checked_in'
   | 'completed'
   | 'cancelled'
+  | 'expired'
   | 'no_show';
 
 const ALLOWED_APPOINTMENT_TRANSITIONS: Record<
@@ -33,6 +34,7 @@ const ALLOWED_APPOINTMENT_TRANSITIONS: Record<
   completed: [],
   cancelled: [],
   no_show: [],
+  expired: [],
 };
 
 export function assertAppointmentTransition(
@@ -69,20 +71,24 @@ export type WorkshopTimeParts = {
   dateKey: string;
 };
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
 export function getWorkshopTimeParts(
   date: Date,
   timeZone: string = DEFAULT_WORKSHOP_TIMEZONE,
 ): WorkshopTimeParts {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    weekday: 'short',
-    hourCycle: 'h23',
-  });
+  const formatter =
+    formatters.get(timeZone) ??
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      weekday: 'short',
+      hourCycle: 'h23',
+    });
+  formatters.set(timeZone, formatter);
   const parts = formatter.formatToParts(date);
   const get = (type: string) =>
     parts.find((part) => part.type === type)?.value ?? '';
@@ -118,8 +124,7 @@ export function getWorkshopDayBounds(
     0,
     0,
   );
-  const offsetMs =
-    Math.round((localAsUtcMs - date.getTime()) / 60_000) * 60_000;
+  const offsetMs = localAsUtcMs - Math.floor(date.getTime() / 60000) * 60000;
   const dayStartMs =
     Date.UTC(parts.year, parts.month - 1, parts.day, 0, 0, 0, 0) - offsetMs;
   const dayStart = new Date(dayStartMs);
@@ -130,6 +135,7 @@ export function getWorkshopDayBounds(
 export function parseTimeMinutes(value: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value);
   if (!match) return null;
+  if (Number(match[1]) > 23 || Number(match[2]) > 59) return null;
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
@@ -178,40 +184,6 @@ export function resolveOperatingHours(
     | undefined,
 ) {
   return hours ?? { ...DEFAULT_OPERATING_HOURS };
-}
-
-export function computeAppointmentEndAt(params: {
-  startAt: Date;
-  durationMinutes: number;
-  hours:
-    | { open_time: string; close_time: string; is_closed: boolean }
-    | null
-    | undefined;
-  timeZone?: string;
-}): Date {
-  const timeZone = params.timeZone ?? DEFAULT_WORKSHOP_TIMEZONE;
-  const duration = Math.max(15, params.durationMinutes || 30);
-  const rawEnd = new Date(params.startAt.getTime() + duration * 60_000);
-  const effectiveHours = resolveOperatingHours({
-    open_time: params.hours?.open_time ?? DEFAULT_OPERATING_HOURS.open_time,
-    close_time: params.hours?.close_time ?? DEFAULT_OPERATING_HOURS.close_time,
-    is_closed: params.hours?.is_closed ?? false,
-    capacity: DEFAULT_OPERATING_HOURS.capacity,
-  });
-  const openMinutes = parseTimeMinutes(effectiveHours.open_time);
-  const closeMinutes = parseTimeMinutes(effectiveHours.close_time);
-  if (openMinutes === null || closeMinutes === null) return rawEnd;
-
-  const shiftMinutes = closeMinutes - openMinutes;
-  if (duration > shiftMinutes && shiftMinutes >= 60) {
-    // Multi-day / full-shift services book up to closing time on the drop-off day.
-    const { dayStart } = getWorkshopDayBounds(params.startAt, timeZone);
-    const closeAt = new Date(dayStart.getTime() + closeMinutes * 60_000);
-    if (closeAt > params.startAt) {
-      return closeAt;
-    }
-  }
-  return rawEnd;
 }
 
 export function assertConcurrentCapacityAvailable(params: {
@@ -275,6 +247,8 @@ export function getWorkshopDateKeyBounds(
       0,
     ),
   );
+  if (probe.toISOString().slice(0, 10) !== dateKey.trim())
+    throw new BadRequestException('Invalid calendar date');
   const { dayStart, dayEnd } = getWorkshopDayBounds(probe, timeZone);
   const parts = getWorkshopTimeParts(probe, timeZone);
   return {
@@ -305,103 +279,6 @@ export function peakBookedBays(
     peak = Math.max(peak, occupied);
   }
   return peak;
-}
-
-export function computeDailySlotsAvailability(params: {
-  dayStart: Date;
-  hours: {
-    open_time: string;
-    close_time: string;
-    is_closed: boolean;
-    capacity: number;
-  } | null;
-  closedDay: { reason?: string | null } | null;
-  durationMinutes: number;
-  bookedAppointments?: Array<{ start_at: Date; end_at: Date }>;
-  confirmedAppointments?: Array<{ start_at: Date; end_at: Date }>;
-  todayActiveJobs: Array<{
-    appointment?: { start_at: Date; end_at: Date; status: string } | null;
-  }>;
-  isTargetToday: boolean;
-  nowMs?: number;
-}): {
-  isClosed: boolean;
-  closedReason: string | null;
-  openTime: string | null;
-  closeTime: string | null;
-  capacity: number;
-  slots: SlotAvailability[];
-} {
-  const {
-    dayStart,
-    hours,
-    closedDay,
-    durationMinutes,
-    todayActiveJobs,
-    isTargetToday,
-  } = params;
-  const bookedAppointments =
-    params.bookedAppointments ?? params.confirmedAppointments ?? [];
-  const nowMs = params.nowMs ?? Date.now();
-  if (closedDay || hours?.is_closed) {
-    return {
-      isClosed: true,
-      closedReason: closedDay?.reason ?? null,
-      openTime: hours?.open_time ?? null,
-      closeTime: hours?.close_time ?? null,
-      capacity: hours?.capacity ?? 0,
-      slots: [],
-    };
-  }
-  const effectiveHours = resolveOperatingHours(hours);
-  const openMinutes = parseTimeMinutes(effectiveHours.open_time) ?? 8 * 60;
-  const closeMinutes = parseTimeMinutes(effectiveHours.close_time) ?? 17 * 60;
-  const shiftMinutes = Math.max(60, closeMinutes - openMinutes);
-  const requestedDuration = Math.max(15, durationMinutes || 30);
-  const isFullDayIntake = requestedDuration > shiftMinutes;
-  const slotDuration = isFullDayIntake ? 60 : requestedDuration;
-  const latestStart = closeMinutes - slotDuration;
-  const slots: SlotAvailability[] = [];
-
-  for (let mins = openMinutes; mins <= latestStart; mins += 30) {
-    const slotStart = new Date(dayStart.getTime() + mins * 60_000);
-    const slotEnd = isFullDayIntake
-      ? new Date(dayStart.getTime() + closeMinutes * 60_000)
-      : new Date(slotStart.getTime() + slotDuration * 60_000);
-    const overlappingBookedCount = peakBookedBays(bookedAppointments, slotStart, slotEnd);
-    const extraTodayActiveCount = isTargetToday
-      ? todayActiveJobs.filter((job) => {
-          const appt = job.appointment;
-          if (!appt) return true;
-          const overlapsAsBooked =
-            (appt.status === 'confirmed' || appt.status === 'requested') &&
-            new Date(appt.start_at) < slotEnd &&
-            new Date(appt.end_at) > slotStart;
-          return !overlapsAsBooked;
-        }).length
-      : 0;
-    const used = overlappingBookedCount + extraTodayActiveCount;
-    const remaining = Math.max(0, effectiveHours.capacity - used);
-    const hh = String(Math.floor(mins / 60)).padStart(2, '0');
-    const mm = String(mins % 60).padStart(2, '0');
-    slots.push({
-      time: `${hh}:${mm}`,
-      startAt: slotStart.toISOString(),
-      endAt: slotEnd.toISOString(),
-      remaining,
-      isFull: remaining <= 0,
-      isPast: slotStart.getTime() <= nowMs,
-    });
-  }
-
-  return {
-    isClosed: false,
-    closedReason: null,
-    openTime: effectiveHours.open_time,
-    closeTime: effectiveHours.close_time,
-    capacity: effectiveHours.capacity,
-    slots,
-  };
 }
 
 export type BookableDateSummary = {
@@ -456,7 +333,9 @@ export function computeBookableDates(params: {
     const parts = getWorkshopTimeParts(probe, timeZone);
     const hours = hoursByDay.get(parts.dayOfWeek);
     const closedDay = closedByDateKey.get(parts.dateKey);
-    const isClosed = Boolean(closedDay || hours?.is_closed);
+    const isClosed = Boolean(
+      closedDay || hours?.is_closed || hours?.capacity === 0,
+    );
     const effective = resolveOperatingHours(hours);
     result.push({
       date: parts.dateKey,
@@ -487,7 +366,11 @@ export function detectOverloadedAppointmentIds(params: {
   for (const target of params.upcomingConfirmedAppointments) {
     const start = new Date(target.start_at);
     const end = new Date(target.end_at);
-    const overlappingConfirmed = peakBookedBays(params.upcomingConfirmedAppointments, start, end);
+    const overlappingConfirmed = peakBookedBays(
+      params.upcomingConfirmedAppointments,
+      start,
+      end,
+    );
     if (params.todayActiveJobCount + overlappingConfirmed > params.capacity) {
       overloaded.add(target.id);
     }
