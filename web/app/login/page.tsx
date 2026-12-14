@@ -174,7 +174,7 @@ export default function LoginPage() {
                 Schedule with confidence
               </span>
               <span className="text-slate-300 text-xs font-normal leading-relaxed">
-                Hours, service time and bay capacity.
+                Hours, service time and workshop capacity.
               </span>
             </div>
           </div>
