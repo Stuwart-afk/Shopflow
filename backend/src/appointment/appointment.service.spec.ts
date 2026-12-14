@@ -15,6 +15,13 @@ function nextOpenWeekdayAt(hour: number, minute = 0, daysAhead = 3) {
   return new Date(`${datePart}T${hh}:${mm}:00+08:00`);
 }
 
+function bookedBays(start: Date, count: number) {
+  return Array.from({ length: count }, () => ({
+    start_at: start,
+    end_at: new Date(+start + 3_600_000),
+  }));
+}
+
 describe('AppointmentService', () => {
   function makeAppointmentHarness() {
     const prisma: any = {
@@ -24,7 +31,7 @@ describe('AppointmentService', () => {
       operatingHour: { findUnique: vi.fn() },
       closedDay: { findFirst: vi.fn() },
       appointment: {
-        count: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn(),
         findUnique: vi.fn(),
         create: vi.fn(),
@@ -127,7 +134,7 @@ describe('AppointmentService', () => {
       is_closed: false,
     });
     prisma.closedDay.findFirst.mockResolvedValue(null);
-    prisma.appointment.count.mockResolvedValue(3);
+    prisma.appointment.findMany.mockResolvedValue(bookedBays(startAt, 3));
 
     await expect(
       service.create('user-1', {
@@ -157,7 +164,7 @@ describe('AppointmentService', () => {
       is_closed: false,
     });
     prisma.closedDay.findFirst.mockResolvedValue(null);
-    prisma.appointment.count.mockResolvedValue(1);
+    prisma.appointment.findMany.mockResolvedValue(bookedBays(startAt, 1));
     prisma.appointment.findFirst.mockResolvedValue({ id: 'existing-appt' });
 
     await expect(
@@ -240,7 +247,7 @@ describe('AppointmentService', () => {
     ]);
     prisma.operatingHour.findUnique.mockResolvedValue(null);
     prisma.closedDay.findFirst.mockResolvedValue(null);
-    prisma.appointment.count.mockResolvedValue(4);
+    prisma.appointment.findMany.mockResolvedValue(bookedBays(startAt, 4));
 
     await expect(
       service.create('user-1', {
@@ -315,7 +322,7 @@ describe('AppointmentService', () => {
       is_closed: false,
     });
     prisma.closedDay.findFirst.mockResolvedValue(null);
-    prisma.appointment.count.mockResolvedValue(0);
+    prisma.appointment.findMany.mockResolvedValue(bookedBays(startAt, 0));
     prisma.appointment.findFirst.mockResolvedValue(null);
     prisma.appointment.create.mockResolvedValue({
       id: 'appt-staff-1',
@@ -356,7 +363,7 @@ describe('AppointmentService', () => {
         }),
         appointment: {
           ...prisma.appointment,
-          count: vi.fn(async () => storedCount),
+          findMany: vi.fn(async () => bookedBays(startAt, storedCount)),
           create: vi.fn(async () => {
             storedCount += 1;
             return {
