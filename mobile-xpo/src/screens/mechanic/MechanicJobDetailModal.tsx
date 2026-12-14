@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
@@ -66,6 +66,12 @@ export default function MechanicJobDetailModal({
   const [workOpen, setWorkOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [qcOpen, setQcOpen] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [visible]);
   const [starting, setStarting] = useState(false);
 
   if (!job) return null;
@@ -83,7 +89,7 @@ export default function MechanicJobDetailModal({
     ? Math.max(
         1,
         Math.round(
-          (Date.now() - new Date(job.work_started_at).getTime()) / 60_000,
+          (now - new Date(job.work_started_at).getTime()) / 60_000,
         ),
       )
     : null;
@@ -601,19 +607,19 @@ export default function MechanicJobDetailModal({
         </View>
       </View>
 
-      <MechanicWorkModal
+      {workOpen && <MechanicWorkModal key={job.id}
         visible={workOpen}
         job={job}
         onClose={() => setWorkOpen(false)}
         onSaved={onRefresh}
-      />
+      />}
       <MechanicNotesModal
         visible={notesOpen}
         job={job}
         onClose={() => setNotesOpen(false)}
         onSaved={onRefresh}
       />
-      <MechanicQcHandoffModal
+      {qcOpen && <MechanicQcHandoffModal key={job.id}
         visible={qcOpen}
         job={job}
         onClose={() => setQcOpen(false)}
@@ -622,7 +628,7 @@ export default function MechanicJobDetailModal({
           setQcOpen(false);
           onDoneToToday();
         }}
-      />
+      />}
       <VehicleHistoryModal
         visible={historyOpen}
         vehicleId={job.vehicle_id}
