@@ -164,15 +164,18 @@ export function statusMeta(status?: string | null): {
         color: SF_COLORS.success,
       };
     case "cancelled":
+    case "no_show":
     case "rejected":
     case "failed":
       return {
         label:
           status === "cancelled"
             ? "Cancelled"
-            : status === "rejected"
-              ? "Rejected"
-              : "Failed",
+            : status === "no_show"
+              ? "No-show"
+              : status === "rejected"
+                ? "Rejected"
+                : "Failed",
         bg: SF_COLORS.dangerSoft,
         color: SF_COLORS.danger,
       };
