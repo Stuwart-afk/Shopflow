@@ -1,3 +1,14 @@
+import {
+  adjustmentAction,
+  calendarFrom,
+  lockSchedule,
+  withEstimates,
+} from '../appointment/scheduling.js';
+import { terminal } from '../appointment/workshop-calendar.js';
+import {
+  getWorkshopDayBounds,
+  DEFAULT_WORKSHOP_TIMEZONE,
+} from '../appointment/appointment.domain.js';
 import { buildDeliveryReceiptEmail } from './delivery-receipt.js';
 import {
   BadRequestException,
@@ -40,7 +51,9 @@ import {
 export const transitions: Record<string, string[]> = REPAIR_JOB_TRANSITIONS;
 const fullJobInclude = {
   vehicle: true,
-  appointment: { include: { service: true } },
+  appointment: {
+    include: { service: true, services: { include: { service: true } } },
+  },
   assigned_mechanic: { select: { id: true, name: true, email: true } },
   assigned_inspector: {
     select: { id: true, name: true, email: true, role: true },
@@ -168,11 +181,37 @@ export class RepairJobService {
           'Assigned user must be an active mechanic',
         );
     }
-    const year = new Date().getFullYear();
-    const count = await this.prisma.repairJob.count({
-      where: { created_at: { gte: new Date(`${year}-01-01T00:00:00.000Z`) } },
-    });
     const job = await this.prisma.$transaction(async (tx) => {
+      await lockSchedule(tx);
+      const fresh = await tx.appointment.findUnique({
+        where: { id: appointment.id },
+        include: { repair_job: true },
+      });
+      if (
+        !fresh ||
+        fresh.status !== 'confirmed' ||
+        fresh.repair_job ||
+        +fresh.updated_at !== +appointment.updated_at
+      )
+        throw new ConflictException(
+          'Appointment changed. Refresh before creating a repair job.',
+        );
+      const year = new Date().getFullYear();
+      const last = await tx.repairJob.findFirst({
+        where: { job_number: { startsWith: 'SF-' + year + '-' } },
+        orderBy: { created_at: 'desc' },
+        select: { job_number: true },
+      });
+      let count = Number(last?.job_number.split('-').at(-1)) || 0;
+      while (
+        await tx.repairJob.findUnique({
+          where: {
+            job_number: 'SF-' + year + '-' + String(count + 1).padStart(4, '0'),
+          },
+          select: { id: true },
+        })
+      )
+        count++;
       const created = await tx.repairJob.create({
         data: {
           job_number: `SF-${year}-${String(count + 1).padStart(4, '0')}`,
@@ -199,8 +238,87 @@ export class RepairJobService {
       return created;
     });
     this.realtime?.emit('repair_jobs', 'repair_job_created', job.id);
-    this.realtime?.emit('appointments', 'repair_job_created', job.appointment_id);
+    this.realtime?.emit(
+      'appointments',
+      'repair_job_created',
+      job.appointment_id,
+    );
     return job;
+  }
+
+  async adjustCompletion(actorId: string, id: string, value: unknown) {
+    if (
+      value !== null &&
+      (typeof value !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(value))
+    )
+      throw new BadRequestException(
+        'Provide a timestamp with a time zone, or null for automatic scheduling.',
+      );
+    const at = value === null ? null : new Date(value as string);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockSchedule(tx);
+      const job = await tx.repairJob.findUnique({
+        where: { id },
+        include: {
+          appointment: {
+            include: {
+              customer: true,
+              service: true,
+              services: { include: { service: true } },
+            },
+          },
+          status_history: { orderBy: { changed_at: 'asc' } },
+        },
+      });
+      if (!job || terminal.includes(job.status))
+        throw new BadRequestException('Only open repairs can be adjusted.');
+      const calendar = await calendarFrom(tx);
+      if (at) {
+        if (
+          !Number.isFinite(+at) ||
+          +at <= Date.now() ||
+          at <= (job.work_started_at ?? job.appointment.start_at)
+        )
+          throw new BadRequestException(
+            'Choose a future completion after the scheduled start.',
+          );
+        const shift = calendar.shift(getWorkshopDayBounds(at).dayStart);
+        if (shift.reason || at < shift.start_at || at > shift.end_at)
+          throw new BadRequestException(
+            'Choose a completion during workshop hours.',
+          );
+      }
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          entity_type: 'repair_job',
+          entity_id: id,
+          action: adjustmentAction,
+          details: at?.toISOString() ?? null,
+          created_at: new Date(),
+        },
+      });
+      const estimate = calendar.estimate(job, job.appointment, at);
+      const when = estimate.estimated_completion_at?.toLocaleString('en-PH', {
+        timeZone: DEFAULT_WORKSHOP_TIMEZONE,
+        timeZoneName: 'short',
+      });
+      await tx.notification.create({
+        data: {
+          user_id: job.appointment.customer.user_id,
+          type: adjustmentAction,
+          message:
+            job.job_number +
+            ' estimated completion: ' +
+            (when ?? 'pending workshop review') +
+            '. Timing may change.',
+        },
+      });
+      return estimate;
+    });
+    this.realtime?.emit('repair_jobs', adjustmentAction, id);
+    this.realtime?.emit('appointments', adjustmentAction, id);
+    return result;
   }
 
   async listForCustomer(userId: string) {
@@ -208,11 +326,12 @@ export class RepairJobService {
       where: { user_id: userId },
     });
     if (!customer) throw new ForbiddenException('Customer profile not found');
-    return this.prisma.repairJob.findMany({
+    const jobs = await this.prisma.repairJob.findMany({
       where: { vehicle: { customer_id: customer.id } },
       include: fullJobInclude,
       orderBy: { created_at: 'desc' },
     });
+    return withEstimates(this.prisma, jobs);
   }
 
   async getForCustomer(userId: string, id: string) {
@@ -332,7 +451,7 @@ export class RepairJobService {
   }
 
   async listForStaff() {
-    return this.prisma.repairJob.findMany({
+    const jobs = await this.prisma.repairJob.findMany({
       include: {
         vehicle: true,
         appointment: {
@@ -341,6 +460,7 @@ export class RepairJobService {
               include: { user: { select: { name: true, email: true } } },
             },
             service: true,
+            services: { include: { service: true } },
           },
         },
         assigned_mechanic: { select: { id: true, name: true, email: true } },
@@ -370,6 +490,7 @@ export class RepairJobService {
       },
       orderBy: { created_at: 'desc' },
     });
+    return withEstimates(this.prisma, jobs);
   }
 
   async listMechanics() {
@@ -411,7 +532,10 @@ export class RepairJobService {
             include: { items: true },
           })
         : [];
-    if (!revisions.length && typeof tx.estimateRevision?.findFirst === 'function') {
+    if (
+      !revisions.length &&
+      typeof tx.estimateRevision?.findFirst === 'function'
+    ) {
       const single = await tx.estimateRevision.findFirst({
         where: { estimate: { repair_job_id: repairJobId } },
         orderBy: { revision_number: 'desc' },
@@ -421,7 +545,9 @@ export class RepairJobService {
     }
     const latestRevision = revisions[revisions.length - 1] ?? null;
     const allItems = revisions.flatMap((rev) => rev.items ?? []);
-    const approvedItems = allItems.filter((item) => item.decision === 'approved');
+    const approvedItems = allItems.filter(
+      (item) => item.decision === 'approved',
+    );
     const hasPendingItems = allItems.some(
       (item) => !item.decision || item.decision === 'pending',
     );
@@ -577,7 +703,9 @@ export class RepairJobService {
     const job = await this.prisma.repairJob.findUnique({
       where: { id: jobId },
       include: {
-        vehicle: { select: { year: true, make: true, model: true, plate_number: true } },
+        vehicle: {
+          select: { year: true, make: true, model: true, plate_number: true },
+        },
         inspection_report: { include: inspectionReportInclude },
       },
     });
@@ -1545,32 +1673,45 @@ export class RepairJobService {
         return {
           delivered,
           customerUserId: customer.user_id,
-          customerName: (customer as { user?: { name?: string | null } }).user?.name || '',
+          customerName:
+            (customer as { user?: { name?: string | null } }).user?.name || '',
           recipientName,
           jobNumber: job.job_number,
         };
       })
-      .then(async ({ delivered, customerUserId, customerName, recipientName, jobNumber }) => {
-        this.realtime?.emit('repair_jobs', 'vehicle_delivered', id);
-        this.realtime?.emit('appointments', 'vehicle_delivered', id);
-        if (this.notifications) {
-          const receipt = buildDeliveryReceiptEmail(delivered, recipientName, customerName);
-          await this.notifications
-            .notifyUser(
-              customerUserId,
-              'vehicle_delivered',
-              `Repair job ${jobNumber} has been delivered to ${recipientName} and added to your service history.`,
-              {
-                emailSubject: `ShopFlow Delivery Receipt — ${jobNumber}`,
-                emailText: receipt.text,
-                emailHtml: receipt.html,
-                pushTitle: `Vehicle Delivered (${jobNumber})`,
-              },
-            )
-            .catch(() => undefined);
-        }
-        return delivered;
-      });
+      .then(
+        async ({
+          delivered,
+          customerUserId,
+          customerName,
+          recipientName,
+          jobNumber,
+        }) => {
+          this.realtime?.emit('repair_jobs', 'vehicle_delivered', id);
+          this.realtime?.emit('appointments', 'vehicle_delivered', id);
+          if (this.notifications) {
+            const receipt = buildDeliveryReceiptEmail(
+              delivered,
+              recipientName,
+              customerName,
+            );
+            await this.notifications
+              .notifyUser(
+                customerUserId,
+                'vehicle_delivered',
+                `Repair job ${jobNumber} has been delivered to ${recipientName} and added to your service history.`,
+                {
+                  emailSubject: `ShopFlow Delivery Receipt — ${jobNumber}`,
+                  emailText: receipt.text,
+                  emailHtml: receipt.html,
+                  pushTitle: `Vehicle Delivered (${jobNumber})`,
+                },
+              )
+              .catch(() => undefined);
+          }
+          return delivered;
+        },
+      );
   }
 
   private async validateEstimateSources(
@@ -1886,7 +2027,8 @@ export class RepairJobService {
       const decidedIds = new Set(
         targetItems
           .filter(
-            (i: any) => !(i.decision === 'approved' && dto.decision === 'rejected'),
+            (i: any) =>
+              !(i.decision === 'approved' && dto.decision === 'rejected'),
           )
           .map((i: any) => i.id),
       );
@@ -1896,16 +2038,17 @@ export class RepairJobService {
       }));
       const revSummary = this.summarizeRevisionDecisions(effectiveLatestItems);
       const effectiveRevisions = revisions.map((rev: any) =>
-        rev.id === latestRevision.id ? { ...rev, items: effectiveLatestItems } : rev,
+        rev.id === latestRevision.id
+          ? { ...rev, items: effectiveLatestItems }
+          : rev,
       );
       const allSummary = summarizeAllEstimateStatements(effectiveRevisions);
       const updated = await tx.repairEstimate.update({
         where: { repair_job_id: id },
         data: {
-          status:
-            revisions.some((r: any) => r.items?.length)
-              ? allSummary.status
-              : dto.decision,
+          status: revisions.some((r: any) => r.items?.length)
+            ? allSummary.status
+            : dto.decision,
           customer_decision_at: decidedAt,
           ...(revisions.some((r: any) => r.items?.length)
             ? {
@@ -1921,7 +2064,9 @@ export class RepairJobService {
       await tx.estimateRevision.update({
         where: { id: latestRevision.id },
         data: {
-          status: latestRevision.items.length ? revSummary.status : dto.decision,
+          status: latestRevision.items.length
+            ? revSummary.status
+            : dto.decision,
           customer_decision_at: decidedAt,
         },
       });
@@ -2040,7 +2185,10 @@ export class RepairJobService {
           customer_decision_at: revSummary.hasPending ? null : decidedAt,
         },
       });
-      const { revisions: rawRevisions } = await this.getEstimateStatements(tx, id);
+      const { revisions: rawRevisions } = await this.getEstimateStatements(
+        tx,
+        id,
+      );
       const allRevisions = rawRevisions.map((rev: any) =>
         rev.id === revision.id ? { ...rev, items: decisions } : rev,
       );
@@ -2159,7 +2307,10 @@ export class RepairJobService {
           customer_decision_at: revSummary.hasPending ? null : decidedAt,
         },
       });
-      const { revisions: rawRevisions } = await this.getEstimateStatements(tx, id);
+      const { revisions: rawRevisions } = await this.getEstimateStatements(
+        tx,
+        id,
+      );
       const allRevisions = rawRevisions.map((rev: any) =>
         rev.id === revision.id ? { ...rev, items: decisions } : rev,
       );
@@ -2303,7 +2454,10 @@ export class RepairJobService {
         const { approvedItems: approvedScope } =
           await this.getEstimateStatements(tx, id);
         const approvedItems = new Map<string, string>(
-          approvedScope.map((item): [string, string] => [item.id, item.item_type]),
+          approvedScope.map((item): [string, string] => [
+            item.id,
+            item.item_type,
+          ]),
         );
         if (!approvedItems.size)
           throw new BadRequestException(
