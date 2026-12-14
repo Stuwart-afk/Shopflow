@@ -1,8 +1,8 @@
-import axios from "axios";
+import { create } from "axios";
 import { API_URL } from "./config";
 import { authStorage } from "./lib/authStorage";
 
-const client = axios.create({ baseURL: API_URL, timeout: 10000 });
+const client = create({ baseURL: API_URL, timeout: 10000 });
 
 let sessionExpiredHandler: (() => void) | null = null;
 let handlingSessionExpiry = false;
@@ -208,10 +208,10 @@ export const api = {
   },
   async submitEstimateDecisions(
     id: string,
-    decisions: Array<{
+    decisions: {
       revision_item_id: string;
       decision: "approved" | "rejected" | "deferred";
-    }>,
+    }[],
   ) {
     const response = await client.post(
       `/repair-jobs/${id}/estimate/decisions`,
