@@ -15,6 +15,34 @@ import {
 } from './appointment.domain.js';
 
 describe('AppointmentDomain (DDD Business Rules)', () => {
+  it('allows a long visit across back-to-back bookings but detects real overlap', () => {
+    const dayStart = new Date('2030-01-07T00:00:00+08:00');
+    const at = (hour: number) => new Date(+dayStart + hour * 3_600_000);
+    const visits = [
+      { id: 'a', start_at: at(9), end_at: at(10) },
+      { id: 'b', start_at: at(10), end_at: at(11) },
+    ];
+    const firstSlot = () => computeDailySlotsAvailability({
+      dayStart,
+      hours: { open_time: '09:00', close_time: '17:00', capacity: 2, is_closed: false },
+      closedDay: null,
+      durationMinutes: 120,
+      bookedAppointments: visits,
+      todayActiveJobs: [],
+      isTargetToday: false,
+      nowMs: +dayStart,
+    }).slots[0];
+    expect(firstSlot()).toMatchObject({ remaining: 1, isFull: false });
+    const overloaded = () => detectOverloadedAppointmentIds({
+      capacity: 2, todayActiveJobCount: 0,
+      upcomingConfirmedAppointments: [...visits, { id: 'c', start_at: at(9), end_at: at(11) }],
+    });
+    expect(overloaded()).toEqual([]);
+    visits[1].start_at = at(9.5);
+    expect(firstSlot()).toMatchObject({ remaining: 0, isFull: true });
+    expect(overloaded()).toEqual(['a', 'b', 'c']);
+  });
+
   it('evaluates workshop time in Asia/Manila even if server runs in UTC', () => {
     // 2026-12-10 01:00:00Z == 2026-12-10 09:00:00 Asia/Manila
     const utcDate = new Date('2026-12-10T01:00:00.000Z');
