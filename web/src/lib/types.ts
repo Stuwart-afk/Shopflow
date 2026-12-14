@@ -152,6 +152,8 @@ export interface Appointment {
   end_at: ISODateString;
   status: string;
   is_overloaded?: boolean;
+  slots_remaining?: number | null;
+  no_show_after?: string;
   notes?: string | null;
   cancellation_reason?: string | null;
   created_at?: ISODateString;
@@ -333,6 +335,8 @@ export interface VehicleDelivery {
 }
 
 export interface RepairJob {
+  estimated_completion_at?: string | null;
+  completion_source?: "advisor" | "appointment" | "work_start" | "closed" | "paused" | "unavailable";
   id: string;
   job_number: string;
   appointment_id: string;
