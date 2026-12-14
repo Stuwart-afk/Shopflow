@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import RepairTimeline from "../components/RepairTimeline";
 import { api } from "../api";
 import { Header } from "./BookServiceScreen";
 import { useDialog } from "../components/DialogProvider";
@@ -20,7 +21,6 @@ import {
   SF_COLORS,
   SF_FONTS,
   SF_TYPE,
-  WORKFLOW_STEPS,
   formatPeso,
   statusMeta,
 } from "../theme";
@@ -29,19 +29,13 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
   const dialog = useDialog();
   const paramVehicleId: string | undefined = route?.params?.vehicleId;
   const paramVehicleLabel: string | undefined = route?.params?.vehicleLabel;
-  const [vehicleFilter, setVehicleFilter] = useState<string | null>(
-    paramVehicleId ?? null,
-  );
+  const vehicleFilter = paramVehicleId;
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sendingJobId, setSendingJobId] = useState<string | null>(null);
-
-  React.useEffect(() => {
-    setVehicleFilter(paramVehicleId ?? null);
-  }, [paramVehicleId]);
 
   const load = async () => {
     try {
@@ -92,13 +86,13 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
     );
   }
 
-  if (error) {
+  if (error && !jobs.length) {
     return (
       <View style={styles.center}>
         <Ionicons name="cloud-offline-outline" size={46} color="#94A3B8" />
         <Text style={styles.emptyTitle}>Cannot reach ShopFlow</Text>
         <Text style={styles.muted}>
-          Check that the backend is running and your phone is on the same Wi-Fi network.
+          Check your internet connection and try again.
         </Text>
         <Text
           style={styles.retry}
@@ -148,6 +142,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
         <Text style={styles.title}>Repair tracking</Text>
+        {error && <Text style={styles.muted}>Showing the last update. Pull down to retry.</Text>}
         <Text style={styles.subtitle}>
           Follow your vehicle step-by-step through the workshop.
         </Text>
@@ -162,7 +157,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
             </View>
             <TouchableOpacity
               style={styles.clearFilterBtn}
-              onPress={() => setVehicleFilter(null)}
+              onPress={() => navigation.setParams({ vehicleId: undefined, vehicleLabel: undefined })}
             >
               <Text style={styles.clearFilterText}>Show all</Text>
             </TouchableOpacity>
@@ -184,14 +179,17 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
         ) : (
           visibleJobs.map((job) => {
             const meta = statusMeta(job.status);
-            const currentIdx = WORKFLOW_STEPS.findIndex(
-              (s) => s.key === job.status,
-            );
             const revisions = job.estimate?.revisions ?? [];
             const latestRev = revisions.length
               ? revisions[revisions.length - 1]
               : null;
-            const estimateItems = latestRev?.items ?? job.estimate?.items ?? [];
+            const estimateItems = revisions.length
+              ? revisions.flatMap((revision: any) => revision.items ?? [])
+              : job.estimate?.items ?? [];
+            const approvedValue = estimateItems.reduce((sum: number, item: any) =>
+              item.decision === "approved"
+                ? sum + Number(item.quantity) * Number(item.unit_price)
+                : sum, 0);
             const pendingCount = estimateItems.filter(
               (i: any) => !i.decision || i.decision === "pending",
             ).length;
@@ -238,7 +236,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
                         </Text>
                         <Text style={styles.muted}>
                           v{latestRev?.revision_number || 1} ·{" "}
-                          {formatPeso(job.estimate.total_amount)} ·{" "}
+                          {formatPeso(approvedValue)} authorized ·{" "}
                           {approvedCount} approved
                           {pendingCount > 0 ? ` · ${pendingCount} pending` : ""}
                         </Text>
@@ -259,44 +257,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
                   </View>
                 ) : null}
 
-                <Text style={styles.sectionLabel}>REPAIR TIMELINE</Text>
-                <View style={styles.stepper}>
-                  {WORKFLOW_STEPS.map((step, index) => {
-                    const isDone =
-                      currentIdx > index || job.status === "delivered";
-                    const isActive =
-                      currentIdx === index && job.status !== "delivered";
-                    const historyMatch = (job.status_history ?? []).find(
-                      (h: any) => h.new_status === step.key,
-                    );
-                    return (
-                      <View key={step.key} style={styles.stepRow}>
-                        <View
-                          style={[
-                            styles.stepDot,
-                            isDone && styles.stepDotDone,
-                            isActive && styles.stepDotActive,
-                          ]}
-                        />
-                        <View style={styles.stepBody}>
-                          <Text
-                            style={[
-                              styles.stepTitle,
-                              (isDone || isActive) && styles.stepTitleOn,
-                            ]}
-                          >
-                            {step.label}
-                          </Text>
-                          {historyMatch ? (
-                            <Text style={styles.stepTime}>
-                              {new Date(historyMatch.changed_at).toLocaleString()}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
+                <RepairTimeline status={job.status} history={job.status_history} />
 
                 {job.inspection_findings ? (
                   <View style={styles.docBox}>
@@ -526,33 +487,6 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 10,
   },
-  stepper: {
-    borderLeftWidth: 2,
-    borderLeftColor: "#DCE6FA",
-    paddingLeft: 14,
-  },
-  stepRow: { flexDirection: "row", marginBottom: 12 },
-  stepDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#CBD5E1",
-    marginLeft: -20,
-    marginRight: 10,
-    marginTop: 5,
-  },
-  stepDotDone: { backgroundColor: SF_COLORS.success },
-  stepDotActive: {
-    backgroundColor: SF_COLORS.blue,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    marginLeft: -21,
-  },
-  stepBody: { flex: 1 },
-  stepTitle: { ...SF_TYPE.label, color: SF_COLORS.muted },
-  stepTitleOn: { color: SF_COLORS.text, fontFamily: SF_FONTS.bold },
-  stepTime: { ...SF_TYPE.caption, color: SF_COLORS.muted, marginTop: 2 },
   docBox: {
     backgroundColor: "#F8FAFC",
     borderRadius: 10,
