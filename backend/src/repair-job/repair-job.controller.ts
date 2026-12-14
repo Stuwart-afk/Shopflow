@@ -48,6 +48,16 @@ export class RepairJobController {
   listForStaff() {
     return this.jobs.listForStaff();
   }
+  @Patch(':id/completion-estimate')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  adjustCompletion(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body('estimated_completion_at') value: unknown,
+  ) {
+    return this.jobs.adjustCompletion(req.user.userId, id, value);
+  }
+
   @Get('mechanics')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
   listMechanics() {
@@ -79,7 +89,12 @@ export class RepairJobController {
     return this.jobs.listInspectorAssigned(req.user.userId);
   }
   @Get('vehicle-history')
-  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.VEHICLE_INSPECTOR, Role.MECHANIC)
+  @Roles(
+    Role.ADMIN,
+    Role.SERVICE_ADVISOR,
+    Role.VEHICLE_INSPECTOR,
+    Role.MECHANIC,
+  )
   getVehicleHistory(
     @Query('vehicleId') vehicleId?: string,
     @Query('q') q?: string,
@@ -141,7 +156,12 @@ export class RepairJobController {
     @Param('attemptId') attemptId: string,
     @Body() dto: UpdateQualityInspectionDto,
   ) {
-    return this.jobs.updateQualityInspection(req.user.userId, id, attemptId, dto);
+    return this.jobs.updateQualityInspection(
+      req.user.userId,
+      id,
+      attemptId,
+      dto,
+    );
   }
   @Post(':id/quality-inspections/:attemptId/checks')
   @Roles(Role.VEHICLE_INSPECTOR)
@@ -151,7 +171,12 @@ export class RepairJobController {
     @Param('attemptId') attemptId: string,
     @Body() dto: AddQualityInspectionCheckDto,
   ) {
-    return this.jobs.addQualityInspectionCheck(req.user.userId, id, attemptId, dto);
+    return this.jobs.addQualityInspectionCheck(
+      req.user.userId,
+      id,
+      attemptId,
+      dto,
+    );
   }
   @Post(':id/quality-inspections/:attemptId/submit')
   @Roles(Role.VEHICLE_INSPECTOR)
