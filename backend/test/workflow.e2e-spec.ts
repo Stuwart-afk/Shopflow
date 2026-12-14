@@ -45,19 +45,32 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, transform: true }),
+    );
     await app.init();
     prisma = app.get(PrismaService);
 
     const passwordHash = await bcrypt.hash(password, 10);
     const makeUser = async (
       key: string,
-      role: 'customer' | 'service_advisor' | 'vehicle_inspector' | 'mechanic' | 'admin',
+      role:
+        | 'customer'
+        | 'service_advisor'
+        | 'vehicle_inspector'
+        | 'mechanic'
+        | 'admin',
       name: string,
     ) => {
       const email = `e2e-${key}-${runId}@shopflow.test`;
       const user = await prisma.user.create({
-        data: { email, name, password_hash: passwordHash, role, is_active: true },
+        data: {
+          email,
+          name,
+          password_hash: passwordHash,
+          role,
+          is_active: true,
+        },
       });
       userIds.push(user.id);
       tokens[key] = await loginAs(email);
@@ -66,7 +79,11 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
 
     const custUser = await makeUser('customer', 'customer', 'E2E Customer');
     await makeUser('advisor', 'service_advisor', 'E2E Advisor');
-    const inspUser = await makeUser('inspector', 'vehicle_inspector', 'E2E Inspector');
+    const inspUser = await makeUser(
+      'inspector',
+      'vehicle_inspector',
+      'E2E Inspector',
+    );
     const mechUser = await makeUser('mechanic', 'mechanic', 'E2E Mechanic');
     await makeUser('admin', 'admin', 'E2E Admin');
     inspectorId = inspUser.id;
@@ -115,17 +132,27 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
 
   afterAll(async () => {
     if (createdJobIds.length) {
-      await prisma.vehicleDelivery.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.vehicleDelivery.deleteMany({
+        where: { repair_job_id: { in: createdJobIds } },
+      });
       await prisma.qualityInspectionCheck.deleteMany({
         where: { attempt: { repair_job_id: { in: createdJobIds } } },
       });
       await prisma.qualityInspectionAttempt.deleteMany({
         where: { repair_job_id: { in: createdJobIds } },
       });
-      await prisma.repairPartUsed.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
-      await prisma.repairLaborEntry.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
-      await prisma.jobNote.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
-      await prisma.jobStatusHistory.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.repairPartUsed.deleteMany({
+        where: { repair_job_id: { in: createdJobIds } },
+      });
+      await prisma.repairLaborEntry.deleteMany({
+        where: { repair_job_id: { in: createdJobIds } },
+      });
+      await prisma.jobNote.deleteMany({
+        where: { repair_job_id: { in: createdJobIds } },
+      });
+      await prisma.jobStatusHistory.deleteMany({
+        where: { repair_job_id: { in: createdJobIds } },
+      });
       await prisma.estimateItemDecision.deleteMany({
         where: {
           revision_item: {
@@ -134,7 +161,9 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
         },
       });
       await prisma.estimateRevisionItem.deleteMany({
-        where: { revision: { estimate: { repair_job_id: { in: createdJobIds } } } },
+        where: {
+          revision: { estimate: { repair_job_id: { in: createdJobIds } } },
+        },
       });
       await prisma.estimateRevision.deleteMany({
         where: { estimate: { repair_job_id: { in: createdJobIds } } },
@@ -142,29 +171,43 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       await prisma.estimateItem.deleteMany({
         where: { estimate: { repair_job_id: { in: createdJobIds } } },
       });
-      await prisma.repairEstimate.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
+      await prisma.repairEstimate.deleteMany({
+        where: { repair_job_id: { in: createdJobIds } },
+      });
       await prisma.inspectionFinding.deleteMany({
         where: { inspection_report: { repair_job_id: { in: createdJobIds } } },
       });
-      await prisma.inspectionReport.deleteMany({ where: { repair_job_id: { in: createdJobIds } } });
-      await prisma.repairJob.deleteMany({ where: { id: { in: createdJobIds } } });
+      await prisma.inspectionReport.deleteMany({
+        where: { repair_job_id: { in: createdJobIds } },
+      });
+      await prisma.repairJob.deleteMany({
+        where: { id: { in: createdJobIds } },
+      });
     }
     if (createdAppointmentIds.length) {
       await prisma.appointmentService.deleteMany({
         where: { appointment_id: { in: createdAppointmentIds } },
       });
-      await prisma.appointment.deleteMany({ where: { id: { in: createdAppointmentIds } } });
+      await prisma.appointment.deleteMany({
+        where: { id: { in: createdAppointmentIds } },
+      });
     }
     if (vehicleId || vehicle2Id) {
-      await prisma.vehicle.deleteMany({ where: { id: { in: [vehicleId, vehicle2Id].filter(Boolean) } } });
+      await prisma.vehicle.deleteMany({
+        where: { id: { in: [vehicleId, vehicle2Id].filter(Boolean) } },
+      });
     }
     if (customerId) {
       await prisma.customer.deleteMany({ where: { id: customerId } });
     }
     if (userIds.length) {
       await prisma.customer.deleteMany({ where: { user_id: { in: userIds } } });
-      await prisma.notification.deleteMany({ where: { user_id: { in: userIds } } });
-      await prisma.auditLog.deleteMany({ where: { actor_id: { in: userIds } } });
+      await prisma.notification.deleteMany({
+        where: { user_id: { in: userIds } },
+      });
+      await prisma.auditLog.deleteMany({
+        where: { actor_id: { in: userIds } },
+      });
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     }
     if (serviceId) {
@@ -213,6 +256,32 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .post(`/repair-jobs/${jobId}/check-in`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .expect(201);
+
+    const customerJob = async () =>
+      (
+        await request(app.getHttpServer())
+          .get('/repair-jobs/me/' + jobId)
+          .set('Authorization', 'Bearer ' + tokens.customer)
+          .expect(200)
+      ).body;
+    expect((await customerJob()).estimated_completion_at).toBe(
+      apptRes.body.end_at,
+    );
+    const override = async (when: string | null, code = 200) =>
+      request(app.getHttpServer())
+        .patch('/repair-jobs/' + jobId + '/completion-estimate')
+        .set('Authorization', 'Bearer ' + tokens.advisor)
+        .send({ estimated_completion_at: when })
+        .expect(code);
+    await override(nextWeekdayAt(6, 23).toISOString(), 400);
+    const revised = nextWeekdayAt(6, 14).toISOString();
+    await override(revised);
+    expect(await customerJob()).toMatchObject({
+      estimated_completion_at: revised,
+      completion_source: 'advisor',
+    });
+    await override(null);
+    expect((await customerJob()).completion_source).toBe('appointment');
 
     // Scenario 4: Same vehicle with active RepairJob CANNOT book another appointment
     await request(app.getHttpServer())
@@ -325,12 +394,14 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ status: 'in_progress' })
       .expect(200);
 
+    expect((await customerJob()).completion_source).toBe('work_start');
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.mechanic}`)
       .send({
         status: 'completed_for_quality_check',
-        work_performed: 'Replaced front brake pads and road-tested vehicle cleanly.',
+        work_performed:
+          'Replaced front brake pads and road-tested vehicle cleanly.',
       })
       .expect(200);
 
@@ -374,6 +445,12 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       })
       .expect(201);
     expect(deliveryRes.body.status).toBe('delivered');
+    expect((await customerJob()).estimated_completion_at).toBeNull();
+    expect(
+      (await prisma.appointment.findUniqueOrThrow({ where: { id: apptId } }))
+        .status,
+    ).toBe('completed');
+    await override(revised, 400);
   }, 30_000);
 
   it('Scenario 2 & 5: Mechanic proposal -> on_hold -> Rev #2 locks Rev #1 items -> Reject cancels appointment', async () => {
@@ -606,7 +683,9 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ status: 'cancelled' })
       .expect(200);
 
-    const apptAfter = await prisma.appointment.findUnique({ where: { id: apptId } });
+    const apptAfter = await prisma.appointment.findUnique({
+      where: { id: apptId },
+    });
     expect(apptAfter?.status).toBe('cancelled');
 
     // Scenario 6: Slot availability endpoint returns daily slot structure
@@ -617,4 +696,174 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     expect(availRes.body.date).toBe('2026-12-20');
     expect(Array.isArray(availRes.body.slots)).toBe(true);
   }, 30_000);
+
+  it('rejects expired confirmation and enforces grace and the customer lead time', async () => {
+    const expired = await prisma.appointment.create({
+      data: {
+        vehicle_id: vehicleId,
+        customer_id: customerId,
+        service_id: serviceId,
+        start_at: new Date(Date.now() - 60000),
+        end_at: new Date(Date.now() + 3600000),
+        status: 'requested',
+      },
+    });
+    createdAppointmentIds.push(expired.id);
+    const staff = (action: string) =>
+      request(app.getHttpServer())
+        .post('/appointments/' + expired.id + '/' + action)
+        .set('Authorization', 'Bearer ' + tokens.advisor);
+    await staff('confirm').expect(400);
+    const mine = await request(app.getHttpServer())
+      .get('/appointments/me')
+      .set('Authorization', 'Bearer ' + tokens.customer)
+      .expect(200);
+    expect(mine.body.find((a: any) => a.id === expired.id).status).toBe(
+      'expired',
+    );
+    await prisma.appointment.update({
+      where: { id: expired.id },
+      data: { status: 'confirmed' },
+    });
+    await staff('no-show').expect(400);
+    await prisma.appointment.update({
+      where: { id: expired.id },
+      data: { start_at: new Date(Date.now() - 3600000) },
+    });
+    await staff('no-show').expect(201);
+    const early = await request(app.getHttpServer())
+      .post('/appointments')
+      .set('Authorization', 'Bearer ' + tokens.customer)
+      .send({
+        vehicle_id: vehicleId,
+        service_id: serviceId,
+        start_at: new Date(Date.now() + 60000).toISOString(),
+      })
+      .expect(400);
+    expect(early.body.message).toContain('notice');
+  });
+
+  it('accepts only one concurrent reservation for the same vehicle and one confirmation', async () => {
+    const start = nextWeekdayAt(12, 9).toISOString();
+    const book = () =>
+      request(app.getHttpServer())
+        .post('/appointments')
+        .set('Authorization', 'Bearer ' + tokens.customer)
+        .send({
+          vehicle_id: vehicleId,
+          service_id: serviceId,
+          start_at: start,
+        });
+    const results = await Promise.all([book(), book()]);
+    const saved = results.filter((r) => r.status === 201);
+    createdAppointmentIds.push(...saved.map((r) => r.body.id));
+    expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      201, 409,
+    ]);
+    const id = saved[0].body.id;
+    const confirm = () =>
+      request(app.getHttpServer())
+        .post('/appointments/' + id + '/confirm')
+        .set('Authorization', 'Bearer ' + tokens.advisor);
+    expect(
+      (await Promise.all([confirm(), confirm()]))
+        .map((r) => r.status)
+        .sort((a, b) => a - b),
+    ).toEqual([201, 409]);
+  });
+
+  it('rechecks the final service opening under concurrent writes on different dates', async () => {
+    // The first candidate continues into the following morning. Both need the final opening.
+    const monday = nextWeekdayAt(21, 16);
+    while (monday.getDay() !== 1) monday.setDate(monday.getDate() + 1);
+    const tuesday = new Date(+monday + 16 * 3600000);
+    const category = await prisma.service.findUniqueOrThrow({
+      where: { id: serviceId },
+    });
+    const long = await prisma.service.create({
+      data: {
+        category_id: category.category_id,
+        name: 'Extended ' + runId,
+        labor_price: 800,
+        estimated_duration_minutes: 120,
+      },
+    });
+    const others: string[] = [];
+    const ids: string[] = [];
+    try {
+      for (let index = 0; index < 3; index++) {
+        const vehicle = await prisma.vehicle.create({
+          data: {
+            customer_id: customerId,
+            make: 'Test',
+            model: 'Capacity',
+            year: 2024,
+            plate_number: 'T' + String(runId).slice(-5) + index,
+          },
+        });
+        others.push(vehicle.id);
+        const appointment = await prisma.appointment.create({
+          data: {
+            customer_id: customerId,
+            vehicle_id: vehicle.id,
+            service_id: serviceId,
+            status: 'confirmed',
+            start_at: tuesday,
+            end_at: new Date(+tuesday + 3600000),
+          },
+        });
+        ids.push(appointment.id);
+      }
+      const preview = async () =>
+        request(app.getHttpServer())
+          .get(
+            '/appointments/availability?date=' +
+              tuesday.toISOString().slice(0, 10) +
+              '&durationMinutes=60',
+          )
+          .set('Authorization', 'Bearer ' + tokens.customer)
+          .expect(200);
+      expect((await preview()).body.slots[0].remaining).toBe(1);
+      const book = (vehicle_id: string, service_id: string, start: Date) =>
+        request(app.getHttpServer())
+          .post('/appointments')
+          .set('Authorization', 'Bearer ' + tokens.customer)
+          .send({ vehicle_id, service_id, start_at: start.toISOString() });
+      const pair = await Promise.all([
+        book(vehicleId, long.id, monday),
+        book(vehicle2Id, serviceId, tuesday),
+      ]);
+      ids.push(...pair.filter((r) => r.status === 201).map((r) => r.body.id));
+      expect(pair.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        201, 409,
+      ]);
+      expect((await preview()).body.slots[0].remaining).toBe(0);
+      const winner = pair.find((r) => r.status === 201)!.body;
+      expect(new Date(winner.end_at)).toEqual(new Date(+tuesday + 3600000));
+      await request(app.getHttpServer())
+        .patch('/appointments/me/' + winner.id + '/reschedule')
+        .set('Authorization', 'Bearer ' + tokens.customer)
+        .send({ start_at: new Date(+tuesday + 7200000).toISOString() })
+        .expect(200);
+      expect((await preview()).body.slots[0].remaining).toBe(1);
+      await request(app.getHttpServer())
+        .post('/appointments/' + winner.id + '/confirm')
+        .query({ expectedUpdatedAt: winner.updated_at })
+        .set('Authorization', 'Bearer ' + tokens.advisor)
+        .expect(409);
+      await request(app.getHttpServer())
+        .post('/appointments/' + winner.id + '/cancel')
+        .set('Authorization', 'Bearer ' + tokens.customer)
+        .send({ reason: 'Test cancellation' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post('/appointments/' + winner.id + '/confirm')
+        .set('Authorization', 'Bearer ' + tokens.advisor)
+        .expect(409);
+    } finally {
+      await prisma.appointment.deleteMany({ where: { id: { in: ids } } });
+      await prisma.vehicle.deleteMany({ where: { id: { in: others } } });
+      await prisma.service.delete({ where: { id: long.id } });
+    }
+  }, 30000);
 });
