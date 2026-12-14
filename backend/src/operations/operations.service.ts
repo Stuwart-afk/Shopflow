@@ -1,3 +1,6 @@
+import { lockSchedule } from '../appointment/scheduling.js';
+import { parseTimeMinutes } from '../appointment/appointment.domain.js';
+import { bookingState } from '../appointment/workshop-calendar.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -82,6 +85,7 @@ export class OperationsService {
     const [appointments, jobs, mechanics, customers] = await Promise.all([
       this.prisma.appointment.findMany({
         include: {
+          repair_job: { select: { id: true, status: true, job_number: true } },
           customer: {
             include: { user: { select: { name: true, email: true } } },
           },
@@ -107,11 +111,18 @@ export class OperationsService {
           parts_used: { orderBy: { created_at: 'asc' } },
           labor_entries: { orderBy: { created_at: 'asc' } },
           notes: {
-            select: { id: true, note: true, created_at: true, visibility: true },
+            select: {
+              id: true,
+              note: true,
+              created_at: true,
+              visibility: true,
+            },
             orderBy: { created_at: 'asc' },
           },
           delivery: {
-            include: { advisor: { select: { id: true, name: true, email: true } } },
+            include: {
+              advisor: { select: { id: true, name: true, email: true } },
+            },
           },
           inspection_report: {
             select: {
@@ -120,7 +131,15 @@ export class OperationsService {
               submitted_at: true,
               submitter: { select: { name: true } },
               findings: {
-                select: { id: true, component: true, description: true, severity: true, result: true, recommendation: true, source: true },
+                select: {
+                  id: true,
+                  component: true,
+                  description: true,
+                  severity: true,
+                  result: true,
+                  recommendation: true,
+                  source: true,
+                },
                 orderBy: { created_at: 'asc' },
               },
             },
@@ -129,7 +148,11 @@ export class OperationsService {
             include: {
               items: true,
               revisions: {
-                include: { items: { include: { decisions: { orderBy: { decided_at: 'asc' } } } } },
+                include: {
+                  items: {
+                    include: { decisions: { orderBy: { decided_at: 'asc' } } },
+                  },
+                },
                 orderBy: { revision_number: 'asc' },
               },
             },
@@ -158,7 +181,12 @@ export class OperationsService {
         orderBy: { created_at: 'desc' },
       }),
     ]);
-    return { appointments, jobs, mechanics, customers };
+    return {
+      appointments: appointments.map((a) => bookingState(a)),
+      jobs,
+      mechanics,
+      customers,
+    };
   }
 
   async history(userId: string) {
@@ -169,7 +197,13 @@ export class OperationsService {
     const [vehicles, appointments, jobs] = await Promise.all([
       this.prisma.vehicle.findMany({
         where: { customer_id: customer.id },
-        select: { id: true, make: true, model: true, year: true, plate_number: true },
+        select: {
+          id: true,
+          make: true,
+          model: true,
+          year: true,
+          plate_number: true,
+        },
         orderBy: { created_at: 'asc' },
       }),
       this.prisma.appointment.findMany({
@@ -182,7 +216,15 @@ export class OperationsService {
           status: true,
           notes: true,
           cancellation_reason: true,
-          vehicle: { select: { id: true, make: true, model: true, year: true, plate_number: true } },
+          vehicle: {
+            select: {
+              id: true,
+              make: true,
+              model: true,
+              year: true,
+              plate_number: true,
+            },
+          },
           service: { select: { id: true, name: true, description: true } },
         },
         orderBy: { start_at: 'desc' },
@@ -197,7 +239,15 @@ export class OperationsService {
           work_performed: true,
           completed_at: true,
           updated_at: true,
-          vehicle: { select: { id: true, make: true, model: true, year: true, plate_number: true } },
+          vehicle: {
+            select: {
+              id: true,
+              make: true,
+              model: true,
+              year: true,
+              plate_number: true,
+            },
+          },
           appointment: {
             select: {
               id: true,
@@ -257,11 +307,24 @@ export class OperationsService {
             },
           },
           parts_used: {
-            select: { id: true, part_name: true, part_number: true, quantity: true, estimate_revision_item_id: true, created_at: true },
+            select: {
+              id: true,
+              part_name: true,
+              part_number: true,
+              quantity: true,
+              estimate_revision_item_id: true,
+              created_at: true,
+            },
             orderBy: { created_at: 'asc' },
           },
           labor_entries: {
-            select: { id: true, description: true, minutes_worked: true, estimate_revision_item_id: true, created_at: true },
+            select: {
+              id: true,
+              description: true,
+              minutes_worked: true,
+              estimate_revision_item_id: true,
+              created_at: true,
+            },
             orderBy: { created_at: 'asc' },
           },
           quality_inspections: {
@@ -272,7 +335,10 @@ export class OperationsService {
               outcome: true,
               submitted_at: true,
               estimate_revision_id: true,
-              checklist_items: { select: { id: true, label: true, result: true }, orderBy: { created_at: 'asc' } },
+              checklist_items: {
+                select: { id: true, label: true, result: true },
+                orderBy: { created_at: 'asc' },
+              },
             },
             orderBy: { attempt_number: 'asc' },
           },
@@ -297,10 +363,11 @@ export class OperationsService {
 
     return {
       vehicles,
-      appointments,
+      appointments: appointments.map((a) => bookingState(a)),
       repairs: jobs.map((job) => {
         const passedAttempts = job.quality_inspections.filter(
-          (attempt) => attempt.status === 'submitted' && attempt.outcome === 'passed',
+          (attempt) =>
+            attempt.status === 'submitted' && attempt.outcome === 'passed',
         );
         const revisions = job.estimate?.revisions ?? [];
         const authorizedRevisionId =
@@ -339,20 +406,36 @@ export class OperationsService {
           updated_at: job.updated_at,
           appointment: job.appointment,
           mechanic: job.assigned_mechanic,
-          initial_inspection: job.inspection_report?.status === 'submitted' ? job.inspection_report : null,
+          initial_inspection:
+            job.inspection_report?.status === 'submitted'
+              ? job.inspection_report
+              : null,
           estimate: authorizedRevision
-            ? { revision_number: authorizedRevision.revision_number, revision_id: authorizedRevision.id }
+            ? {
+                revision_number: authorizedRevision.revision_number,
+                revision_id: authorizedRevision.id,
+              }
             : null,
           recommendations: {
-            approved: recommendations.filter((item) => item.decision === 'approved'),
-            rejected: recommendations.filter((item) => item.decision === 'rejected'),
-            deferred: recommendations.filter((item) => item.decision === 'deferred'),
+            approved: recommendations.filter(
+              (item) => item.decision === 'approved',
+            ),
+            rejected: recommendations.filter(
+              (item) => item.decision === 'rejected',
+            ),
+            deferred: recommendations.filter(
+              (item) => item.decision === 'deferred',
+            ),
           },
-          completed_work: job.status === 'delivered' ? job.work_performed : null,
+          completed_work:
+            job.status === 'delivered' ? job.work_performed : null,
           parts_used: job.status === 'delivered' ? job.parts_used : [],
           labor_performed: job.status === 'delivered' ? job.labor_entries : [],
           quality_inspections: job.quality_inspections,
-          final_quality_result: passedAttempts.at(-1)?.outcome ?? job.quality_inspections.at(-1)?.outcome ?? null,
+          final_quality_result:
+            passedAttempts.at(-1)?.outcome ??
+            job.quality_inspections.at(-1)?.outcome ??
+            null,
           service_notes: job.notes,
           delivery: job.status === 'delivered' ? job.delivery : null,
         };
@@ -397,10 +480,19 @@ export class OperationsService {
     return { operating_hours, closed_days };
   }
   async saveOperatingHour(dto: OperatingHourDto) {
-    const saved = await this.prisma.operatingHour.upsert({
-      where: { day_of_week: dto.day_of_week },
-      create: dto,
-      update: dto,
+    const open = parseTimeMinutes(dto.open_time);
+    const close = parseTimeMinutes(dto.close_time);
+    if (open === null || close === null || (!dto.is_closed && open >= close))
+      throw new BadRequestException(
+        'Choose valid workshop hours with closing after opening.',
+      );
+    const saved = await this.prisma.$transaction(async (tx) => {
+      await lockSchedule(tx);
+      return tx.operatingHour.upsert({
+        where: { day_of_week: dto.day_of_week },
+        create: dto,
+        update: dto,
+      });
     });
     this.realtime?.emit('appointments', 'booking_settings_updated', saved.id);
     return saved;
@@ -409,16 +501,22 @@ export class OperationsService {
     return this.prisma.closedDay.findMany({ orderBy: { date: 'asc' } });
   }
   async addClosedDay(dto: ClosedDayDto) {
-    const saved = await this.prisma.closedDay.upsert({
-      where: { date: new Date(dto.date) },
-      create: { date: new Date(dto.date), reason: dto.reason },
-      update: { reason: dto.reason },
+    const saved = await this.prisma.$transaction(async (tx) => {
+      await lockSchedule(tx);
+      return tx.closedDay.upsert({
+        where: { date: new Date(dto.date) },
+        create: { date: new Date(dto.date), reason: dto.reason },
+        update: { reason: dto.reason },
+      });
     });
     this.realtime?.emit('appointments', 'booking_settings_updated', saved.id);
     return saved;
   }
   async removeClosedDay(id: string) {
-    await this.prisma.closedDay.delete({ where: { id } });
+    await this.prisma.$transaction(async (tx) => {
+      await lockSchedule(tx);
+      await tx.closedDay.delete({ where: { id } });
+    });
     this.realtime?.emit('appointments', 'booking_settings_updated', id);
     return { message: 'Closed day removed' };
   }
