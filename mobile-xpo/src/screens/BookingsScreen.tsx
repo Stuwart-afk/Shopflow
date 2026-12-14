@@ -152,7 +152,7 @@ export default function BookingsScreen({ navigation }: any) {
       const targetStart = new Date(rescheduleSlot.startAt);
       await api.rescheduleMyAppointment(rescheduleTarget.id, {
         start_at: rescheduleSlot.startAt,
-      });
+      },rescheduleTarget.updated_at);
       setRescheduleTarget(null);
       await load();
       dialog.alert({
@@ -174,10 +174,12 @@ export default function BookingsScreen({ navigation }: any) {
   useFocusEffect(
     useCallback(() => {
       void load();
+      const timer=setInterval(()=>void load(),60000);
+      return ()=>clearInterval(timer);
     }, []),
   );
 
-  const cancel = (id: string) =>
+  const cancel = (id: string,version?:string) =>
     dialog.confirm({
       title: "Cancel booking?",
       message: "This appointment slot will be released.",
@@ -186,7 +188,7 @@ export default function BookingsScreen({ navigation }: any) {
       tone: "danger",
       onConfirm: async () => {
         try {
-          await api.cancelAppointment(id);
+          await api.cancelAppointment(id,version);
           await load();
         } catch (e: any) {
           dialog.alert({
@@ -353,17 +355,17 @@ export default function BookingsScreen({ navigation }: any) {
           <Text style={styles.muted}>
             {tab === "upcoming"
               ? "Book a service when your vehicle needs attention."
-              : "Completed or cancelled bookings will appear here."}
+              : "Completed, cancelled, missed and expired bookings appear here."}
           </Text>
         </View>
       ) : (
         visible.map((a) => {
-          const meta = statusMeta(a.status);
+          const meta = statusMeta(a.status === "confirmed" && a.repair_job ? a.repair_job.status : a.status);
           return (
             <View style={styles.card} key={a.id}>
               <View style={styles.top}>
                 <Text style={styles.date}>
-                  {new Date(a.start_at).toLocaleDateString("en-US", {
+                  {new Date(a.start_at).toLocaleDateString("en-US", {timeZone:"Asia/Manila",
                     weekday: "short",
                     day: "numeric",
                     month: "short",
@@ -377,10 +379,10 @@ export default function BookingsScreen({ navigation }: any) {
                 </View>
               </View>
               <Text style={styles.service}>
-                {a.service?.name || "Service appointment"}
+                {a.services?.map((row:any)=>row.service?.name).filter(Boolean).join(", ") || a.service?.name || "Service appointment"}
               </Text>
               <Text style={styles.muted}>
-                {new Date(a.start_at).toLocaleTimeString("en-US", {
+                {new Date(a.start_at).toLocaleTimeString("en-US", {timeZone:"Asia/Manila",
                   hour: "numeric",
                   minute: "2-digit",
                 })}{" "}
@@ -399,12 +401,14 @@ export default function BookingsScreen({ navigation }: any) {
                   AP-{a.id.slice(0, 8).toUpperCase()}
                 </Text>
                 {["requested", "confirmed"].includes(a.status) &&
-                !a.repair_job ? (
+                !a.repair_job && a.customer_change_until && new Date(a.customer_change_until)<new Date() ? (
+                  <Text style={styles.muted}>Contact the workshop to change this booking.</Text>
+                ) : ["requested", "confirmed"].includes(a.status) && !a.repair_job ? (
                   <View style={styles.actionRow}>
                     <TouchableOpacity onPress={() => openReschedule(a)}>
                       <Text style={styles.reschedule}>Reschedule</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity onPress={() => cancel(a.id)}>
+                    <TouchableOpacity onPress={() => cancel(a.id,a.updated_at)}>
                       <Text style={styles.cancel}>Cancel</Text>
                     </TouchableOpacity>
                   </View>
@@ -438,7 +442,7 @@ export default function BookingsScreen({ navigation }: any) {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Reschedule booking</Text>
             <Text style={styles.modalSub}>
-              Pick a new open drop-off day & slot. Changes within 2 hours of start must be handled by the shop.
+              Pick a new open drop-off day & slot. Contact the workshop for short-notice changes.
             </Text>
 
             <ScrollView
