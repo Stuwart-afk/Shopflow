@@ -247,6 +247,9 @@ export interface InspectionFinding {
 }
 
 export interface InspectionReport {
+  job_number?: string;
+  vehicle?: Pick<Vehicle, "year" | "make" | "model" | "plate_number">;
+  odometer_reading?: number | null;
   id: string;
   repair_job_id?: string;
   status: string;
