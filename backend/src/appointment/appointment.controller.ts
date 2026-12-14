@@ -34,9 +34,21 @@ export class AppointmentController {
     const parsedDuration = Number(durationMinutes);
     return this.appointments.getAvailability({
       date,
-      durationMinutes: Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : 60,
+      durationMinutes:
+        Number.isFinite(parsedDuration) && parsedDuration > 0
+          ? parsedDuration
+          : 60,
       excludeAppointmentId,
     });
+  }
+
+  @Get('bookable-dates')
+  @Roles(Role.CUSTOMER, Role.ADMIN, Role.SERVICE_ADVISOR)
+  getBookableDates(@Query('days') days?: string) {
+    const parsedDays = Number(days);
+    return this.appointments.getBookableDates(
+      Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : 14,
+    );
   }
 
   @Post()
@@ -103,6 +115,20 @@ export class AppointmentController {
     @Body() dto: CancelAppointmentDto,
   ) {
     return this.appointments.cancelForStaff(id, req.user.userId, dto.reason);
+  }
+
+  @Post(':id/no-show')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  markNoShowForStaff(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body?: { reason?: string },
+  ) {
+    return this.appointments.markNoShowForStaff(
+      id,
+      req.user.userId,
+      body?.reason,
+    );
   }
 
   @Patch(':id/reschedule')
