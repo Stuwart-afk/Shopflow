@@ -68,11 +68,11 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   );
 
   const estimate = job?.estimate;
-  const revisions = estimate?.revisions ?? [];
+  const revisions = useMemo(() => estimate?.revisions ?? [], [estimate?.revisions]);
   const currentRevision = revisions.length
     ? revisions[revisions.length - 1]
     : null;
-  const items = currentRevision?.items ?? estimate?.items ?? [];
+  const items = useMemo(() => currentRevision?.items ?? estimate?.items ?? [], [currentRevision?.items, estimate?.items]);
   const allItems = useMemo(
     () =>
       revisions.length
