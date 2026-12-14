@@ -267,22 +267,25 @@ export const staffApi = {
   async removeClosedDay(id: string): Promise<void> {
     await api.delete(`/admin/closed-days/${id}`);
   },
-  async confirmAppointment(id: string): Promise<Appointment> {
-    return (await api.post<Appointment>(`/appointments/${id}/confirm`)).data;
+  async adjustCompletion(id: string, estimated_completion_at: string | null) {
+    await api.patch(`/repair-jobs/${id}/completion-estimate`, { estimated_completion_at });
   },
-  async cancelAppointment(id: string, reason = "Cancelled by staff"): Promise<Appointment> {
-    return (await api.post<Appointment>(`/appointments/${id}/staff-cancel`, { reason }))
+  async confirmAppointment(id: string, expectedUpdatedAt?:string): Promise<Appointment> {
+    return (await api.post<Appointment>(`/appointments/${id}/confirm`, {}, {params:{expectedUpdatedAt}})).data;
+  },
+  async cancelAppointment(id: string, reason = "Cancelled by staff", expectedUpdatedAt?:string): Promise<Appointment> {
+    return (await api.post<Appointment>(`/appointments/${id}/staff-cancel`, { reason }, {params:{expectedUpdatedAt}}))
       .data;
   },
-  async markAppointmentNoShow(id: string, reason?: string): Promise<Appointment> {
+  async markAppointmentNoShow(id: string, reason?: string, expectedUpdatedAt?:string): Promise<Appointment> {
     return (
       await api.post<Appointment>(`/appointments/${id}/no-show`, {
         ...(reason ? { reason } : {}),
-      })
+      }, {params:{expectedUpdatedAt}})
     ).data;
   },
-  async rescheduleAppointment(id: string, start_at: string): Promise<Appointment> {
-    return (await api.patch<Appointment>(`/appointments/${id}/reschedule`, { start_at }))
+  async rescheduleAppointment(id: string, start_at: string, expectedUpdatedAt?:string): Promise<Appointment> {
+    return (await api.patch<Appointment>(`/appointments/${id}/reschedule`, { start_at }, {params:{expectedUpdatedAt}}))
       .data;
   },
   async createRepairJob(payload: {
