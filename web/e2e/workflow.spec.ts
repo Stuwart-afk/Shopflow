@@ -126,7 +126,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
               .map((h: { day_of_week: number }) => h.day_of_week),
           )
         : new Set([1, 2, 3, 4, 5, 6]);
-      let appt: { id: string } | null = null;
+      let appt: { id: string; start_at:string } | null = null;
       let lastApptErr = "";
       outer: for (let offset = 2; offset <= 21; offset++) {
         for (const hour of [9, 10, 11, 13, 14, 15]) {
@@ -214,6 +214,16 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       await expect(
         advisorPage.getByText("Estimate locked (awaiting inspection)"),
       ).toBeVisible();
+
+      await advisorPage.getByRole('button',{name:'Adjust estimate'}).click();
+      const target=new Date(Date.parse(appt.start_at)+3600000);
+      const local=new Date(+target+8*3600000).toISOString().slice(0,16);
+      await advisorPage.getByLabel(/Revised completion/).fill(local);
+      await advisorPage.getByRole('button',{name:'Save completion estimate'}).click();
+      await expect(advisorPage.getByText(/Set by staff/)).toBeVisible();
+      await advisorPage.getByRole('button',{name:'Adjust estimate'}).click();
+      await advisorPage.getByRole('button',{name:'Restore automatic timing'}).click();
+      await expect(advisorPage.getByText(/Based on appointment and service duration/)).toBeVisible();
 
       // Assign Inspector
       const assignInspRes = await request.patch(
