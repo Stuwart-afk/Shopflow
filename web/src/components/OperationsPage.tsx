@@ -899,6 +899,11 @@ export default function OperationsPage({
                         <span className={statusBadgeClass(a.status)}>
                           {statusLabel(a.status)}
                         </span>
+                        {a.is_overloaded && (
+                          <span className="mt-1 block text-[11px] font-semibold text-amber-700">
+                            Over capacity — reschedule advised
+                          </span>
+                        )}
                       </span>
                       <span className="flex flex-wrap gap-2">
                         {a.status === "requested" && (
@@ -911,6 +916,17 @@ export default function OperationsPage({
                             Confirm
                           </button>
                         )}
+                        {a.status === "confirmed" &&
+                          new Date(a.start_at) <= new Date() && (
+                            <button
+                              onClick={() =>
+                                action(() => staffApi.markAppointmentNoShow(a.id))
+                              }
+                              className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              No-show
+                            </button>
+                          )}
                         {["requested", "confirmed"].includes(a.status) && (
                           <button
                             onClick={() =>
