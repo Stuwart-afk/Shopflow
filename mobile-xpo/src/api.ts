@@ -172,11 +172,11 @@ export const api = {
     });
     return response.data;
   },
-  async cancelAppointment(id: string) {
+  async cancelAppointment(id: string, expectedUpdatedAt?:string) {
     const response = await client.post(
       `/appointments/${id}/cancel`,
       {},
-      { headers: await authHeaders() },
+      { headers: await authHeaders(),params:{expectedUpdatedAt} },
     );
     return response.data;
   },
@@ -415,12 +415,12 @@ export const api = {
   },
   async rescheduleMyAppointment(
     id: string,
-    payload: { start_at: string; notes?: string },
+    payload: { start_at: string; notes?: string }, expectedUpdatedAt?:string,
   ) {
     const response = await client.patch(
       `/appointments/me/${id}/reschedule`,
       payload,
-      { headers: await authHeaders() },
+      { headers: await authHeaders(),params:{expectedUpdatedAt} },
     );
     return response.data;
   },
