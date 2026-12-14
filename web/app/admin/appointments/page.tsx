@@ -44,6 +44,8 @@ const formatTimelineDetails = (details?: string | null) => {
 
 const labels: Record<string, string> = {
   requested: "Requested",
+  expired: "Expired",
+  no_show: "No-show",
   confirmed: "Confirmed",
   cancelled: "Cancelled",
   completed: "Completed",
@@ -203,14 +205,14 @@ export default function AdminAppointments() {
       await action(() =>
         staffApi.rescheduleAppointment(
           selected.id,
-          new Date(date).toISOString(),
+          new Date(date + "+08:00").toISOString(),selected.updated_at,
         ),
       );
     }
     if (modal === "cancel") {
       if (!cancelReason.trim()) return;
       await action(() =>
-        staffApi.cancelAppointment(selected.id, cancelReason.trim()),
+        staffApi.cancelAppointment(selected.id, cancelReason.trim(),selected.updated_at),
       );
     }
     if (modal === "job") {
@@ -309,6 +311,8 @@ export default function AdminAppointments() {
               <option value="confirmed">Confirmed</option>
               <option value="completed">Completed</option>
               <option value="cancelled">Cancelled</option>
+              <option value="expired">Expired</option>
+              <option value="no_show">No-show</option>
             </select>
           </label>
           <label className="text-xs font-bold text-slate-500">
@@ -577,19 +581,29 @@ export default function AdminAppointments() {
                   />
                   <Detail
                     label="Service"
-                    value={selected.service?.name || "Service appointment"}
+                    value={selected.services?.map(row=>row.service?.name).join(", ") || selected.service?.name || "Service appointment"}
                   />
                   <Detail
                     label="Duration"
-                    value={`${selected.service?.estimated_duration_minutes || "—"} minutes`}
+                    value={`${selected.services?.reduce((sum,row)=>sum+Number(row.service?.estimated_duration_minutes||0),0) || selected.service?.estimated_duration_minutes || "—"} minutes`}
                   />
                 </div>
                 <div className="mt-5 flex flex-wrap gap-2">
+                  {selected.is_overloaded && <p className="w-full text-amber-800">Capacity or calendar conflict. Review this reservation.</p>}
+                  {selected.status === "confirmed" && selected.is_overloaded && (
+                  <p className="mt-3 text-xs text-amber-800">Capacity or calendar conflict. Review this reservation.</p>
+                )}
+                {selected.status === "confirmed" && !selectedJob && selected.no_show_after && new Date(selected.no_show_after)<=new Date() && (
+                    <button type="button" disabled={saving} className="rounded border p-2 text-xs"
+                      onClick={()=>{ if(window.confirm("Mark this customer as a no-show?")) void action(()=>staffApi.markAppointmentNoShow(selected.id,undefined,selected.updated_at)); }}>
+                      Mark no-show
+                    </button>
+                  )}
                   {selected.status === "requested" && (
                     <button
                       disabled={saving}
                       onClick={() =>
-                        action(() => staffApi.confirmAppointment(selected.id))
+                        action(() => staffApi.confirmAppointment(selected.id,selected.updated_at))
                       }
                       className="sf-primary rounded-lg px-3 py-2 text-xs font-bold"
                     >
@@ -740,7 +754,7 @@ export default function AdminAppointments() {
               </div>
               {modal === "reschedule" ? (
                 <label className="mt-6 block text-xs font-bold text-slate-600">
-                  New date and time
+                  New date and time (Manila)
                   <input
                     required
                     autoFocus
