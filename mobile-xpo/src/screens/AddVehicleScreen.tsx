@@ -13,7 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../api';
 import { authStorage } from '../lib/authStorage';
-import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
+import { SF_COLORS, SF_TYPE } from '../theme';
 import { useDialog } from '../components/DialogProvider';
 
 
