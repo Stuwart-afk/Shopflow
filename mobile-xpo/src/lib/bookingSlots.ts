@@ -43,13 +43,13 @@ export function toLocalDateKey(date: Date): string {
 
 export function buildUpcomingBookableDates(
   settings: {
-    operating_hours?: Array<{
+    operating_hours?: {
       day_of_week: number;
       open_time: string;
       close_time: string;
       is_closed: boolean;
-    }>;
-    closed_days?: Array<{ date: string; reason?: string | null }>;
+    }[];
+    closed_days?: { date: string; reason?: string | null }[];
   } | null,
   maxDates = 8,
 ): Date[] {
