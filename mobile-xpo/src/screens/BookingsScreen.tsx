@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { useBookingSlots } from "../lib/useBookingSlots";
 import { api } from "../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 import { useDialog } from "../components/DialogProvider";
@@ -18,9 +19,7 @@ import ErrorBanner from "../components/ErrorBanner";
 import {
   bookableDatesToDateList,
   buildUpcomingBookableDates,
-  toLocalDateKey,
   type BookableDateSummary,
-  type BookingSlot,
 } from "../lib/bookingSlots";
 
 type TabKey = "upcoming" | "past";
@@ -88,9 +87,6 @@ export default function BookingsScreen({ navigation }: any) {
   const [rescheduleTarget, setRescheduleTarget] = useState<any>(null);
   const [bookingSettings, setBookingSettings] = useState<any>(null);
   const [rescheduleDate, setRescheduleDate] = useState<Date | undefined>();
-  const [rescheduleSlots, setRescheduleSlots] = useState<BookingSlot[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
-  const [rescheduleSlot, setRescheduleSlot] = useState<BookingSlot | null>(null);
   const [rescheduling, setRescheduling] = useState(false);
 
   const load = async () => {
@@ -116,8 +112,7 @@ export default function BookingsScreen({ navigation }: any) {
 
   const openReschedule = async (booking: any) => {
     setRescheduleTarget(booking);
-    setRescheduleSlot(null);
-    setRescheduleSlots([]);
+    setRescheduleDate(undefined);
     let settings = bookingSettings;
     const [fetchedSettings, fetchedDates] = await Promise.all([
       settings ? Promise.resolve(settings) : api.getBookingSettings().catch(() => null),
@@ -137,45 +132,21 @@ export default function BookingsScreen({ navigation }: any) {
     setRescheduleDate(dates[0]);
   };
 
-  useEffect(() => {
-    if (!rescheduleTarget || !rescheduleDate) return;
-    let cancelled = false;
-    const duration =
-      rescheduleTarget.services?.reduce(
+  const duration =
+      rescheduleTarget?.services?.reduce(
         (sum: number, s: any) =>
           sum + Number(s?.service?.estimated_duration_minutes || 0),
         0,
       ) ||
-      Number(rescheduleTarget.service?.estimated_duration_minutes || 60);
-    setLoadingSlots(true);
-    api
-      .getAppointmentAvailability({
-        date: toLocalDateKey(rescheduleDate),
-        durationMinutes: duration,
-        excludeAppointmentId: rescheduleTarget.id,
-      })
-      .then((res) => {
-        if (!cancelled) {
-          const open: BookingSlot[] = (res?.slots || []).filter(
-            (s: BookingSlot) => !s.isPast,
-          );
-          setRescheduleSlots(open);
-          setRescheduleSlot(open.find((s) => !s.isFull) ?? null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setRescheduleSlots([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingSlots(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [rescheduleTarget, rescheduleDate]);
+      Number(rescheduleTarget?.service?.estimated_duration_minutes || 60);
+  const {
+    slots: rescheduleSlots, selected: rescheduleSlot, selectSlot, loadingSlots, slotError, retrySlots,
+  } = useBookingSlots(
+    rescheduleTarget ? rescheduleDate : undefined, duration, rescheduleTarget?.id,
+  );
 
   const submitReschedule = async () => {
-    if (!rescheduleTarget || !rescheduleSlot || rescheduleSlot.isFull) return;
+    if (rescheduling || !rescheduleTarget || !rescheduleSlot || rescheduleSlot.isFull) return;
     setRescheduling(true);
     try {
       const targetStart = new Date(rescheduleSlot.startAt);
@@ -481,6 +452,7 @@ export default function BookingsScreen({ navigation }: any) {
                   <TouchableOpacity
                     key={d.toISOString()}
                     style={[styles.rDay, selected && styles.rDaySelected]}
+                    disabled={rescheduling}
                     onPress={() => setRescheduleDate(d)}
                   >
                     <Text style={[styles.rDayWeek, selected && styles.white]}>
@@ -498,6 +470,8 @@ export default function BookingsScreen({ navigation }: any) {
 
             {loadingSlots ? (
               <ActivityIndicator color={SF_COLORS.blue} style={{ marginVertical: 16 }} />
+            ) : slotError ? (
+              <ErrorBanner message={slotError} onRetry={retrySlots} />
             ) : rescheduleSlots.length ? (
               <ScrollView style={{ maxHeight: 190, marginTop: 10 }}>
                 <View style={styles.rGrid}>
@@ -507,13 +481,13 @@ export default function BookingsScreen({ navigation }: any) {
                     return (
                       <TouchableOpacity
                         key={slot.time}
-                        disabled={slot.isFull}
+                        disabled={slot.isFull || rescheduling}
                         style={[
                           styles.rSlot,
                           selected && styles.rSlotSelected,
                           slot.isFull && styles.rSlotFull,
                         ]}
-                        onPress={() => setRescheduleSlot(slot)}
+                        onPress={() => selectSlot(slot)}
                       >
                         <Text
                           style={[
