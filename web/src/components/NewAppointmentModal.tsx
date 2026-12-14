@@ -67,6 +67,9 @@ function NewAppointmentModalBody({
   const [slotsClosedReason, setSlotsClosedReason] = useState<string | null>(null);
   const [isDayClosed, setIsDayClosed] = useState(false);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  const [slotError, setSlotError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [loadedFor, setLoadedFor] = useState("");
   const [startAt, setStartAt] = useState("");
   const [notes, setNotes] = useState("");
 
@@ -114,6 +117,7 @@ function NewAppointmentModalBody({
     async function loadSlots() {
       if (!selectedDate) return;
       setLoadingSlots(true);
+      setSlotError(false);
       try {
         const res = await staffApi.appointmentAvailability(
           selectedDate,
@@ -123,6 +127,7 @@ function NewAppointmentModalBody({
         setIsDayClosed(res.isClosed);
         setSlotsClosedReason(res.closedReason);
         setSlots(res.slots);
+        setLoadedFor(res.date + "/" + totalDurationMinutes);
         setStartAt((prev) => {
           const stillValid = res.slots.some(
             (slot) => slot.startAt === prev && !slot.isFull && !slot.isPast,
@@ -136,6 +141,8 @@ function NewAppointmentModalBody({
       } catch {
         if (!cancelled) {
           setSlots([]);
+          setSlotError(true);
+          setStartAt("");
           setIsDayClosed(false);
           setSlotsClosedReason(null);
         }
@@ -147,12 +154,16 @@ function NewAppointmentModalBody({
     return () => {
       cancelled = true;
     };
-  }, [selectedDate, totalDurationMinutes]);
+  }, [selectedDate, totalDurationMinutes, retry]);
+
+  const validSlot = !loadingSlots && !slotError &&
+    loadedFor === selectedDate + "/" + totalDurationMinutes &&
+    slots.some(s => s.startAt === startAt && !s.isFull && !s.isPast);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
-    if (!serviceId || !startAt) {
+    if (!serviceId || !validSlot) {
       setError("Choose a service and date/time.");
       return;
     }
@@ -463,7 +474,9 @@ function NewAppointmentModalBody({
                 <span className="block text-xs font-bold text-slate-600">
                   Available time slot *
                 </span>
-                {loadingSlots ? (
+                {slotError ? (
+                  <button type="button" className="text-sm font-bold text-blue-700" onClick={() => setRetry(n=>n+1)}>Unable to load times. Retry</button>
+                ) : loadingSlots ? (
                   <p className="mt-2 text-xs text-slate-500">
                     Checking workshop availability...
                   </p>
@@ -537,7 +550,7 @@ function NewAppointmentModalBody({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !validSlot}
               className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-50"
             >
               {saving ? "Booking..." : "Create appointment"}
