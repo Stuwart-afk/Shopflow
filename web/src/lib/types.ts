@@ -151,6 +151,7 @@ export interface Appointment {
   start_at: ISODateString;
   end_at: ISODateString;
   status: string;
+  is_overloaded?: boolean;
   notes?: string | null;
   cancellation_reason?: string | null;
   created_at?: ISODateString;
