@@ -22,6 +22,7 @@ import {
   computeAppointmentEndAt,
   computeBookableDates,
   computeDailySlotsAvailability,
+  peakBookedBays,
   detectOverloadedAppointmentIds,
   getWorkshopDateKeyBounds,
   getWorkshopDayBounds,
@@ -174,7 +175,11 @@ export class AppointmentService {
       end_at: { gt: startAt },
     };
     if (excludeAppointmentId) where.id = { not: excludeAppointmentId };
-    const overlappingBookedCount = await db.appointment.count({ where });
+    const bookings = await db.appointment.findMany({
+      where,
+      select: { start_at: true, end_at: true },
+    });
+    const overlappingBookedCount = peakBookedBays(bookings, startAt, endAt);
     const todayActiveJobCount =
       isTargetToday && typeof db.repairJob?.count === 'function'
         ? await db.repairJob.count({
