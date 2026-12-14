@@ -260,6 +260,9 @@ export default function HomeScreen({ navigation }: any) {
               ? `${activeJob.estimate.description} · ${formatPeso(activeJob.estimate.total_amount)}. ${activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent' ? 'Review the scope before repair work starts.' : 'Follow live progress and messages from the workshop.'}`
               : 'Follow the latest inspection, work performed, and customer updates from your repair record.'}
           </Text>
+          {activeJob.estimated_completion_at && (
+            <Text style={styles.darkCardDesc}>Estimated completion (subject to change): {new Date(activeJob.estimated_completion_at).toLocaleString("en-PH",{timeZone:"Asia/Manila",dateStyle:"medium",timeStyle:"short"})} Manila time</Text>
+          )}
           <TouchableOpacity
             style={styles.blueButton}
             onPress={() =>
