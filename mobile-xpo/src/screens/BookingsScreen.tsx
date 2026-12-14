@@ -16,8 +16,10 @@ import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 import { useDialog } from "../components/DialogProvider";
 import ErrorBanner from "../components/ErrorBanner";
 import {
+  bookableDatesToDateList,
   buildUpcomingBookableDates,
   toLocalDateKey,
+  type BookableDateSummary,
   type BookingSlot,
 } from "../lib/bookingSlots";
 
@@ -103,9 +105,13 @@ export default function BookingsScreen({ navigation }: any) {
     }
   };
 
+  const [serverBookableDates, setServerBookableDates] = useState<BookableDateSummary[] | null>(null);
   const rescheduleDates = useMemo(
-    () => buildUpcomingBookableDates(bookingSettings, 8),
-    [bookingSettings],
+    () =>
+      serverBookableDates?.length
+        ? bookableDatesToDateList(serverBookableDates, 8)
+        : buildUpcomingBookableDates(bookingSettings, 8),
+    [serverBookableDates, bookingSettings],
   );
 
   const openReschedule = async (booking: any) => {
@@ -113,9 +119,19 @@ export default function BookingsScreen({ navigation }: any) {
     setRescheduleSlot(null);
     setRescheduleSlots([]);
     let settings = bookingSettings;
-    if (!settings) {
-      settings = await api.getBookingSettings().catch(() => null);
+    const [fetchedSettings, fetchedDates] = await Promise.all([
+      settings ? Promise.resolve(settings) : api.getBookingSettings().catch(() => null),
+      api.getBookableDates(21).catch(() => null),
+    ]);
+    if (!settings && fetchedSettings) {
+      settings = fetchedSettings;
       setBookingSettings(settings);
+    }
+    if (Array.isArray(fetchedDates)) {
+      setServerBookableDates(fetchedDates);
+      const dates = bookableDatesToDateList(fetchedDates, 8);
+      setRescheduleDate(dates[0]);
+      return;
     }
     const dates = buildUpcomingBookableDates(settings, 8);
     setRescheduleDate(dates[0]);
