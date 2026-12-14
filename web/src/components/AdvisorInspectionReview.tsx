@@ -38,11 +38,22 @@ export default function AdvisorInspectionReview({
         <div className="mx-auto max-w-5xl">
           <Link
             href={`${basePath}/repair-jobs/${jobId}`}
-            className="text-xs font-bold text-blue-600"
+            className="sf-no-print text-xs font-bold text-blue-600"
           >
             ← Back to repair job
           </Link>
-          <h1 className="mt-5 text-3xl font-bold">Inspection report review</h1>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-b-2 border-blue-700 pb-5">
+            <div>
+              <div className="sf-kicker">ShopFlow / {report?.job_number || "Workshop"}</div>
+              <h1 className="mt-2 text-3xl font-bold">Vehicle inspection report</h1>
+            </div>
+            {report?.status === "submitted" && (
+              <button type="button" className="sf-no-print rounded-lg bg-blue-700 px-5 py-3 text-sm font-bold text-white"
+                onClick={() => window.print()}>
+                Print / Save as PDF
+              </button>
+            )}
+          </div>
           <p className="mt-1 text-sm text-slate-500">
             Submitted findings are read-only and do not approve or authorize
             repairs.
@@ -59,7 +70,13 @@ export default function AdvisorInspectionReview({
           )}
           {report && (
             <>
-              <div className="sf-card mt-8 flex flex-wrap justify-between gap-4 p-5">
+              {report.vehicle && (
+                <div className="mt-6 flex flex-wrap justify-between gap-2 text-sm">
+                  <strong>{report.vehicle.year} {report.vehicle.make} {report.vehicle.model} / {report.vehicle.plate_number}</strong>
+                  {report.odometer_reading != null && <span>Odometer: {report.odometer_reading.toLocaleString()} km</span>}
+                </div>
+              )}
+              <div className="sf-card mt-4 flex flex-wrap justify-between gap-4 p-5">
                 <div>
                   <p className="text-xs font-bold uppercase text-slate-500">
                     Status
@@ -80,14 +97,14 @@ export default function AdvisorInspectionReview({
                   </p>
                   <p className="mt-1 text-sm">
                     {report.submitted_at
-                      ? new Date(report.submitted_at).toLocaleString()
+                      ? new Date(report.submitted_at).toLocaleString("en-PH", { timeZone: "Asia/Manila", timeZoneName: "short" })
                       : "—"}
                   </p>
                 </div>
               </div>
               <div className="mt-6 space-y-4">
                 {report.findings?.map((finding, index) => (
-                  <article className="sf-card p-5" key={finding.id || index}>
+                  <article className="sf-card break-words p-5 [overflow-wrap:anywhere]" key={finding.id || index}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <h2 className="font-bold">
                         Finding {index + 1}: {finding.component}
@@ -96,7 +113,7 @@ export default function AdvisorInspectionReview({
                         {finding.severity}
                       </span>
                     </div>
-                    <dl className="mt-4 grid gap-4 text-sm md:grid-cols-2">
+                    <dl className="mt-4 grid gap-4 text-sm md:grid-cols-2 print:grid-cols-2">
                       <div>
                         <dt className="text-xs font-bold uppercase text-slate-400">
                           Result
@@ -111,7 +128,7 @@ export default function AdvisorInspectionReview({
                           {finding.source.replaceAll("_", " ")}
                         </dd>
                       </div>
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-2 print:col-span-2">
                         <dt className="text-xs font-bold uppercase text-slate-400">
                           Description
                         </dt>
@@ -119,7 +136,7 @@ export default function AdvisorInspectionReview({
                           {finding.description}
                         </dd>
                       </div>
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-2 print:col-span-2">
                         <dt className="text-xs font-bold uppercase text-slate-400">
                           Recommendation
                         </dt>
