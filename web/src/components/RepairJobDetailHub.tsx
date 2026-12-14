@@ -1,5 +1,6 @@
 "use client";
 
+import CompletionEstimate from "./CompletionEstimate";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
@@ -303,6 +304,7 @@ export default function RepairJobDetailHub({
                     Customer: <b className="text-slate-700">{job.appointment?.customer?.user?.name || "Customer"}</b>{" "}
                     · Requested service: <b className="text-slate-700">{job.appointment?.service?.name || "Service"}</b>
                   </p>
+                  <CompletionEstimate key={job.id} job={job} refresh={() => load(true)} />
                 </div>
 
                 <div className="flex flex-wrap gap-2">
