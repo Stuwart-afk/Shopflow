@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsISO8601,
   IsOptional,
@@ -19,6 +20,7 @@ export class CreateStaffAppointmentDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
   @IsUUID(undefined, { each: true })
   service_ids?: string[];
 
