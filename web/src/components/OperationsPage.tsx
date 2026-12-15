@@ -1,5 +1,7 @@
 "use client";
 
+import MechanicWorkloadDialog from "./MechanicWorkloadDialog";
+import CustomerHistoryDialog from "./CustomerHistoryDialog";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
@@ -899,22 +901,38 @@ export default function OperationsPage({
                         <span className={statusBadgeClass(a.status)}>
                           {statusLabel(a.status)}
                         </span>
+                        {a.is_overloaded && (
+                          <span className="mt-1 block text-[11px] font-semibold text-amber-700">
+                            Over capacity — reschedule advised
+                          </span>
+                        )}
                       </span>
                       <span className="flex flex-wrap gap-2">
                         {a.status === "requested" && (
                           <button
                             onClick={() =>
-                              action(() => staffApi.confirmAppointment(a.id))
+                              action(() => staffApi.confirmAppointment(a.id,a.updated_at))
                             }
                             className="sf-primary rounded px-2.5 py-1.5 text-xs font-bold"
                           >
                             Confirm
                           </button>
                         )}
-                        {["requested", "confirmed"].includes(a.status) && (
+                        {a.status === "confirmed" &&
+                          !a.repair_job && new Date(a.no_show_after || a.start_at) <= new Date() && (
+                            <button
+                              onClick={() =>
+                                action(() => staffApi.markAppointmentNoShow(a.id,undefined,a.updated_at))
+                              }
+                              className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              No-show
+                            </button>
+                          )}
+                        {["requested", "confirmed"].includes(a.status) && !a.repair_job && (
                           <button
                             onClick={() =>
-                              action(() => staffApi.cancelAppointment(a.id))
+                              action(() => staffApi.cancelAppointment(a.id,undefined,a.updated_at))
                             }
                             className="rounded border border-slate-200 px-2.5 py-1.5 text-xs"
                           >
@@ -1911,214 +1929,24 @@ export default function OperationsPage({
           );
         })()}
 
-        {selectedMechanicModal && (() => {
-          const mechJobs = (data.jobs || []).filter(
-            (j) => j.assigned_mechanic_id === selectedMechanicModal.id,
-          );
-          const activeMechJobs = mechJobs.filter(
-            (j) => !["delivered", "cancelled"].includes(j.status),
-          );
-          return (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-              <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
-                <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
-                  <div>
-                    <div className="sf-kicker">Mechanic workload</div>
-                    <h2 className="mt-1 text-lg font-bold text-slate-900">
-                      {selectedMechanicModal.name}
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      {selectedMechanicModal.email} · {activeMechJobs.length} active{" "}
-                      {activeMechJobs.length === 1 ? "job" : "jobs"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMechanicModal(null)}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                  >
-                    Close
-                  </button>
-                </div>
-                <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
-                  {activeMechJobs.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-                      No active repair jobs assigned to this mechanic right now.
-                    </div>
-                  ) : (
-                    activeMechJobs.map((j) => (
-                      <div
-                        key={j.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-xs"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-extrabold text-blue-600">
-                              {j.job_number}
-                            </span>
-                            <span className={statusBadgeClass(j.status)}>
-                              {statusLabel(j.status)}
-                            </span>
-                          </div>
-                          <div className="mt-1 font-bold text-slate-900">
-                            {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
-                            {j.vehicle?.make} {j.vehicle?.model}
-                            {j.vehicle?.plate_number ? ` · ${j.vehicle.plate_number}` : ""}
-                          </div>
-                          <div className="mt-0.5 text-slate-500">
-                            Customer: {j.appointment?.customer?.user?.name || "Walk-in"}
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedMechanicModal(null);
-                              openAssignment(j);
-                            }}
-                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 hover:border-blue-400"
-                          >
-                            Reassign
-                          </button>
-                          <Link
-                            href={`${basePath}/repair-jobs/${j.id}`}
-                            className="sf-primary rounded-lg px-3 py-1.5 font-bold"
-                          >
-                            Open hub →
-                          </Link>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+        {selectedMechanicModal && (
+          <MechanicWorkloadDialog
+            mechanic={selectedMechanicModal}
+            jobs={data.jobs || []}
+            basePath={basePath}
+            onClose={() => setSelectedMechanicModal(null)}
+            openAssignment={openAssignment}
+          />
+        )}
 
-        {selectedCustomerModal && (() => {
-          const customerJobs = (data.jobs || [])
-            .filter((j) => j.appointment?.customer_id === selectedCustomerModal.id)
-            .sort(
-              (a, b) =>
-                new Date(b.created_at || 0).getTime() -
-                new Date(a.created_at || 0).getTime(),
-            );
-          return (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-              <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
-                <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
-                  <div>
-                    <div className="sf-kicker">Customer profile & history</div>
-                    <h2 className="mt-1 text-lg font-bold text-slate-900">
-                      {selectedCustomerModal.user?.name || selectedCustomerModal.name}
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      {selectedCustomerModal.user?.email || selectedCustomerModal.email} ·{" "}
-                      {selectedCustomerModal.phone ||
-                        selectedCustomerModal.user?.phone ||
-                        "No phone recorded"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCustomerModal(null)}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                  >
-                    Close
-                  </button>
-                </div>
-                <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
-                  <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Registered vehicles ({selectedCustomerModal.vehicles?.length ?? 0})
-                    </h3>
-                    {selectedCustomerModal.vehicles?.length ? (
-                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                        {selectedCustomerModal.vehicles.map((v) => (
-                          <div
-                            key={v.id}
-                            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
-                          >
-                            <div className="font-bold text-slate-900">
-                              {v.year ? `${v.year} ` : ""}
-                              {v.make} {v.model}
-                            </div>
-                            <div className="mt-0.5 font-mono text-slate-600">
-                              {v.plate_number || "No plate recorded"}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="mt-2 text-slate-500">No vehicles registered.</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Service & repair history ({customerJobs.length})
-                    </h3>
-                    {customerJobs.length === 0 ? (
-                      <div className="mt-2 rounded-xl border border-dashed border-slate-200 p-5 text-center text-slate-500">
-                        No repair jobs recorded for this customer yet.
-                      </div>
-                    ) : (
-                      <div className="mt-2 space-y-2.5">
-                        {customerJobs.map((j) => (
-                          <div
-                            key={j.id}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5"
-                          >
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono font-extrabold text-blue-600">
-                                  {j.job_number}
-                                </span>
-                                <span className={statusBadgeClass(j.status)}>
-                                  {statusLabel(j.status)}
-                                </span>
-                              </div>
-                              <div className="mt-1 font-bold text-slate-900">
-                                {j.appointment?.service?.name || "Repair service"} ·{" "}
-                                {j.vehicle?.make} {j.vehicle?.model} ({j.vehicle?.plate_number})
-                              </div>
-                              <div className="mt-0.5 text-slate-500">
-                                {j.created_at
-                                  ? new Date(j.created_at).toLocaleDateString()
-                                  : ""}
-                                {j.estimate
-                                  ? ` · Est: ${formatPeso(j.estimate.total_amount)} (${statusLabel(j.estimate.status)})`
-                                  : ""}
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              {j.status === "delivered" && (
-                                <button
-                                  type="button"
-                                  onClick={() => printReleaseSlip(j)}
-                                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-bold text-emerald-700 hover:bg-emerald-100"
-                                >
-                                  View / Print receipt
-                                </button>
-                              )}
-                              <Link
-                                href={`${basePath}/repair-jobs/${j.id}`}
-                                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 hover:border-blue-400"
-                              >
-                                Open hub →
-                              </Link>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+        {selectedCustomerModal && (
+          <CustomerHistoryDialog
+            customer={selectedCustomerModal}
+            jobs={data.jobs || []}
+            basePath={basePath}
+            onClose={() => setSelectedCustomerModal(null)}
+          />
+        )}
 
         {boardDetailJob && (() => {
           const activeJob =

@@ -80,11 +80,11 @@ export default function AdvisorDashboard() {
     };
   }, [load, router]);
 
-  const confirmRequest = async (id: string) => {
+  const confirmRequest = async (id: string, version?: string) => {
     setSavingId(id);
     setError("");
     try {
-      await staffApi.confirmAppointment(id);
+      await staffApi.confirmAppointment(id,version);
       await load();
     } catch (e: unknown) {
       setError(getErrorMessage(e, "Unable to confirm booking."));
@@ -306,7 +306,7 @@ export default function AdvisorDashboard() {
                       <button
                         type="button"
                         disabled={savingId === a.id}
-                        onClick={() => void confirmRequest(a.id)}
+                        onClick={() => void confirmRequest(a.id,a.updated_at)}
                         className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
                       >
                         {savingId === a.id ? "Confirming..." : "Confirm"}

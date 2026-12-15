@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import api from "@/lib/api";
@@ -126,7 +128,7 @@ export default function LoginPage() {
       <aside className="w-full lg:w-[480px] xl:w-[560px] shrink-0 p-8 md:p-12 xl:p-14 bg-[#101d32] flex flex-col gap-10 xl:gap-14">
         {/* Logo */}
         <div className="flex items-center gap-2.5">
-          <img
+          <Image
             src="/logo.png"
             alt="ShopFlow logo"
             width={30}
@@ -172,7 +174,7 @@ export default function LoginPage() {
                 Schedule with confidence
               </span>
               <span className="text-slate-300 text-xs font-normal leading-relaxed">
-                Hours, service time and bay capacity.
+                Hours, service time and workshop capacity.
               </span>
             </div>
           </div>

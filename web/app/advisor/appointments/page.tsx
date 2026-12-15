@@ -7,7 +7,6 @@ import {
   getErrorMessage,
   type Appointment,
   type Customer,
-  type OperatingHour,
   type RepairJob,
   type Service,
   type StaffUser,
@@ -19,7 +18,7 @@ import NewAppointmentModal from "@/components/NewAppointmentModal";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
 
 type ModalKind = "reschedule" | "cancel" | "job" | "timeline" | null;
-type QueueTab = "active" | "requested" | "confirmed" | "completed" | "cancelled";
+type QueueTab = "active" | "requested" | "confirmed" | "completed" | "cancelled" | "expired" | "no_show";
 
 const dateKey = (value: Date | string) => {
   const date = typeof value === "string" ? new Date(value) : value;
@@ -70,7 +69,6 @@ export default function AdvisorAppointments() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [mechanics, setMechanics] = useState<StaffUser[]>([]);
-  const [operatingHours, setOperatingHours] = useState<OperatingHour[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -94,20 +92,18 @@ export default function AdvisorAppointments() {
     if (!silent) setLoading(true);
     try {
       if (!silent) setError("");
-      const [appointmentData, jobData, customerData, serviceData, mechanicData, settingsData] = await Promise.all([
+      const [appointmentData, jobData, customerData, serviceData, mechanicData] = await Promise.all([
         staffApi.appointments(),
         staffApi.repairJobs(),
         staffApi.customers(),
         staffApi.servicesActive(),
         staffApi.mechanics(),
-        staffApi.bookingSettings(),
       ]);
       setAppointments(appointmentData);
       setJobs(jobData);
       setCustomers(customerData);
       setServices(serviceData);
       setMechanics(mechanicData);
-      setOperatingHours(settingsData.operating_hours || []);
     } catch (e: unknown) {
       if (!silent) {
         setError(getErrorMessage(e, "Unable to load appointments."));
@@ -127,7 +123,9 @@ export default function AdvisorAppointments() {
     void Promise.resolve().then(() => {
       if (!cancelled) void load();
     });
+    const refresh = window.setInterval(() => void load(true), 60000);
     return () => {
+      window.clearInterval(refresh);
       cancelled = true;
     };
   }, [load]);
@@ -138,6 +136,8 @@ export default function AdvisorAppointments() {
       requested: appointments.filter((a) => a.status === "requested").length,
       confirmed: appointments.filter((a) => a.status === "confirmed").length,
       completed: appointments.filter((a) => a.status === "completed").length,
+      expired: appointments.filter(a=>a.status==="expired").length,
+      no_show: appointments.filter(a=>a.status==="no_show").length,
       cancelled: appointments.filter((a) => a.status === "cancelled").length,
     }),
     [appointments],
@@ -184,7 +184,7 @@ export default function AdvisorAppointments() {
   const openReschedule = () => {
     if (!selected) return;
     const current = new Date(selected.start_at);
-    const offset = current.getTimezoneOffset();
+    const offset = -8 * 60; // Manila
     setDate(new Date(current.getTime() - offset * 60000).toISOString().slice(0, 16));
     setModal("reschedule");
   };
@@ -226,14 +226,14 @@ export default function AdvisorAppointments() {
     if (modal === "reschedule") {
       if (!date) return setError("Choose a new date and time.");
       await run(
-        () => staffApi.rescheduleAppointment(selected.id, new Date(date).toISOString()),
+        () => staffApi.rescheduleAppointment(selected.id, new Date(date + "+08:00").toISOString(),selected.updated_at),
         "Appointment rescheduled.",
       );
     }
     if (modal === "cancel") {
       if (!reason.trim()) return setError("Enter a reason for cancellation.");
       await run(
-        () => staffApi.cancelAppointment(selected.id, reason.trim()),
+        () => staffApi.cancelAppointment(selected.id, reason.trim(),selected.updated_at),
         "Appointment cancelled and customer notified.",
       );
     }
@@ -318,6 +318,8 @@ export default function AdvisorAppointments() {
               ["confirmed", "Confirmed", counts.confirmed],
               ["completed", "Completed", counts.completed],
               ["cancelled", "Cancelled", counts.cancelled],
+              ["expired", "Expired", counts.expired],
+              ["no_show", "No-show", counts.no_show],
             ] as const
           ).map(([key, label, count]) => (
             <button
@@ -534,117 +536,28 @@ export default function AdvisorAppointments() {
                   </span>
                 </div>
 
-                {selected.status === "requested" && (() => {
-                  const targetStart = new Date(selected.start_at);
-                  const targetEnd = new Date(selected.end_at);
-                  const targetDay = dateKey(targetStart);
-                  const isToday = targetDay === dateKey(new Date());
-                  const dayRule = operatingHours.find(
-                    (h) => h.day_of_week === targetStart.getDay(),
-                  );
-                  const capacity = dayRule?.capacity ?? 4;
-                  const overlappingConfirmed = appointments.filter(
-                    (a) =>
-                      a.id !== selected.id &&
-                      a.status === "confirmed" &&
-                      new Date(a.start_at) < targetEnd &&
-                      new Date(a.end_at) > targetStart,
-                  ).length;
-                  const dayConfirmed = appointments.filter(
-                    (a) =>
-                      a.id !== selected.id &&
-                      a.status === "confirmed" &&
-                      dateKey(a.start_at) === targetDay,
-                  ).length;
-                  const activeInShop = jobs.filter(
-                    (j) =>
-                      !["ready_for_pickup", "delivered", "cancelled"].includes(
-                        j.status,
-                      ),
-                  );
-                  const activeCarryover = isToday
-                    ? activeInShop.filter((j) => {
-                        const appt = appointments.find(
-                          (a) => a.id === j.appointment_id,
-                        );
-                        return !(
-                          appt &&
-                          appt.status === "confirmed" &&
-                          new Date(appt.start_at) < targetEnd &&
-                          new Date(appt.end_at) > targetStart
-                        );
-                      }).length
-                    : 0;
-                  const activeMechanics = mechanics.filter(
-                    (m) => m.is_active !== false,
-                  );
-                  const busyMechanicIds = new Set(
-                    jobs
-                      .filter((j) => j.status === "in_progress")
-                      .map((j) => j.assigned_mechanic_id)
-                      .filter(Boolean),
-                  );
-                  const freeMechanics = Math.max(
-                    0,
-                    activeMechanics.length - busyMechanicIds.size,
-                  );
-                  const slotUsed = overlappingConfirmed + activeCarryover;
-                  const slotFull = slotUsed >= capacity;
-                  const onHoldCount = jobs.filter(
-                    (j) => j.status === "on_hold",
-                  ).length;
-                  const closeTimeStr = dayRule?.close_time || "17:00";
-                  const [closeH, closeM] = closeTimeStr.split(":").map(Number);
-                  const closingMin = (closeH || 17) * 60 + (closeM || 0);
-                  const endMin =
-                    targetStart.getHours() * 60 +
-                    targetStart.getMinutes() +
-                    Number(selected.service?.estimated_duration_minutes || 60);
-                  const fitsBeforeClose = endMin <= closingMin && freeMechanics > 0 && !slotFull;
-                  return (
-                    <div className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
-                      <div>
-                        This booking is a <b>request</b> only. Check workshop
-                        workload below before confirming.
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 border-t border-amber-200/80 pt-2">
-                        <div>
-                          <span className="block text-[10px] font-bold uppercase text-amber-700">
-                            Slot capacity
-                          </span>
-                          <b className={slotFull ? "text-red-700" : ""}>
-                            {slotUsed} / {capacity} used
-                          </b>
-                          <span className="block text-[11px] text-amber-800">
-                            {dayConfirmed} confirmed on this day
-                          </span>
-                        </div>
-                        <div>
-                          <span className="block text-[10px] font-bold uppercase text-amber-700">
-                            Mechanics {isToday ? "(live)" : "(team)"}
-                          </span>
-                          <b>
-                            {freeMechanics} free / {activeMechanics.length}{" "}
-                            active
-                          </b>
-                          <span className="block text-[11px] text-amber-800">
-                            {activeInShop.length} active · {onHoldCount} on hold
-                          </span>
-                        </div>
-                      </div>
-                      <div className="border-t border-amber-200/80 pt-2 text-[11px] font-semibold">
-                        Same-day outlook:{" "}
-                        <span className={fitsBeforeClose ? "text-emerald-800" : "text-red-700"}>
-                          {slotFull
-                            ? "Slot at capacity — reschedule or free a slot first."
-                            : fitsBeforeClose
-                              ? `Fits before ${closeTimeStr} closing.`
-                              : "Tight workload — confirm only if team can absorb."}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })()}
+                {selected.status === "requested" && (
+                  <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-950">
+                    <div className="mb-1 font-bold uppercase">Slot capacity</div>
+                    {selected.slots_remaining != null && <p>{selected.slots_remaining} additional bookings fit after this reservation.</p>}
+                    <b>{selected.is_overloaded ? "Schedule conflict. Reschedule before confirming." : "Capacity available across the scheduled working hours."}</b>
+                    <p className="mt-1">Pending since {new Date(selected.updated_at || selected.created_at || selected.start_at).toLocaleString()}. Requests expire at the scheduled start.</p>
+                    <p className="mt-1">{mechanics.filter(m => m.is_active !== false && !jobs.some(j => j.assigned_mechanic_id === m.id && j.status === "in_progress")).length} active mechanics without an in-progress job. Availability is checked again on confirmation.</p>
+                  </div>
+                )}
+                {selected.status === "confirmed" && selected.is_overloaded && (
+                  <p className="mt-3 text-xs text-amber-800">Capacity or calendar conflict. Review this reservation.</p>
+                )}
+                {selected.status === "confirmed" && !selectedJob && selected.no_show_after && (
+                  <div className="mt-3 text-xs text-slate-600">
+                    No-show eligible from {new Date(selected.no_show_after).toLocaleString()}
+                    {new Date(selected.no_show_after) <= new Date() &&
+                      <button type="button" className="ml-2 rounded-lg border p-2 font-bold" disabled={saving}
+                        onClick={() => { if (window.confirm("Mark this customer as a no-show?")) void run(() => staffApi.markAppointmentNoShow(selected.id,undefined,selected.updated_at), "Appointment marked as no-show."); }}>
+                        Mark no-show
+                      </button>}
+                  </div>
+                )}
 
                 <div className="mt-4 space-y-2.5 rounded-xl bg-slate-50 p-4 text-xs">
                   <DetailRow label="Customer email" value={selected.customer?.user?.email || "—"} />
@@ -658,11 +571,11 @@ export default function AdvisorAppointments() {
                   />
                   <DetailRow
                     label="Requested service"
-                    value={selected.service?.name || "Service"}
+                    value={selected.services?.map(row=>row.service?.name).join(", ") || selected.service?.name || "Service"}
                   />
                   <DetailRow
                     label="Duration"
-                    value={`${selected.service?.estimated_duration_minutes || "—"} min`}
+                    value={`${selected.services?.reduce((sum,row)=>sum+Number(row.service?.estimated_duration_minutes||0),0) || selected.service?.estimated_duration_minutes || "—"} min`}
                   />
                   <DetailRow
                     label="Requested slot"
@@ -672,7 +585,7 @@ export default function AdvisorAppointments() {
                       year: "numeric",
                       hour: "numeric",
                       minute: "2-digit",
-                    })} – ${new Date(selected.end_at).toLocaleTimeString([], {
+                    })} – ${new Date(selected.end_at).toLocaleString([], { month:"short",day:"numeric",
                       hour: "numeric",
                       minute: "2-digit",
                     })}`}
@@ -699,7 +612,7 @@ export default function AdvisorAppointments() {
                       disabled={saving}
                       onClick={() =>
                         run(
-                          () => staffApi.confirmAppointment(selected.id),
+                          () => staffApi.confirmAppointment(selected.id,selected.updated_at),
                           "Appointment confirmed. You can now create a repair job.",
                         )
                       }
@@ -895,7 +808,7 @@ export default function AdvisorAppointments() {
             <form onSubmit={submit} className="mt-5 space-y-4">
               {modal === "reschedule" && (
                 <label className="block text-xs font-bold text-slate-600">
-                  New date and time
+                  New date and time (Manila)
                   <input
                     required
                     type="datetime-local"

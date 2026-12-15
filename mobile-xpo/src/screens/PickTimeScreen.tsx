@@ -1,3 +1,4 @@
+import ErrorBanner from "../components/ErrorBanner";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -8,14 +9,15 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useBookingSlots } from "../lib/useBookingSlots";
 import { api } from "../api";
 import { Header } from "./BookServiceScreen";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
 import { useDialog } from "../components/DialogProvider";
 import {
+  bookableDatesToDateList,
   buildUpcomingBookableDates,
-  toLocalDateKey,
-  type BookingSlot,
+  type BookableDateSummary,
 } from "../lib/bookingSlots";
 
 const dayNames = [
@@ -35,21 +37,25 @@ export default function PickTimeScreen({ route, navigation }: any) {
     operating_hours: [],
     closed_days: [],
   });
-  const [date, setDate] = useState<Date>();
-  const [slots, setSlots] = useState<BookingSlot[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
-  const [time, setTime] = useState("");
+  const [serverBookableDates, setServerBookableDates] = useState<BookableDateSummary[] | null>(null);
+  const [selectedDate, setDate] = useState<Date>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const [scheduleAttempt, setScheduleAttempt] = useState(0);
   useEffect(() => {
-    api
-      .getBookingSettings()
-      .then(setSettings)
+    Promise.all([
+      api.getBookingSettings(),
+      api.getBookableDates(21).catch(() => null),
+    ])
+      .then(([sched, bookable]) => {
+        setSettings(sched);
+        if (Array.isArray(bookable)) setServerBookableDates(bookable);
+      })
       .catch(() => setError("Could not load the workshop schedule."))
       .finally(() => setLoading(false));
-  }, []);
+  }, [scheduleAttempt]);
 
   const totalDuration = useMemo(
     () =>
@@ -61,55 +67,28 @@ export default function PickTimeScreen({ route, navigation }: any) {
     [services],
   );
 
-  const dates = useMemo(() => buildUpcomingBookableDates(settings, 8), [settings]);
+  const dates = useMemo(
+    () =>
+      serverBookableDates?.length
+        ? bookableDatesToDateList(serverBookableDates, 8)
+        : buildUpcomingBookableDates(settings, 8),
+    [serverBookableDates, settings],
+  );
 
-  useEffect(() => {
-    if (!date && dates.length) setDate(dates[0]);
-  }, [date, dates]);
+  const date = selectedDate ?? dates[0];
 
-  useEffect(() => {
-    if (!date) return;
-    let cancelled = false;
-    setLoadingSlots(true);
-    api
-      .getAppointmentAvailability({
-        date: toLocalDateKey(date),
-        durationMinutes: totalDuration,
-      })
-      .then((res) => {
-        if (!cancelled) setSlots(Array.isArray(res?.slots) ? res.slots : []);
-      })
-      .catch(() => {
-        if (!cancelled) setSlots([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingSlots(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [date, totalDuration]);
+  const {
+    slots: bookableSlots, selected: picked, selectSlot, loadingSlots, slotError, retrySlots,
+  } = useBookingSlots(date, totalDuration);
+  const time = picked?.time;
+  const disabled = !picked || saving || loadingSlots;
 
   const selectedHours = settings.operating_hours?.find(
     (item: any) => item.day_of_week === date?.getDay(),
   );
 
-  const bookableSlots = useMemo(
-    () => slots.filter((slot) => !slot.isPast),
-    [slots],
-  );
-
-  useEffect(() => {
-    const valid = bookableSlots.find((s) => s.time === time && !s.isFull);
-    if (!valid) {
-      const firstOpen = bookableSlots.find((s) => !s.isFull);
-      setTime(firstOpen?.time || "");
-    }
-  }, [time, bookableSlots]);
-
   const submit = async () => {
-    const picked = bookableSlots.find((s) => s.time === time && !s.isFull);
-    if (!date || !picked) return;
+    if (disabled || !picked) return;
     setSaving(true);
     try {
       const appointment = await api.createAppointment({
@@ -147,11 +126,8 @@ export default function PickTimeScreen({ route, navigation }: any) {
         <Text style={styles.title}>Pick a drop-off time.</Text>
         <Text style={styles.step}>BOOK A SERVICE / 02 OF 03</Text>
         {error ? (
-          <View style={styles.error}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
-        {dates.length === 0 ? (
+          <ErrorBanner message={error} onRetry={() => { setError(""); setLoading(true); setScheduleAttempt(n => n + 1); }} />
+        ) : dates.length === 0 ? (
           <View style={styles.empty}>
             <Ionicons name="calendar-outline" size={38} color="#94A3B8" />
             <Text style={styles.emptyTitle}>No bookable dates available</Text>
@@ -172,6 +148,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
                       item.toDateString() === date?.toDateString() &&
                         styles.daySelected,
                     ]}
+                    disabled={saving}
                     onPress={() => setDate(item)}
                   >
                     <Text
@@ -212,10 +189,12 @@ export default function PickTimeScreen({ route, navigation }: any) {
                 })}
               </Text>
               <Text style={styles.muted}>
-                {service.name} / {service.estimated_duration_minutes} minutes
+                {services.map((s: any) => s.name).join(", ")} / {totalDuration} minutes
               </Text>
               {loadingSlots ? (
                 <ActivityIndicator color={SF_COLORS.blue} style={{ marginTop: 14 }} />
+              ) : slotError ? (
+                <ErrorBanner message={slotError} onRetry={retrySlots} />
               ) : bookableSlots.length ? (
                 <View style={styles.grid}>
                   {bookableSlots.map((slot) => {
@@ -223,13 +202,13 @@ export default function PickTimeScreen({ route, navigation }: any) {
                     return (
                       <TouchableOpacity
                         key={slot.time}
-                        disabled={slot.isFull}
+                        disabled={slot.isFull || saving}
                         style={[
                           styles.slot,
                           selected && styles.slotSelected,
                           slot.isFull && styles.slotFull,
                         ]}
-                        onPress={() => setTime(slot.time)}
+                        onPress={() => selectSlot(slot)}
                       >
                         <Text
                           style={[
@@ -260,7 +239,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
                 </Text>
               )}
               <Text style={styles.help}>
-                Preferred drop-off time only — actual completion depends on
+                Manila time. Contact the workshop for short-notice bookings. Preferred drop-off time only — actual completion depends on
                 inspection and your estimate approval. The workshop checks
                 capacity and vehicle conflicts before confirming.
               </Text>
@@ -279,9 +258,9 @@ export default function PickTimeScreen({ route, navigation }: any) {
               </Text>
             </View>
             <TouchableOpacity
-              style={[styles.primary, (!time || saving) && styles.disabled]}
+              style={[styles.primary, disabled && styles.disabled]}
               onPress={submit}
-              disabled={!time || saving}
+              disabled={disabled}
             >
               {saving ? (
                 <ActivityIndicator color="#fff" />

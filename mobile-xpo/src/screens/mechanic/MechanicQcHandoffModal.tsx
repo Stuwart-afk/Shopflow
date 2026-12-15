@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -34,10 +34,6 @@ export default function MechanicQcHandoffModal({
   const dialog = useDialog();
   const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState(false);
-
-  useEffect(() => {
-    if (visible) setCompleted(false);
-  }, [visible, job?.id]);
 
   if (!job) return null;
 

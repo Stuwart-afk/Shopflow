@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -37,7 +37,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
   const [receiptSearch, setReceiptSearch] = useState("");
   const [receiptModalJob, setReceiptModalJob] = useState<any>(null);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     const paramVehicleId = route?.params?.vehicleId;
     const paramVehicleLabel = route?.params?.vehicleLabel;
     const paramTab = route?.params?.initialTab as UpdatesTab | undefined;
@@ -60,7 +60,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
     route?.params?.vehicleLabel,
     route?.params?.initialTab,
     navigation,
-  ]);
+  ]));
 
   const load = useCallback(async () => {
     try {

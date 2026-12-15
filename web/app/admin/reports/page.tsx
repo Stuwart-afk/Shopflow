@@ -4,17 +4,21 @@ import { useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import {
   getErrorMessage,
+  type Appointment,
   type QualityInspectionAttempt,
   type RepairJob,
   type Service,
   type StaffUser,
 } from "@/lib/types";
+import WorkshopInsights from "@/components/WorkshopInsights";
 import StaffFrame from "@/components/StaffFrame";
 
 const statusLabels: Record<string, string> = {
   received: "Received",
   inspection: "Inspection",
   awaiting_approval: "Awaiting approval",
+  scheduled: "Scheduled",
+  completed_for_quality_check: "Queued for QC",
   in_progress: "In progress",
   on_hold: "On hold",
   quality_check: "Quality check",
@@ -46,6 +50,7 @@ const duration = (minutes: number | null) =>
     : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 
 export default function ReportsPage() {
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [jobs, setJobs] = useState<RepairJob[]>([]);
   const [mechanics, setMechanics] = useState<StaffUser[]>([]);
   const [services, setServices] = useState<Service[]>([]);
@@ -67,6 +72,7 @@ export default function ReportsPage() {
         staffApi.staffWorkspace(),
         staffApi.servicesAll(),
       ]);
+      setAppointments(workspace.appointments || []);
       setJobs(workspace.jobs || []);
       setMechanics(workspace.mechanics || []);
       setServices(serviceRows || []);
@@ -90,17 +96,18 @@ export default function ReportsPage() {
       jobs.filter((job) => {
         const created = new Date(job.created_at || 0).getTime();
         const after = from
-          ? created >= new Date(`${from}T00:00:00`).getTime()
+          ? created >= new Date(`${from}T00:00:00+08:00`).getTime()
           : true;
         const before = to
-          ? created <= new Date(`${to}T23:59:59`).getTime()
+          ? created <= new Date(`${to}T23:59:59.999+08:00`).getTime()
           : true;
         return (
           after &&
           before &&
           (status === "all" || job.status === status) &&
           (mechanic === "all" || job.assigned_mechanic_id === mechanic) &&
-          (service === "all" || job.appointment?.service_id === service)
+          (service === "all" || job.appointment?.service_id === service ||
+            job.appointment?.services?.some(row => row.service_id === service))
         );
       }),
     [jobs, from, to, status, mechanic, service],
@@ -181,7 +188,7 @@ export default function ReportsPage() {
     filtered.forEach((job) =>
       rows.push([
         job.job_number,
-        job.appointment?.service?.name || "",
+        job.appointment?.services?.map(row => row.service?.name).filter(Boolean).join(", ") || job.appointment?.service?.name || "",
         job.assigned_mechanic?.name || "Unassigned",
         statusLabels[job.status] || job.status,
         job.estimate?.status || "none",
@@ -215,7 +222,7 @@ export default function ReportsPage() {
               Reports & revenue
             </h1>
             <p className="mt-2 text-sm text-slate-500">
-              Business revenue, estimate approval conversion, quality pass rates, and turnaround performance.
+              Approved amounts reflect customer decisions. Payment collection is not recorded here.
             </p>
           </div>
           <div className="sf-no-print flex flex-wrap items-center gap-2">
@@ -257,7 +264,7 @@ export default function ReportsPage() {
             </button>
           </div>
         )}
-        <section className="sf-no-print mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <section className="sf-no-print mt-7 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
           <label className="text-xs font-bold text-slate-500">
             DATE FROM
             <input
@@ -318,25 +325,25 @@ export default function ReportsPage() {
               ))}
             </select>
           </label>
+          <label className="text-xs font-bold text-slate-500">
+            SERVICE
+            <select
+              value={service}
+              onChange={(e) => {
+                setService(e.target.value);
+                setPage(1);
+              }}
+              className="sf-input mt-2 w-full p-3 text-sm"
+            >
+              <option value="all">All services</option>
+              {services.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </section>
-        <label className="mt-3 block max-w-[calc(25%-0.75rem)] text-xs font-bold text-slate-500 xl:ml-[75%]">
-          SERVICE
-          <select
-            value={service}
-            onChange={(e) => {
-              setService(e.target.value);
-              setPage(1);
-            }}
-            className="sf-input mt-2 w-full p-3 text-sm"
-          >
-            <option value="all">All services</option>
-            {services.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
         <div className="mt-4 text-xs">
           <span className="rounded-full bg-blue-50 px-3 py-1.5 font-bold text-blue-700">
             {filtered.length} matching job records
@@ -354,12 +361,12 @@ export default function ReportsPage() {
             <section className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Metric
                 value={`₱${approvedRevenue.toLocaleString()}`}
-                label="Approved revenue"
+                label="Approved value"
                 note={`${approvedJobs.length} approved estimate(s)`}
               />
               <Metric
                 value={`₱${deliveredRevenue.toLocaleString()}`}
-                label="Delivered revenue"
+                label="Delivered value"
                 note="Completed & released vehicles"
               />
               <Metric
@@ -368,7 +375,7 @@ export default function ReportsPage() {
                 note="Per approved estimate"
               />
               <Metric
-                value={`${approvalRate}%`}
+                value={quotedJobs.length ? `${approvalRate}%` : "--"}
                 label="Estimate approval rate"
                 note={`${approvedJobs.length} of ${quotedJobs.length} estimates approved`}
               />
@@ -378,7 +385,7 @@ export default function ReportsPage() {
                 note={`${delivered.length} delivered with valid timestamps`}
               />
               <Metric
-                value={duration(average)}
+                value={duration(delivered.length ? average : null)}
                 label="Average turnaround"
                 note={`${delivered.length} delivered jobs included`}
               />
@@ -388,11 +395,13 @@ export default function ReportsPage() {
                 note="Not delivered or cancelled"
               />
               <Metric
-                value={`${qcFirstPassRate}%`}
+                value={qcFirstAttempts.length ? `${qcFirstPassRate}%` : "--"}
                 label="QC first-pass rate"
                 note={`${qcFirstAttempts.length} initial QC attempts`}
               />
             </section>
+            <WorkshopInsights jobs={filtered} appointments={appointments}
+              from={from} to={to} service={service} />
             <section className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_1fr]">
               <div className="sf-card p-5">
                 <h2 className="text-base font-bold">Status distribution</h2>

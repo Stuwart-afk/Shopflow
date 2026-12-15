@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -565,7 +567,7 @@ export default function StaffFrame({
 
 function BrandMark() {
   return (
-    <img
+    <Image
       src="/logo.png"
       alt="ShopFlow logo"
       width={28}

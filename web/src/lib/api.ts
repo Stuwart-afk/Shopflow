@@ -65,10 +65,51 @@ export const staffApi = {
     customer_id: string;
     vehicle_id: string;
     service_id: string;
+    service_ids?: string[];
     start_at: string;
     notes?: string;
   }): Promise<Appointment> {
     return (await api.post<Appointment>("/appointments/staff", payload)).data;
+  },
+  async appointmentAvailability(
+    date: string,
+    durationMinutes = 60,
+  ): Promise<{
+    date: string;
+    isClosed: boolean;
+    closedReason: string | null;
+    openTime: string | null;
+    closeTime: string | null;
+    capacity: number;
+    slots: Array<{
+      time: string;
+      startAt: string;
+      endAt: string;
+      remaining: number;
+      isFull: boolean;
+      isPast: boolean;
+    }>;
+  }> {
+    return (
+      await api.get("/appointments/availability", {
+        params: { date, durationMinutes },
+      })
+    ).data;
+  },
+  async appointmentBookableDates(days = 14): Promise<
+    Array<{
+      date: string;
+      dayOfWeek: number;
+      isClosed: boolean;
+      closedReason: string | null;
+      openTime: string | null;
+      closeTime: string | null;
+      capacity: number;
+    }>
+  > {
+    return (
+      await api.get("/appointments/bookable-dates", { params: { days } })
+    ).data;
   },
   async repairJobs(): Promise<RepairJob[]> {
     return (await api.get<RepairJob[]>("/repair-jobs")).data;
@@ -226,15 +267,25 @@ export const staffApi = {
   async removeClosedDay(id: string): Promise<void> {
     await api.delete(`/admin/closed-days/${id}`);
   },
-  async confirmAppointment(id: string): Promise<Appointment> {
-    return (await api.post<Appointment>(`/appointments/${id}/confirm`)).data;
+  async adjustCompletion(id: string, estimated_completion_at: string | null) {
+    await api.patch(`/repair-jobs/${id}/completion-estimate`, { estimated_completion_at });
   },
-  async cancelAppointment(id: string, reason = "Cancelled by staff"): Promise<Appointment> {
-    return (await api.post<Appointment>(`/appointments/${id}/staff-cancel`, { reason }))
+  async confirmAppointment(id: string, expectedUpdatedAt?:string): Promise<Appointment> {
+    return (await api.post<Appointment>(`/appointments/${id}/confirm`, {}, {params:{expectedUpdatedAt}})).data;
+  },
+  async cancelAppointment(id: string, reason = "Cancelled by staff", expectedUpdatedAt?:string): Promise<Appointment> {
+    return (await api.post<Appointment>(`/appointments/${id}/staff-cancel`, { reason }, {params:{expectedUpdatedAt}}))
       .data;
   },
-  async rescheduleAppointment(id: string, start_at: string): Promise<Appointment> {
-    return (await api.patch<Appointment>(`/appointments/${id}/reschedule`, { start_at }))
+  async markAppointmentNoShow(id: string, reason?: string, expectedUpdatedAt?:string): Promise<Appointment> {
+    return (
+      await api.post<Appointment>(`/appointments/${id}/no-show`, {
+        ...(reason ? { reason } : {}),
+      }, {params:{expectedUpdatedAt}})
+    ).data;
+  },
+  async rescheduleAppointment(id: string, start_at: string, expectedUpdatedAt?:string): Promise<Appointment> {
+    return (await api.patch<Appointment>(`/appointments/${id}/reschedule`, { start_at }, {params:{expectedUpdatedAt}}))
       .data;
   },
   async createRepairJob(payload: {

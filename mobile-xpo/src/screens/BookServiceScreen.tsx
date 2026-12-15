@@ -308,7 +308,7 @@ export default function BookServiceScreen({ navigation }: any) {
         {pagedServices.length === 0 ? (
           <View style={styles.emptyServices}>
             <Text style={styles.muted}>
-              No services match "{serviceSearch}".
+              No services match &quot;{serviceSearch}&quot;.
             </Text>
           </View>
         ) : null}

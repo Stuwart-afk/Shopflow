@@ -7,6 +7,33 @@ export type BookingSlot = {
   isPast: boolean;
 };
 
+export type BookableDateSummary = {
+  date: string;
+  dayOfWeek: number;
+  isClosed: boolean;
+  closedReason: string | null;
+  openTime: string | null;
+  closeTime: string | null;
+  capacity: number;
+};
+
+export function bookableDatesToDateList(
+  summaries: BookableDateSummary[],
+  maxDates = 8,
+): Date[] {
+  const result: Date[] = [];
+  for (const item of summaries) {
+    if (item.isClosed) continue;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(item.date);
+    if (!match) continue;
+    result.push(
+      new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0),
+    );
+    if (result.length >= maxDates) break;
+  }
+  return result;
+}
+
 export function toLocalDateKey(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -16,13 +43,13 @@ export function toLocalDateKey(date: Date): string {
 
 export function buildUpcomingBookableDates(
   settings: {
-    operating_hours?: Array<{
+    operating_hours?: {
       day_of_week: number;
       open_time: string;
       close_time: string;
       is_closed: boolean;
-    }>;
-    closed_days?: Array<{ date: string; reason?: string | null }>;
+    }[];
+    closed_days?: { date: string; reason?: string | null }[];
   } | null,
   maxDates = 8,
 ): Date[] {

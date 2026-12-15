@@ -12,15 +12,22 @@ type Props = {
   onSuccess: (message: string) => void | Promise<void>;
 };
 
-function defaultStartLocalIso(): string {
-  const defaultStart = new Date(Date.now() + 2 * 60 * 60_000);
-  defaultStart.setMinutes(0, 0, 0);
-  return new Date(
-    defaultStart.getTime() - defaultStart.getTimezoneOffset() * 60_000,
-  )
-    .toISOString()
-    .slice(0, 16);
+function defaultDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
+
+type AvailabilitySlot = {
+  time: string;
+  startAt: string;
+  endAt: string;
+  remaining: number;
+  isFull: boolean;
+  isPast: boolean;
+};
 
 export default function NewAppointmentModal(props: Props) {
   if (!props.open) return null;
@@ -49,11 +56,21 @@ function NewAppointmentModalBody({
   const [vehicleId, setVehicleId] = useState(
     () => customers[0]?.vehicles?.[0]?.id || "",
   );
-  const [serviceId, setServiceId] = useState(
-    () =>
-      services.find((s) => s.is_active !== false)?.id || services[0]?.id || "",
-  );
-  const [startAt, setStartAt] = useState(defaultStartLocalIso);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() => {
+    const firstId =
+      services.find((s) => s.is_active !== false)?.id || services[0]?.id || "";
+    return firstId ? [firstId] : [];
+  });
+  const serviceId = selectedServiceIds[0] || "";
+  const [selectedDate, setSelectedDate] = useState(defaultDateKey);
+  const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
+  const [slotsClosedReason, setSlotsClosedReason] = useState<string | null>(null);
+  const [isDayClosed, setIsDayClosed] = useState(false);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [slotError, setSlotError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [loadedFor, setLoadedFor] = useState("");
+  const [startAt, setStartAt] = useState("");
   const [notes, setNotes] = useState("");
 
   const [walkInMode, setWalkInMode] = useState(false);
@@ -80,11 +97,73 @@ function NewAppointmentModalBody({
 
   const selectedCustomer = customerList.find((c) => c.id === customerId);
   const availableVehicles = selectedCustomer?.vehicles || [];
+  const activeServices = useMemo(
+    () => services.filter((service) => service.is_active !== false),
+    [services],
+  );
+  const totalDurationMinutes = useMemo(() => {
+    const selected = activeServices.filter((s) =>
+      selectedServiceIds.includes(s.id),
+    );
+    const total = selected.reduce(
+      (sum, s) => sum + (s.estimated_duration_minutes || 0),
+      0,
+    );
+    return total > 0 ? total : 60;
+  }, [activeServices, selectedServiceIds]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSlots() {
+      if (!selectedDate) return;
+      setLoadingSlots(true);
+      setSlotError(false);
+      try {
+        const res = await staffApi.appointmentAvailability(
+          selectedDate,
+          totalDurationMinutes,
+        );
+        if (cancelled) return;
+        setIsDayClosed(res.isClosed);
+        setSlotsClosedReason(res.closedReason);
+        setSlots(res.slots);
+        setLoadedFor(res.date + "/" + totalDurationMinutes);
+        setStartAt((prev) => {
+          const stillValid = res.slots.some(
+            (slot) => slot.startAt === prev && !slot.isFull && !slot.isPast,
+          );
+          if (stillValid) return prev;
+          const firstOpen = res.slots.find(
+            (slot) => !slot.isFull && !slot.isPast,
+          );
+          return firstOpen?.startAt || "";
+        });
+      } catch {
+        if (!cancelled) {
+          setSlots([]);
+          setSlotError(true);
+          setStartAt("");
+          setIsDayClosed(false);
+          setSlotsClosedReason(null);
+        }
+      } finally {
+        if (!cancelled) setLoadingSlots(false);
+      }
+    }
+    void loadSlots();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate, totalDurationMinutes, retry]);
+
+  const validSlot = !loadingSlots && !slotError &&
+    loadedFor === selectedDate + "/" + totalDurationMinutes &&
+    slots.some(s => s.startAt === startAt && !s.isFull && !s.isPast);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
-    if (!serviceId || !startAt) {
+    if (!serviceId || !validSlot) {
       setError("Choose a service and date/time.");
       return;
     }
@@ -136,6 +215,7 @@ function NewAppointmentModalBody({
         customer_id: targetCustomerId,
         vehicle_id: targetVehicleId,
         service_id: serviceId,
+        service_ids: selectedServiceIds,
         start_at: new Date(startAt).toISOString(),
         notes: notes.trim() || undefined,
       });
@@ -330,35 +410,122 @@ function NewAppointmentModalBody({
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-bold text-slate-600">
-              Service *
-              <select
-                required
-                value={serviceId}
-                onChange={(e) => setServiceId(e.target.value)}
-                className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-              >
-                <option value="">Choose service</option>
-                {services
-                  .filter((service) => service.is_active !== false)
-                  .map((service) => (
-                    <option key={service.id} value={service.id}>
-                      {service.name} · {service.estimated_duration_minutes} min
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="block text-xs font-bold text-slate-600">
-              Date and time *
-              <input
-                required
-                type="datetime-local"
-                value={startAt}
-                onChange={(e) => setStartAt(e.target.value)}
-                className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-              />
-            </label>
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+                <span>Services * ({totalDurationMinutes} min total)</span>
+                <span className="font-normal text-slate-400">
+                  Select one or more
+                </span>
+              </div>
+              <div className="mt-1.5 grid max-h-32 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-slate-200 p-2 sm:grid-cols-2">
+                {activeServices.map((service) => {
+                  const checked = selectedServiceIds.includes(service.id);
+                  return (
+                    <label
+                      key={service.id}
+                      className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
+                        checked
+                          ? "border-blue-500 bg-blue-50 text-blue-900"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setSelectedServiceIds((prev) =>
+                              prev.includes(service.id)
+                                ? prev.length > 1
+                                  ? prev.filter((id) => id !== service.id)
+                                  : prev
+                                : [...prev, service.id],
+                            );
+                          }}
+                        />
+                        <span className="truncate font-semibold">
+                          {service.name}
+                        </span>
+                      </span>
+                      <span className="ml-2 shrink-0 text-[11px] text-slate-500">
+                        {service.estimated_duration_minutes}m
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
+              <label className="block text-xs font-bold text-slate-600">
+                Date *
+                <input
+                  required
+                  type="date"
+                  value={selectedDate}
+                  min={defaultDateKey()}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+                />
+              </label>
+
+              <div>
+                <span className="block text-xs font-bold text-slate-600">
+                  Available time slot *
+                </span>
+                {slotError ? (
+                  <button type="button" className="text-sm font-bold text-blue-700" onClick={() => setRetry(n=>n+1)}>Unable to load times. Retry</button>
+                ) : loadingSlots ? (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Checking workshop availability...
+                  </p>
+                ) : isDayClosed ? (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                    Workshop closed{slotsClosedReason ? `: ${slotsClosedReason}` : "."}
+                  </p>
+                ) : slots.length === 0 ? (
+                  <p className="mt-2 text-xs text-slate-500">
+                    No slots available for this date.
+                  </p>
+                ) : (
+                  <div className="mt-1.5 grid max-h-32 grid-cols-3 gap-1.5 overflow-y-auto sm:grid-cols-4">
+                    {slots.map((slot) => {
+                      const disabled = slot.isFull || slot.isPast;
+                      const selected = startAt === slot.startAt;
+                      return (
+                        <button
+                          key={slot.startAt}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => setStartAt(slot.startAt)}
+                          className={`rounded-lg border px-2 py-1.5 text-left text-xs transition ${
+                            selected
+                              ? "border-blue-600 bg-blue-600 text-white"
+                              : disabled
+                                ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-400"
+                                : "border-slate-200 bg-white text-slate-700 hover:border-blue-300"
+                          }`}
+                        >
+                          <div className="font-bold">{slot.time}</div>
+                          <div
+                            className={`text-[10px] ${
+                              selected ? "text-blue-100" : "text-slate-400"
+                            }`}
+                          >
+                            {slot.isPast
+                              ? "Past"
+                              : slot.isFull
+                                ? "Full"
+                                : `${slot.remaining} left`}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           <label className="block text-xs font-bold text-slate-600">
@@ -383,7 +550,7 @@ function NewAppointmentModalBody({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !validSlot}
               className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-50"
             >
               {saving ? "Booking..." : "Create appointment"}

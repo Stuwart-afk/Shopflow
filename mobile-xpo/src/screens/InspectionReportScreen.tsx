@@ -74,7 +74,7 @@ export default function InspectionReportScreen({ route, navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       setError("");
       const saved = await api.getInspectionReport(jobId);
@@ -88,11 +88,11 @@ export default function InspectionReportScreen({ route, navigation }: any) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [jobId]);
   useFocusEffect(
     useCallback(() => {
       load();
-    }, [jobId]),
+    }, [load]),
   );
   const update = (index: number, key: keyof Finding, value: string) =>
     setFindings((items) =>

@@ -10,6 +10,21 @@ jobs:
   backend:
     name: Backend Test & Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shopflow_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shopflow_db
+      JWT_SECRET: shopflow-disposable-ci-tests
+      TZ: Asia/Manila
     defaults:
       run:
         working-directory: backend
@@ -22,14 +37,31 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shopflow_db
       - run: npm test
+      - run: npx prisma migrate deploy
+      - run: npm run test:e2e
       - run: npm run build
 
   web:
     name: Web Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shopflow_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shopflow_db
+      JWT_SECRET: shopflow-disposable-ci-tests
+      TZ: Asia/Manila
+      SHOPFLOW_TEST_SERVERS: "1"
+      NEXT_PUBLIC_API_URL: http://localhost:3001
     defaults:
       run:
         working-directory: web
@@ -42,6 +74,16 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run build
+      - name: Prepare isolated workshop
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+          npm run build
+          npx prisma db seed
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
 
   mobile:
     name: Mobile Type Check
@@ -58,3 +100,4 @@ jobs:
           cache-dependency-path: mobile-xpo/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: npm run lint

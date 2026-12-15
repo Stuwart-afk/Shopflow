@@ -295,7 +295,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
 
           {tab === "today" ? (
             <>
-              <Text style={styles.greeting}>Let's get to work, {firstName}.</Text>
+              <Text style={styles.greeting}>Let&apos;s get to work, {firstName}.</Text>
               <Text style={styles.dateSubtitle}>{todayFormatted}</Text>
 
               {/* 3 KPI Summary Cards */}
@@ -418,9 +418,9 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                 </View>
               )}
 
-              {/* Today's workload card */}
+              {/* Today&apos;s workload card */}
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Today's workload</Text>
+                <Text style={styles.cardTitle}>Today&apos;s workload</Text>
                 <View style={styles.workloadRow}>
                   <Text style={styles.muted}>Scheduled queue</Text>
                   <Text style={styles.workloadVal}>

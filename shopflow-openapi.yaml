@@ -327,6 +327,59 @@ paths:
       tags: [Services and Catalog]
       summary: View part immutable price history
       responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/availability:
+    get:
+      tags: [Appointments]
+      summary: Check workshop capacity for the full visit
+      parameters:
+        - { in: query, name: date, schema: { type: string, format: date } }
+        - { in: query, name: durationMinutes, schema: { type: integer, minimum: 15, maximum: 30240, default: 60 } }
+        - { in: query, name: excludeAppointmentId, schema: { type: string } }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/bookable-dates:
+    get:
+      tags: [Appointments]
+      summary: Get the workshop calendar
+      parameters:
+        - { in: query, name: days, schema: { type: integer, default: 14 } }
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/{id}/no-show:
+    parameters: [{ $ref: '#/components/parameters/Id' }, { in: query, name: expectedUpdatedAt, schema: { type: string, format: date-time } }]
+    post:
+      tags: [Appointments]
+      summary: Record a no-show after the grace period
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /appointments/me/{id}/reschedule:
+    parameters: [{ $ref: '#/components/parameters/Id' }, { in: query, name: expectedUpdatedAt, schema: { type: string, format: date-time } }]
+    patch:
+      tags: [Appointments]
+      summary: Reschedule my appointment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleAppointmentRequest'
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/completion-estimate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Set a revised completion time or restore automatic timing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estimated_completion_at]
+              properties:
+                estimated_completion_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                  description: Future workshop time with UTC offset or null to reset.
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
   /appointments:
     get:
       tags: [Appointments]
@@ -366,19 +419,19 @@ paths:
               $ref: '#/components/schemas/CreateStaffAppointmentRequest'
       responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
   /appointments/{id}/cancel:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters: [{ $ref: '#/components/parameters/Id' }, { in: query, name: expectedUpdatedAt, schema: { type: string, format: date-time } }]
     post:
       tags: [Appointments]
       summary: Cancel my appointment
       responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
   /appointments/{id}/confirm:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters: [{ $ref: '#/components/parameters/Id' }, { in: query, name: expectedUpdatedAt, schema: { type: string, format: date-time } }]
     post:
       tags: [Appointments]
       summary: Confirm an appointment (Staff)
       responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
   /appointments/{id}/staff-cancel:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters: [{ $ref: '#/components/parameters/Id' }, { in: query, name: expectedUpdatedAt, schema: { type: string, format: date-time } }]
     post:
       tags: [Appointments]
       summary: Cancel an appointment as staff
@@ -390,7 +443,7 @@ paths:
               $ref: '#/components/schemas/CancelAppointmentRequest'
       responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
   /appointments/{id}/reschedule:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters: [{ $ref: '#/components/parameters/Id' }, { in: query, name: expectedUpdatedAt, schema: { type: string, format: date-time } }]
     patch:
       tags: [Appointments]
       summary: Reschedule an appointment

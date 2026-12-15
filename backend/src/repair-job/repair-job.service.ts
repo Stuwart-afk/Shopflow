@@ -1,4 +1,16 @@
 import {
+  adjustmentAction,
+  calendarFrom,
+  lockSchedule,
+  withEstimates,
+} from '../appointment/scheduling.js';
+import { terminal } from '../appointment/workshop-calendar.js';
+import {
+  getWorkshopDayBounds,
+  DEFAULT_WORKSHOP_TIMEZONE,
+} from '../appointment/appointment.domain.js';
+import { buildDeliveryReceiptEmail } from './delivery-receipt.js';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -39,7 +51,9 @@ import {
 export const transitions: Record<string, string[]> = REPAIR_JOB_TRANSITIONS;
 const fullJobInclude = {
   vehicle: true,
-  appointment: { include: { service: true } },
+  appointment: {
+    include: { service: true, services: { include: { service: true } } },
+  },
   assigned_mechanic: { select: { id: true, name: true, email: true } },
   assigned_inspector: {
     select: { id: true, name: true, email: true, role: true },
@@ -167,11 +181,37 @@ export class RepairJobService {
           'Assigned user must be an active mechanic',
         );
     }
-    const year = new Date().getFullYear();
-    const count = await this.prisma.repairJob.count({
-      where: { created_at: { gte: new Date(`${year}-01-01T00:00:00.000Z`) } },
-    });
     const job = await this.prisma.$transaction(async (tx) => {
+      await lockSchedule(tx);
+      const fresh = await tx.appointment.findUnique({
+        where: { id: appointment.id },
+        include: { repair_job: true },
+      });
+      if (
+        !fresh ||
+        fresh.status !== 'confirmed' ||
+        fresh.repair_job ||
+        +fresh.updated_at !== +appointment.updated_at
+      )
+        throw new ConflictException(
+          'Appointment changed. Refresh before creating a repair job.',
+        );
+      const year = new Date().getFullYear();
+      const last = await tx.repairJob.findFirst({
+        where: { job_number: { startsWith: 'SF-' + year + '-' } },
+        orderBy: { created_at: 'desc' },
+        select: { job_number: true },
+      });
+      let count = Number(last?.job_number.split('-').at(-1)) || 0;
+      while (
+        await tx.repairJob.findUnique({
+          where: {
+            job_number: 'SF-' + year + '-' + String(count + 1).padStart(4, '0'),
+          },
+          select: { id: true },
+        })
+      )
+        count++;
       const created = await tx.repairJob.create({
         data: {
           job_number: `SF-${year}-${String(count + 1).padStart(4, '0')}`,
@@ -198,8 +238,87 @@ export class RepairJobService {
       return created;
     });
     this.realtime?.emit('repair_jobs', 'repair_job_created', job.id);
-    this.realtime?.emit('appointments', 'repair_job_created', job.appointment_id);
+    this.realtime?.emit(
+      'appointments',
+      'repair_job_created',
+      job.appointment_id,
+    );
     return job;
+  }
+
+  async adjustCompletion(actorId: string, id: string, value: unknown) {
+    if (
+      value !== null &&
+      (typeof value !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(value))
+    )
+      throw new BadRequestException(
+        'Provide a timestamp with a time zone, or null for automatic scheduling.',
+      );
+    const at = value === null ? null : new Date(value as string);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockSchedule(tx);
+      const job = await tx.repairJob.findUnique({
+        where: { id },
+        include: {
+          appointment: {
+            include: {
+              customer: true,
+              service: true,
+              services: { include: { service: true } },
+            },
+          },
+          status_history: { orderBy: { changed_at: 'asc' } },
+        },
+      });
+      if (!job || terminal.includes(job.status))
+        throw new BadRequestException('Only open repairs can be adjusted.');
+      const calendar = await calendarFrom(tx);
+      if (at) {
+        if (
+          !Number.isFinite(+at) ||
+          +at <= Date.now() ||
+          at <= (job.work_started_at ?? job.appointment.start_at)
+        )
+          throw new BadRequestException(
+            'Choose a future completion after the scheduled start.',
+          );
+        const shift = calendar.shift(getWorkshopDayBounds(at).dayStart);
+        if (shift.reason || at < shift.start_at || at > shift.end_at)
+          throw new BadRequestException(
+            'Choose a completion during workshop hours.',
+          );
+      }
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          entity_type: 'repair_job',
+          entity_id: id,
+          action: adjustmentAction,
+          details: at?.toISOString() ?? null,
+          created_at: new Date(),
+        },
+      });
+      const estimate = calendar.estimate(job, job.appointment, at);
+      const when = estimate.estimated_completion_at?.toLocaleString('en-PH', {
+        timeZone: DEFAULT_WORKSHOP_TIMEZONE,
+        timeZoneName: 'short',
+      });
+      await tx.notification.create({
+        data: {
+          user_id: job.appointment.customer.user_id,
+          type: adjustmentAction,
+          message:
+            job.job_number +
+            ' estimated completion: ' +
+            (when ?? 'pending workshop review') +
+            '. Timing may change.',
+        },
+      });
+      return estimate;
+    });
+    this.realtime?.emit('repair_jobs', adjustmentAction, id);
+    this.realtime?.emit('appointments', adjustmentAction, id);
+    return result;
   }
 
   async listForCustomer(userId: string) {
@@ -207,11 +326,12 @@ export class RepairJobService {
       where: { user_id: userId },
     });
     if (!customer) throw new ForbiddenException('Customer profile not found');
-    return this.prisma.repairJob.findMany({
+    const jobs = await this.prisma.repairJob.findMany({
       where: { vehicle: { customer_id: customer.id } },
       include: fullJobInclude,
       orderBy: { created_at: 'desc' },
     });
+    return withEstimates(this.prisma, jobs);
   }
 
   async getForCustomer(userId: string, id: string) {
@@ -331,7 +451,7 @@ export class RepairJobService {
   }
 
   async listForStaff() {
-    return this.prisma.repairJob.findMany({
+    const jobs = await this.prisma.repairJob.findMany({
       include: {
         vehicle: true,
         appointment: {
@@ -340,6 +460,7 @@ export class RepairJobService {
               include: { user: { select: { name: true, email: true } } },
             },
             service: true,
+            services: { include: { service: true } },
           },
         },
         assigned_mechanic: { select: { id: true, name: true, email: true } },
@@ -369,6 +490,7 @@ export class RepairJobService {
       },
       orderBy: { created_at: 'desc' },
     });
+    return withEstimates(this.prisma, jobs);
   }
 
   async listMechanics() {
@@ -410,7 +532,10 @@ export class RepairJobService {
             include: { items: true },
           })
         : [];
-    if (!revisions.length && typeof tx.estimateRevision?.findFirst === 'function') {
+    if (
+      !revisions.length &&
+      typeof tx.estimateRevision?.findFirst === 'function'
+    ) {
       const single = await tx.estimateRevision.findFirst({
         where: { estimate: { repair_job_id: repairJobId } },
         orderBy: { revision_number: 'desc' },
@@ -420,7 +545,9 @@ export class RepairJobService {
     }
     const latestRevision = revisions[revisions.length - 1] ?? null;
     const allItems = revisions.flatMap((rev) => rev.items ?? []);
-    const approvedItems = allItems.filter((item) => item.decision === 'approved');
+    const approvedItems = allItems.filter(
+      (item) => item.decision === 'approved',
+    );
     const hasPendingItems = allItems.some(
       (item) => !item.decision || item.decision === 'pending',
     );
@@ -575,7 +702,12 @@ export class RepairJobService {
   async getInspectionReport(actorId: string, role: string, jobId: string) {
     const job = await this.prisma.repairJob.findUnique({
       where: { id: jobId },
-      include: { inspection_report: { include: inspectionReportInclude } },
+      include: {
+        vehicle: {
+          select: { year: true, make: true, model: true, plate_number: true },
+        },
+        inspection_report: { include: inspectionReportInclude },
+      },
     });
     if (!job) throw new NotFoundException('Repair job not found');
     if (role === 'vehicle_inspector' && job.assigned_inspector_id !== actorId)
@@ -589,7 +721,13 @@ export class RepairJobService {
       throw new ForbiddenException(
         'Only submitted inspection reports can be reviewed by advisors',
       );
-    return job.inspection_report;
+    if (!job.inspection_report) return null;
+    return {
+      ...job.inspection_report,
+      job_number: job.job_number,
+      vehicle: job.vehicle,
+      odometer_reading: job.odometer_reading,
+    };
   }
 
   async createInspectionReport(
@@ -1535,151 +1673,45 @@ export class RepairJobService {
         return {
           delivered,
           customerUserId: customer.user_id,
-          customerName: (customer as { user?: { name?: string | null } }).user?.name || '',
+          customerName:
+            (customer as { user?: { name?: string | null } }).user?.name || '',
           recipientName,
           jobNumber: job.job_number,
         };
       })
-      .then(async ({ delivered, customerUserId, customerName, recipientName, jobNumber }) => {
-        this.realtime?.emit('repair_jobs', 'vehicle_delivered', id);
-        this.realtime?.emit('appointments', 'vehicle_delivered', id);
-        if (this.notifications) {
-          const receipt = this.buildDeliveryReceiptEmail(delivered, recipientName, customerName);
-          await this.notifications
-            .notifyUser(
-              customerUserId,
-              'vehicle_delivered',
-              `Repair job ${jobNumber} has been delivered to ${recipientName} and added to your service history.`,
-              {
-                emailSubject: `ShopFlow Delivery Receipt — ${jobNumber}`,
-                emailText: receipt.text,
-                emailHtml: receipt.html,
-                pushTitle: `Vehicle Delivered (${jobNumber})`,
-              },
-            )
-            .catch(() => undefined);
-        }
-        return delivered;
-      });
-  }
-
-  private buildDeliveryReceiptEmail(
-    delivered: any,
-    recipientName: string,
-    registeredCustomerName?: string,
-  ) {
-    const esc = (v: unknown) =>
-      String(v ?? '')
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;');
-    const peso = (n: number) =>
-      `PHP ${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    const revisions: any[] = delivered.estimate?.revisions ?? [];
-    const approvedItems = revisions.length
-      ? revisions.flatMap((rev: any) =>
-          (rev.items ?? [])
-            .filter((i: any) => i.decision === 'approved')
-            .map((i: any) => ({ ...i, stmt: `#${rev.revision_number}` })),
-        )
-      : (delivered.estimate?.items ?? [])
-          .filter((i: any) => i.decision === 'approved')
-          .map((i: any) => ({ ...i, stmt: '#1' }));
-
-    let laborTotal = 0;
-    let partsTotal = 0;
-    const rowsHtml = approvedItems
-      .map((item: any) => {
-        const qty = Number(item.quantity || 0);
-        const unit = Number(item.unit_price || 0);
-        const total = qty * unit;
-        if (item.item_type === 'part') partsTotal += total;
-        else laborTotal += total;
-        return `<tr>
-          <td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:center;">${esc(item.stmt)}</td>
-          <td style="padding:6px 8px;border:1px solid #cbd5e1;">${esc(item.item_type === 'part' ? 'Part' : 'Labor')}</td>
-          <td style="padding:6px 8px;border:1px solid #cbd5e1;">${esc(item.description)}</td>
-          <td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:center;">${qty}</td>
-          <td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:right;">${esc(peso(unit))}</td>
-          <td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:700;">${esc(peso(total))}</td>
-        </tr>`;
-      })
-      .join('');
-
-    const grandTotal = laborTotal + partsTotal;
-    const vehicleLabel = delivered.vehicle
-      ? `${delivered.vehicle.year || ''} ${delivered.vehicle.make} ${delivered.vehicle.model} (${delivered.vehicle.plate_number})`.trim()
-      : 'Vehicle';
-    const releaseDate = new Date(
-      delivered.delivery?.delivered_at || delivered.delivered_at || Date.now(),
-    ).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-    const advisorName = delivered.delivery?.advisor?.name || 'Service Advisor';
-    const mechanicName = delivered.assigned_mechanic?.name || 'Assigned Mechanic';
-    const customerName =
-      registeredCustomerName?.trim() ||
-      delivered.appointment?.customer?.user?.name ||
-      recipientName ||
-      'Customer';
-
-    const textLines = [
-      `Hello ${customerName},`,
-      '',
-      `Your vehicle (${vehicleLabel}) has been released for repair job ${delivered.job_number}.`,
-      `Date: ${releaseDate} · Released To: ${recipientName}`,
-      `Service Advisor: ${advisorName} · Mechanic: ${mechanicName}`,
-      '',
-      ...approvedItems.map(
-        (i: any) =>
-          `- [${i.stmt}] ${i.description} (${i.quantity} x ${peso(Number(i.unit_price || 0))}) = ${peso(Number(i.quantity || 0) * Number(i.unit_price || 0))}`,
-      ),
-      '',
-      `Labor Subtotal: ${peso(laborTotal)}`,
-      `Parts Subtotal: ${peso(partsTotal)}`,
-      `Total Authorized: ${peso(grandTotal)}`,
-      '',
-      `Work Performed: ${delivered.work_performed || 'Completed all approved repair items.'}`,
-      '',
-      'Thank you for trusting ShopFlow Auto Service!',
-    ];
-
-    const html = `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:680px;margin:0 auto;color:#1e293b;font-size:13px;line-height:1.45;">
-      <h2 style="margin:0 0 8px 0;color:#0f172a;">ShopFlow Vehicle Release Slip &amp; Service Receipt</h2>
-      <p style="margin:0 0 12px 0;color:#475569;">Job <strong>${esc(delivered.job_number)}</strong> · ${esc(releaseDate)} · Status: <strong>DELIVERED</strong></p>
-      <table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:12px;">
-        <tr><td style="padding:5px 8px;border:1px solid #cbd5e1;background:#64748b;color:#fff;font-weight:700;width:160px;">Customer</td><td style="padding:5px 8px;border:1px solid #cbd5e1;">${esc(customerName)}</td></tr>
-        <tr><td style="padding:5px 8px;border:1px solid #cbd5e1;background:#64748b;color:#fff;font-weight:700;">Vehicle</td><td style="padding:5px 8px;border:1px solid #cbd5e1;">${esc(vehicleLabel)}</td></tr>
-        <tr><td style="padding:5px 8px;border:1px solid #cbd5e1;background:#64748b;color:#fff;font-weight:700;">Released To</td><td style="padding:5px 8px;border:1px solid #cbd5e1;">${esc(recipientName)}</td></tr>
-        <tr><td style="padding:5px 8px;border:1px solid #cbd5e1;background:#64748b;color:#fff;font-weight:700;">Advisor / Mechanic</td><td style="padding:5px 8px;border:1px solid #cbd5e1;">${esc(advisorName)} / ${esc(mechanicName)}</td></tr>
-      </table>
-      ${
-        approvedItems.length
-          ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:12px;">
-              <thead>
-                <tr style="background:#64748b;color:#fff;">
-                  <th style="padding:6px 8px;border:1px solid #64748b;">Stmt</th>
-                  <th style="padding:6px 8px;border:1px solid #64748b;text-align:left;">Type</th>
-                  <th style="padding:6px 8px;border:1px solid #64748b;text-align:left;">Description</th>
-                  <th style="padding:6px 8px;border:1px solid #64748b;">Qty</th>
-                  <th style="padding:6px 8px;border:1px solid #64748b;text-align:right;">Unit Price</th>
-                  <th style="padding:6px 8px;border:1px solid #64748b;text-align:right;">Total</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>`
-          : ''
-      }
-      <table style="margin-left:auto;border-collapse:collapse;min-width:250px;font-size:12px;margin-bottom:14px;">
-        <tr><td style="padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Labor Subtotal</td><td style="padding:5px 8px;border:1px solid #cbd5e1;text-align:right;">${esc(peso(laborTotal))}</td></tr>
-        <tr><td style="padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">Parts Subtotal</td><td style="padding:5px 8px;border:1px solid #cbd5e1;text-align:right;">${esc(peso(partsTotal))}</td></tr>
-        <tr><td style="padding:6px 8px;border:1px solid #94a3b8;background:#eef2ff;font-weight:800;">AUTHORIZED TOTAL</td><td style="padding:6px 8px;border:1px solid #94a3b8;background:#eef2ff;font-weight:800;text-align:right;">${esc(peso(grandTotal))}</td></tr>
-      </table>
-      <p style="margin:0 0 8px 0;font-size:12px;"><strong>Work Performed:</strong> ${esc(delivered.work_performed || 'Completed all approved repair items.')}</p>
-      <p style="margin:12px 0 0 0;color:#475569;font-size:12px;">Thank you for trusting <strong>ShopFlow Auto Service</strong>.</p>
-    </div>`;
-
-    return { text: textLines.join('\n'), html };
+      .then(
+        async ({
+          delivered,
+          customerUserId,
+          customerName,
+          recipientName,
+          jobNumber,
+        }) => {
+          this.realtime?.emit('repair_jobs', 'vehicle_delivered', id);
+          this.realtime?.emit('appointments', 'vehicle_delivered', id);
+          if (this.notifications) {
+            const receipt = buildDeliveryReceiptEmail(
+              delivered,
+              recipientName,
+              customerName,
+            );
+            await this.notifications
+              .notifyUser(
+                customerUserId,
+                'vehicle_delivered',
+                `Repair job ${jobNumber} has been delivered to ${recipientName} and added to your service history.`,
+                {
+                  emailSubject: `ShopFlow Delivery Receipt — ${jobNumber}`,
+                  emailText: receipt.text,
+                  emailHtml: receipt.html,
+                  pushTitle: `Vehicle Delivered (${jobNumber})`,
+                },
+              )
+              .catch(() => undefined);
+          }
+          return delivered;
+        },
+      );
   }
 
   private async validateEstimateSources(
@@ -1995,7 +2027,8 @@ export class RepairJobService {
       const decidedIds = new Set(
         targetItems
           .filter(
-            (i: any) => !(i.decision === 'approved' && dto.decision === 'rejected'),
+            (i: any) =>
+              !(i.decision === 'approved' && dto.decision === 'rejected'),
           )
           .map((i: any) => i.id),
       );
@@ -2005,16 +2038,17 @@ export class RepairJobService {
       }));
       const revSummary = this.summarizeRevisionDecisions(effectiveLatestItems);
       const effectiveRevisions = revisions.map((rev: any) =>
-        rev.id === latestRevision.id ? { ...rev, items: effectiveLatestItems } : rev,
+        rev.id === latestRevision.id
+          ? { ...rev, items: effectiveLatestItems }
+          : rev,
       );
       const allSummary = summarizeAllEstimateStatements(effectiveRevisions);
       const updated = await tx.repairEstimate.update({
         where: { repair_job_id: id },
         data: {
-          status:
-            revisions.some((r: any) => r.items?.length)
-              ? allSummary.status
-              : dto.decision,
+          status: revisions.some((r: any) => r.items?.length)
+            ? allSummary.status
+            : dto.decision,
           customer_decision_at: decidedAt,
           ...(revisions.some((r: any) => r.items?.length)
             ? {
@@ -2030,7 +2064,9 @@ export class RepairJobService {
       await tx.estimateRevision.update({
         where: { id: latestRevision.id },
         data: {
-          status: latestRevision.items.length ? revSummary.status : dto.decision,
+          status: latestRevision.items.length
+            ? revSummary.status
+            : dto.decision,
           customer_decision_at: decidedAt,
         },
       });
@@ -2149,7 +2185,10 @@ export class RepairJobService {
           customer_decision_at: revSummary.hasPending ? null : decidedAt,
         },
       });
-      const { revisions: rawRevisions } = await this.getEstimateStatements(tx, id);
+      const { revisions: rawRevisions } = await this.getEstimateStatements(
+        tx,
+        id,
+      );
       const allRevisions = rawRevisions.map((rev: any) =>
         rev.id === revision.id ? { ...rev, items: decisions } : rev,
       );
@@ -2268,7 +2307,10 @@ export class RepairJobService {
           customer_decision_at: revSummary.hasPending ? null : decidedAt,
         },
       });
-      const { revisions: rawRevisions } = await this.getEstimateStatements(tx, id);
+      const { revisions: rawRevisions } = await this.getEstimateStatements(
+        tx,
+        id,
+      );
       const allRevisions = rawRevisions.map((rev: any) =>
         rev.id === revision.id ? { ...rev, items: decisions } : rev,
       );
@@ -2412,7 +2454,10 @@ export class RepairJobService {
         const { approvedItems: approvedScope } =
           await this.getEstimateStatements(tx, id);
         const approvedItems = new Map<string, string>(
-          approvedScope.map((item): [string, string] => [item.id, item.item_type]),
+          approvedScope.map((item): [string, string] => [
+            item.id,
+            item.item_type,
+          ]),
         );
         if (!approvedItems.size)
           throw new BadRequestException(

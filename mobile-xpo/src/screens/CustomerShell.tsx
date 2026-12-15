@@ -1,5 +1,4 @@
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -56,19 +55,3 @@ export default function CustomerShell() {
     </Tab.Navigator>
   );
 }
-
-const styles = StyleSheet.create({
-  placeholder: {
-    flex: 1,
-    backgroundColor: SF_COLORS.bg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  placeholderText: {
-    marginTop: 12,
-    fontFamily: SF_FONTS.semibold,
-    fontSize: 16,
-    lineHeight: 24,
-    color: SF_COLORS.muted,
-  },
-});

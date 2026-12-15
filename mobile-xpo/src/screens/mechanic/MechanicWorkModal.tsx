@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import * as SecureStore from "expo-secure-store";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api";
@@ -33,8 +34,8 @@ export default function MechanicWorkModal({
 }: Props) {
   const insets = useSafeAreaInsets();
   const dialog = useDialog();
-  const [inspection, setInspection] = useState("");
-  const [workPerformed, setWorkPerformed] = useState("");
+  const [inspection, setInspection] = useState<string>(job?.inspection_findings || "");
+  const [workPerformed, setWorkPerformed] = useState<string>(job?.work_performed || "");
   const [partDrafts, setPartDrafts] = useState<
     Record<string, { part_name: string; quantity: string }>
   >({});
@@ -43,19 +44,37 @@ export default function MechanicWorkModal({
   >({});
   const [saving, setSaving] = useState(false);
 
-  const jobRef = useRef(job);
-  jobRef.current = job;
   const jobId = job?.id;
+  const draftKey = jobId && job?.assigned_mechanic_id
+    ? `work.${job.assigned_mechanic_id}.${jobId}` : null;
+  const [draftMessage, setDraftMessage] = useState("");
+  const [draftBusy, setDraftBusy] = useState(false);
 
-  useEffect(() => {
-    const currentJob = jobRef.current;
-    if (visible && currentJob) {
-      setInspection(currentJob.inspection_findings || "");
-      setWorkPerformed(currentJob.work_performed || "");
-      setPartDrafts({});
-      setLaborDrafts({});
+  // Keep only narrative fields. Parts and labor are append-only on the server.
+  const handleDraft = async (action: "save" | "restore" | "discard") => {
+    if (!draftKey || draftBusy || saving) return;
+    setDraftBusy(true);
+    try {
+      if (action === "save") {
+        await SecureStore.setItemAsync(draftKey, JSON.stringify({ inspection, workPerformed }));
+        setDraftMessage("Summary and findings saved on this device. Parts and labor are excluded.");
+      } else if (action === "discard") {
+        await SecureStore.deleteItemAsync(draftKey);
+        setDraftMessage("Local draft removed.");
+      } else {
+        const raw = await SecureStore.getItemAsync(draftKey);
+        if (!raw) return setDraftMessage("No draft saved for this job.");
+        const draft = JSON.parse(raw);
+        setInspection(draft.inspection);
+        setWorkPerformed(draft.workPerformed);
+        setDraftMessage("Draft restored. Review both fields before submitting.");
+      }
+    } catch {
+      setDraftMessage("Could not " + action + " this draft. Keep the form open and try again.");
+    } finally {
+      setDraftBusy(false);
     }
-  }, [visible, jobId]);
+  };
 
   if (!job) return null;
 
@@ -146,6 +165,11 @@ export default function MechanicWorkModal({
       if (labor_entries.length) payload.labor_entries = labor_entries;
 
       await api.updateRepairDocumentation(job.id, payload);
+      if (draftKey) {
+        await SecureStore.deleteItemAsync(draftKey).catch(() => {
+          dialog.alert({ title: "Work saved", message: "The local draft could not be removed. Discard it before restoring.", tone: "warning" });
+        });
+      }
       await onSaved();
       onClose();
     } catch (e: any) {
@@ -220,6 +244,22 @@ export default function MechanicWorkModal({
             placeholderTextColor="#94A3B8"
           />
 
+          {draftKey && (
+            <View style={{ marginVertical: 14 }}>
+              <Text style={styles.historyTitle}>Offline draft / summary and findings</Text>
+              <Text style={styles.muted}>Restore replaces both text fields. Parts and labor stay in this form only.</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+                {(["save", "restore", "discard"] as const).map(action => (
+                  <TouchableOpacity key={action} disabled={saving || draftBusy} onPress={() => void handleDraft(action)}>
+                    <Text style={{ ...SF_TYPE.label, color: SF_COLORS.blue, paddingVertical: 14, textTransform: "capitalize" }}>
+                      {action} draft
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {!!draftMessage && <Text accessibilityLiveRegion="polite" style={styles.muted}>{draftMessage}</Text>}
+            </View>
+          )}
           <Text style={styles.sectionTitle}>
             Approved parts used ({approvedParts.length})
           </Text>
@@ -339,7 +379,7 @@ export default function MechanicWorkModal({
           )}
 
           {(job.parts_used?.length > 0 || job.labor_entries?.length > 0) && (
-            <View style={styles.historyCard}>
+            <View style={{ marginVertical: 14 }}>
               <Text style={styles.historyTitle}>Previously recorded</Text>
               {(job.parts_used || []).map((part: any) => (
                 <Text style={styles.historyLine} key={part.id}>
@@ -357,7 +397,7 @@ export default function MechanicWorkModal({
 
         <View style={styles.footer}>
           <TouchableOpacity
-            disabled={saving}
+            disabled={saving || draftBusy}
             style={[styles.primaryBtn, saving && styles.disabled]}
             onPress={save}
           >

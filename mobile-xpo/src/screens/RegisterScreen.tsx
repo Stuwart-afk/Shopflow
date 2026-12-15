@@ -12,7 +12,6 @@ import {
   View,
 } from "react-native";
 import axios from "axios";
-import { Ionicons } from "@expo/vector-icons";
 import { API_URL } from "../config";
 import { authStorage } from "../lib/authStorage";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
@@ -93,7 +92,7 @@ export default function RegisterScreen({ navigation }: any) {
           <Text style={styles.brandText}>ShopFlow</Text>
           <Text style={styles.code}>CUSTOMER PORTAL</Text>
         </View>
-        <Text style={styles.title}>Let's get you started.</Text>
+        <Text style={styles.title}>Let&apos;s get you started.</Text>
         <Text style={styles.subtitle}>
           Create your customer account in a few details.
         </Text>

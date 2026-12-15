@@ -3,6 +3,55 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 export const DEFAULT_WORKSHOP_TIMEZONE =
   process.env.WORKSHOP_TIMEZONE || 'Asia/Manila';
 
+export const DEFAULT_OPERATING_HOURS = {
+  open_time: '08:00',
+  close_time: '17:00',
+  is_closed: false,
+  capacity: 4,
+} as const;
+
+export const BOOKABLE_APPOINTMENT_STATUSES = [
+  'requested',
+  'confirmed',
+] as const;
+
+export type AppointmentStatus =
+  | 'requested'
+  | 'confirmed'
+  | 'checked_in'
+  | 'completed'
+  | 'cancelled'
+  | 'expired'
+  | 'no_show';
+
+const ALLOWED_APPOINTMENT_TRANSITIONS: Record<
+  AppointmentStatus,
+  AppointmentStatus[]
+> = {
+  requested: ['confirmed', 'cancelled', 'requested'],
+  confirmed: ['checked_in', 'cancelled', 'no_show', 'requested', 'confirmed'],
+  checked_in: ['completed'],
+  completed: [],
+  cancelled: [],
+  no_show: [],
+  expired: [],
+};
+
+export function assertAppointmentTransition(
+  currentStatus: string,
+  targetStatus: AppointmentStatus,
+  customMessage?: string,
+) {
+  const allowed =
+    ALLOWED_APPOINTMENT_TRANSITIONS[currentStatus as AppointmentStatus] ?? [];
+  if (!allowed.includes(targetStatus)) {
+    throw new BadRequestException(
+      customMessage ??
+        `Cannot transition appointment from ${currentStatus} to ${targetStatus}`,
+    );
+  }
+}
+
 const WEEKDAY_INDEX: Record<string, number> = {
   Sun: 0,
   Mon: 1,
@@ -22,20 +71,24 @@ export type WorkshopTimeParts = {
   dateKey: string;
 };
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
 export function getWorkshopTimeParts(
   date: Date,
   timeZone: string = DEFAULT_WORKSHOP_TIMEZONE,
 ): WorkshopTimeParts {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    weekday: 'short',
-    hourCycle: 'h23',
-  });
+  const formatter =
+    formatters.get(timeZone) ??
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      weekday: 'short',
+      hourCycle: 'h23',
+    });
+  formatters.set(timeZone, formatter);
   const parts = formatter.formatToParts(date);
   const get = (type: string) =>
     parts.find((part) => part.type === type)?.value ?? '';
@@ -71,8 +124,7 @@ export function getWorkshopDayBounds(
     0,
     0,
   );
-  const offsetMs =
-    Math.round((localAsUtcMs - date.getTime()) / 60_000) * 60_000;
+  const offsetMs = localAsUtcMs - Math.floor(date.getTime() / 60000) * 60000;
   const dayStartMs =
     Date.UTC(parts.year, parts.month - 1, parts.day, 0, 0, 0, 0) - offsetMs;
   const dayStart = new Date(dayStartMs);
@@ -83,6 +135,7 @@ export function getWorkshopDayBounds(
 export function parseTimeMinutes(value: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value);
   if (!match) return null;
+  if (Number(match[1]) > 23 || Number(match[2]) > 59) return null;
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
@@ -119,15 +172,31 @@ export function assertWithinOperatingHours(
   }
 }
 
+export function resolveOperatingHours(
+  hours:
+    | {
+        open_time: string;
+        close_time: string;
+        is_closed: boolean;
+        capacity: number;
+      }
+    | null
+    | undefined,
+) {
+  return hours ?? { ...DEFAULT_OPERATING_HOURS };
+}
+
 export function assertConcurrentCapacityAvailable(params: {
   capacity: number;
-  overlappingConfirmedCount: number;
+  overlappingBookedCount?: number;
+  overlappingConfirmedCount?: number;
   todayActiveJobCount: number;
   isTargetToday: boolean;
 }) {
+  const overlapping =
+    params.overlappingBookedCount ?? params.overlappingConfirmedCount ?? 0;
   const used =
-    params.overlappingConfirmedCount +
-    (params.isTargetToday ? params.todayActiveJobCount : 0);
+    overlapping + (params.isTargetToday ? params.todayActiveJobCount : 0);
   if (used >= params.capacity) {
     throw new ConflictException(
       'The selected time slot has reached its concurrent capacity',
@@ -169,99 +238,142 @@ export function getWorkshopDateKeyBounds(
     throw new BadRequestException('Date must use YYYY-MM-DD format');
   }
   const probe = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0),
+    Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      12,
+      0,
+      0,
+    ),
   );
+  if (probe.toISOString().slice(0, 10) !== dateKey.trim())
+    throw new BadRequestException('Invalid calendar date');
   const { dayStart, dayEnd } = getWorkshopDayBounds(probe, timeZone);
   const parts = getWorkshopTimeParts(probe, timeZone);
-  return { dayStart, dayEnd, dateKey: parts.dateKey, dayOfWeek: parts.dayOfWeek };
+  return {
+    dayStart,
+    dayEnd,
+    dateKey: parts.dateKey,
+    dayOfWeek: parts.dayOfWeek,
+  };
 }
 
-export function computeDailySlotsAvailability(params: {
-  dayStart: Date;
-  hours: {
-    open_time: string;
-    close_time: string;
-    is_closed: boolean;
-    capacity: number;
-  } | null;
-  closedDay: { reason?: string | null } | null;
-  durationMinutes: number;
-  confirmedAppointments: Array<{ start_at: Date; end_at: Date }>;
-  todayActiveJobs: Array<{
-    appointment?: { start_at: Date; end_at: Date; status: string } | null;
-  }>;
-  isTargetToday: boolean;
-  nowMs?: number;
-}): {
+// End events precede starts at the same instant so bays can be reused.
+export function peakBookedBays(
+  bookings: Array<{ start_at: Date; end_at: Date }>,
+  start: Date,
+  end: Date,
+): number {
+  const events: [number, number][] = [];
+  for (const booking of bookings) {
+    const from = Math.max(+start, +booking.start_at);
+    const to = Math.min(+end, +booking.end_at);
+    if (from < to) events.push([from, 1], [to, -1]);
+  }
+  events.sort(([a, x], [b, y]) => a - b || x - y);
+  let occupied = 0;
+  let peak = 0;
+  for (const [, change] of events) {
+    occupied += change;
+    peak = Math.max(peak, occupied);
+  }
+  return peak;
+}
+
+export type BookableDateSummary = {
+  date: string;
+  dayOfWeek: number;
   isClosed: boolean;
   closedReason: string | null;
   openTime: string | null;
   closeTime: string | null;
   capacity: number;
-  slots: SlotAvailability[];
-} {
-  const { dayStart, hours, closedDay, durationMinutes, confirmedAppointments, todayActiveJobs, isTargetToday } = params;
-  const nowMs = params.nowMs ?? Date.now();
-  if (closedDay || hours?.is_closed) {
-    return {
-      isClosed: true,
-      closedReason: closedDay?.reason ?? null,
-      openTime: hours?.open_time ?? null,
-      closeTime: hours?.close_time ?? null,
-      capacity: hours?.capacity ?? 0,
-      slots: [],
-    };
-  }
-  const effectiveHours = hours ?? {
-    open_time: '08:00',
-    close_time: '17:00',
-    is_closed: false,
-    capacity: 4,
-  };
-  const openMinutes = parseTimeMinutes(effectiveHours.open_time) ?? 8 * 60;
-  const closeMinutes = parseTimeMinutes(effectiveHours.close_time) ?? 17 * 60;
-  const duration = Math.max(15, durationMinutes || 30);
-  const latestStart = closeMinutes - duration;
-  const slots: SlotAvailability[] = [];
+};
 
-  for (let mins = openMinutes; mins <= latestStart; mins += 30) {
-    const slotStart = new Date(dayStart.getTime() + mins * 60_000);
-    const slotEnd = new Date(slotStart.getTime() + duration * 60_000);
-    const overlappingConfirmedCount = confirmedAppointments.filter(
-      (a) =>
-        new Date(a.start_at) < slotEnd && new Date(a.end_at) > slotStart,
-    ).length;
-    const extraTodayActiveCount = isTargetToday
-      ? todayActiveJobs.filter((job) => {
-          const appt = job.appointment;
-          if (!appt) return true;
-          const overlapsAsConfirmed =
-            appt.status === 'confirmed' &&
-            new Date(appt.start_at) < slotEnd &&
-            new Date(appt.end_at) > slotStart;
-          return !overlapsAsConfirmed;
-        }).length
-      : 0;
-    const used = overlappingConfirmedCount + extraTodayActiveCount;
-    const remaining = Math.max(0, effectiveHours.capacity - used);
-    const hh = String(Math.floor(mins / 60)).padStart(2, '0');
-    const mm = String(mins % 60).padStart(2, '0');
-    slots.push({
-      time: `${hh}:${mm}`,
-      startAt: slotStart.toISOString(),
-      endAt: slotEnd.toISOString(),
-      remaining,
-      isFull: remaining <= 0,
-      isPast: slotStart.getTime() <= nowMs,
+export function computeBookableDates(params: {
+  operatingHours: Array<{
+    day_of_week: number;
+    open_time: string;
+    close_time: string;
+    is_closed: boolean;
+    capacity: number;
+  }>;
+  closedDays: Array<{ date: Date; reason?: string | null }>;
+  days?: number;
+  now?: Date;
+  timeZone?: string;
+}): BookableDateSummary[] {
+  const timeZone = params.timeZone ?? DEFAULT_WORKSHOP_TIMEZONE;
+  const days = Math.min(31, Math.max(1, params.days ?? 14));
+  const now = params.now ?? new Date();
+  const todayParts = getWorkshopTimeParts(now, timeZone);
+  const hoursByDay = new Map(
+    params.operatingHours.map((item) => [item.day_of_week, item]),
+  );
+  const closedByDateKey = new Map(
+    params.closedDays.map((item) => [
+      getWorkshopTimeParts(new Date(item.date), timeZone).dateKey,
+      item,
+    ]),
+  );
+
+  const result: BookableDateSummary[] = [];
+  for (let offset = 0; offset < days; offset += 1) {
+    const probe = new Date(
+      Date.UTC(
+        todayParts.year,
+        todayParts.month - 1,
+        todayParts.day + offset,
+        12,
+        0,
+        0,
+      ),
+    );
+    const parts = getWorkshopTimeParts(probe, timeZone);
+    const hours = hoursByDay.get(parts.dayOfWeek);
+    const closedDay = closedByDateKey.get(parts.dateKey);
+    const isClosed = Boolean(
+      closedDay || hours?.is_closed || hours?.capacity === 0,
+    );
+    const effective = resolveOperatingHours(hours);
+    result.push({
+      date: parts.dateKey,
+      dayOfWeek: parts.dayOfWeek,
+      isClosed,
+      closedReason: closedDay?.reason ?? null,
+      openTime: isClosed ? null : effective.open_time,
+      closeTime: isClosed ? null : effective.close_time,
+      capacity: isClosed ? 0 : effective.capacity,
     });
   }
+  return result;
+}
 
-  return {
-    isClosed: false,
-    closedReason: null,
-    openTime: effectiveHours.open_time,
-    closeTime: effectiveHours.close_time,
-    capacity: effectiveHours.capacity,
-    slots,
-  };
+export function detectOverloadedAppointmentIds(params: {
+  capacity: number;
+  todayActiveJobCount: number;
+  upcomingConfirmedAppointments: Array<{
+    id: string;
+    start_at: Date;
+    end_at: Date;
+  }>;
+}): string[] {
+  if (params.capacity <= 0) {
+    return params.upcomingConfirmedAppointments.map((a) => a.id);
+  }
+  const overloaded = new Set<string>();
+  for (const target of params.upcomingConfirmedAppointments) {
+    const start = new Date(target.start_at);
+    const end = new Date(target.end_at);
+    const overlappingConfirmed = peakBookedBays(
+      params.upcomingConfirmedAppointments,
+      start,
+      end,
+    );
+    if (params.todayActiveJobCount + overlappingConfirmed > params.capacity) {
+      overloaded.add(target.id);
+    }
+  }
+  return Array.from(overloaded);
 }

@@ -163,16 +163,21 @@ export function statusMeta(status?: string | null): {
         bg: SF_COLORS.successSoft,
         color: SF_COLORS.success,
       };
+    case "expired":
+      return {label:"Expired",bg:SF_COLORS.warningSoft,color:SF_COLORS.warning};
     case "cancelled":
+    case "no_show":
     case "rejected":
     case "failed":
       return {
         label:
           status === "cancelled"
             ? "Cancelled"
-            : status === "rejected"
-              ? "Rejected"
-              : "Failed",
+            : status === "no_show"
+              ? "No-show"
+              : status === "rejected"
+                ? "Rejected"
+                : "Failed",
         bg: SF_COLORS.dangerSoft,
         color: SF_COLORS.danger,
       };

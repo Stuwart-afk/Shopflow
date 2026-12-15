@@ -44,9 +44,9 @@ export default function LiveNotificationBanner({
 }) {
   const insets = useSafeAreaInsets();
   const [activeNotif, setActiveNotif] = useState<NotificationItem | null>(null);
-  const slideAnim = useRef(new Animated.Value(-120)).current;
-  const opacityAnim = useRef(new Animated.Value(0)).current;
-  const progressAnim = useRef(new Animated.Value(1)).current;
+  const [slideAnim] = useState(() => new Animated.Value(-120));
+  const [opacityAnim] = useState(() => new Animated.Value(0));
+  const [progressAnim] = useState(() => new Animated.Value(1));
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const initializedTokenRef = useRef<string | null>(null);
@@ -79,7 +79,7 @@ export default function LiveNotificationBanner({
     [opacityAnim, slideAnim],
   );
 
-  const showNext = useCallback(() => {
+  const showNext = useCallback(function showNext() {
     if (showingRef.current || queueRef.current.length === 0) return;
     const next = queueRef.current.shift()!;
     showingRef.current = true;

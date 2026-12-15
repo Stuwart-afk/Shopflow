@@ -126,7 +126,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
               .map((h: { day_of_week: number }) => h.day_of_week),
           )
         : new Set([1, 2, 3, 4, 5, 6]);
-      let appt: { id: string } | null = null;
+      let appt: { id: string; start_at:string } | null = null;
       let lastApptErr = "";
       outer: for (let offset = 2; offset <= 21; offset++) {
         for (const hour of [9, 10, 11, 13, 14, 15]) {
@@ -215,6 +215,16 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         advisorPage.getByText("Estimate locked (awaiting inspection)"),
       ).toBeVisible();
 
+      await advisorPage.getByRole('button',{name:'Adjust estimate'}).click();
+      const target=new Date(Date.parse(appt.start_at)+3600000);
+      const local=new Date(+target+8*3600000).toISOString().slice(0,16);
+      await advisorPage.getByLabel(/Revised completion/).fill(local);
+      await advisorPage.getByRole('button',{name:'Save completion estimate'}).click();
+      await expect(advisorPage.getByText(/Set by staff/)).toBeVisible();
+      await advisorPage.getByRole('button',{name:'Adjust estimate'}).click();
+      await advisorPage.getByRole('button',{name:'Restore automatic timing'}).click();
+      await expect(advisorPage.getByText(/Based on appointment and service duration/)).toBeVisible();
+
       // Assign Inspector
       const assignInspRes = await request.patch(
         `${API_URL}/repair-jobs/${jobId}/assign-inspector`,
@@ -248,6 +258,17 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         ),
       ).toBeVisible();
       await inspectorPage.getByRole("button", { name: "OK" }).click();
+
+      await advisorPage.goto(`/advisor/repair-jobs/${jobId}/inspection`);
+      const printReport = advisorPage.getByRole("button", { name: "Print / Save as PDF" });
+      await expect(printReport).toBeVisible();
+      await expect(advisorPage.getByText(plate, { exact: false }).first()).toBeVisible();
+      await advisorPage.emulateMedia({ media: "print" });
+      await expect(printReport).toBeHidden();
+      await expect(advisorPage.getByText(/Finding 1:/)).toBeVisible();
+      await advisorPage.pdf({ path: test.info().outputPath("inspection.pdf"), format: "A4",
+        margin: { top: "14mm", bottom: "14mm", left: "14mm", right: "14mm" } });
+      await advisorPage.emulateMedia({ media: "screen" });
 
       // ── 5. Advisor UI: Prepare & Send Estimate (unlocked now!) ──
       await advisorPage.goto(`/advisor/repair-jobs/${jobId}`);
@@ -391,6 +412,13 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       console.log("[E2E] Step 10a done: Delivered");
 
       // Also verify Admin "Open hub →" stays in /admin/repair-jobs/... and Overview returns to /admin/dashboard
+      await adminPage.goto("/admin/reports");
+      await expect(adminPage.getByRole("heading", { name: "Rework rate" })).toBeVisible();
+      await expect(adminPage.getByText(/missed out of/)).toBeVisible();
+      await adminPage.setViewportSize({ width: 390, height: 844 });
+      await adminPage.screenshot({ path: test.info().outputPath("reports-phone.png") });
+      await adminPage.setViewportSize({ width: 1366, height: 900 });
+      await adminPage.screenshot({ path: test.info().outputPath("reports-desktop.png") });
       await adminPage.goto(`/admin/repair-jobs/${jobId}`);
       await expect(adminPage).toHaveURL(new RegExp(`/admin/repair-jobs/${jobId}`));
       await adminPage.getByRole("link", { name: "Overview" }).first().click();
