@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -19,6 +20,7 @@ import { api } from "../api";
 import { formatPeso, SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
 
 export default function BookServiceScreen({ navigation }: any) {
+  const insets = useSafeAreaInsets();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
@@ -119,7 +121,7 @@ export default function BookServiceScreen({ navigation }: any) {
 
   return (
     <KeyboardAvoidingView
-      style={styles.screen}
+      style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}
     >
@@ -512,8 +514,9 @@ export default function BookServiceScreen({ navigation }: any) {
 }
 
 export function Header({ code }: { code: string }) {
+  const { top } = useSafeAreaInsets();
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, {paddingTop: top + 10, minHeight: top + 56}]}>
       <Image
         source={require("../../assets/icon.png")}
         style={{ width: 26, height: 26, borderRadius: 7 }}
@@ -533,11 +536,11 @@ const styles = StyleSheet.create({
     backgroundColor: SF_COLORS.bg,
   },
   header: {
-    height: 76,
+    paddingBottom: 10,
     backgroundColor: "#fff",
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
     borderBottomWidth: 1,
     borderBottomColor: "#EEF2F7",
   },
@@ -548,7 +551,7 @@ const styles = StyleSheet.create({
     color: SF_COLORS.text,
     marginLeft: 8,
   },
-  code: { marginLeft: "auto", ...SF_TYPE.kicker, color: SF_COLORS.muted },
+  code: { marginLeft: "auto", paddingLeft: 8, flexShrink: 1, textAlign: "right", ...SF_TYPE.kicker, color: SF_COLORS.muted },
   content: { padding: 22, paddingBottom: 56 },
   title: { ...SF_TYPE.screenTitle, color: SF_COLORS.text },
   step: {
