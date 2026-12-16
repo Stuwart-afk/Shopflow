@@ -91,6 +91,7 @@ export default function ProfileScreen({ navigation }: any) {
   };
 
   const logout = async () => {
+    await api.registerPushToken("").catch(()=>undefined);
     await authStorage.clearSession();
     (navigation.getParent() ?? navigation).replace('Login');
   };
