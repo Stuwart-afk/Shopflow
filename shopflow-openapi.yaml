@@ -361,25 +361,41 @@ paths:
             schema:
               $ref: '#/components/schemas/RescheduleAppointmentRequest'
       responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
-  /repair-jobs/{id}/completion-estimate:
+  /repair-jobs/{id}/completion-proposals:
     parameters: [{ $ref: '#/components/parameters/Id' }]
-    patch:
+    post:
       tags: [Repair Jobs]
-      summary: Set a revised completion time or restore automatic timing
+      summary: Submit a proposed completion time as the assigned mechanic
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [estimated_completion_at]
+              required: [at]
               properties:
-                estimated_completion_at:
-                  type: string
-                  format: date-time
-                  nullable: true
-                  description: Future workshop time with UTC offset or null to reset.
-      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+                at: { type: string, format: date-time }
+                note: { type: string, maxLength: 500 }
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /repair-jobs/{id}/completion-estimate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Repair Jobs]
+      summary: Confirm a proposed completion time or request clarification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proposalId, decision]
+              properties:
+                proposalId: { type: string }
+                decision: { type: string, enum: [confirm, clarify] }
+                feedback: { type: string, maxLength: 500, description: Required for clarification }
+      responses:
+        '200': { $ref: '#/components/responses/JsonResponse' }
+        '409': { description: Review the latest proposal }
   /appointments:
     get:
       tags: [Appointments]
