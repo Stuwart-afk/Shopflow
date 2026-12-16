@@ -64,6 +64,7 @@ export function useRealtimeSync(
           throw new Error(`SSE status ${response.status}`);
         }
 
+        if (attempt > 0 && !cancelled) triggerSync();
         attempt = 0;
         if (!cancelled) setLive(true);
 
