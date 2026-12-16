@@ -1,3 +1,4 @@
+import {enableChatPush} from "../lib/chatNotifications";
 import React, { useState } from 'react';
 import {
   View,
@@ -56,6 +57,7 @@ export default function LoginScreen({ navigation, route }: any) {
 
       await authStorage.saveSession(access_token, user);
 
+      if (["customer","mechanic"].includes(user.role)) void enableChatPush(access_token);
       // Navigate based on role
       if (user.role === 'customer') {
         navigation.replace('CustomerShell');

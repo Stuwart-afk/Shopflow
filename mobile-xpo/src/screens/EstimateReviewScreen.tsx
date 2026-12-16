@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -17,6 +18,7 @@ import { SF_COLORS, SF_FONTS, SF_TYPE, formatPeso, statusMeta } from "../theme";
 import { useDialog } from "../components/DialogProvider";
 
 export default function EstimateReviewScreen({ route, navigation }: any) {
+  const insets = useSafeAreaInsets();
   const dialog = useDialog();
   const jobId = route.params?.jobId;
   const [job, setJob] = useState<any>(null);
@@ -264,7 +266,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
 
   if (!job || !estimate) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}>
         <Header code="ESTIMATE REVIEW" />
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>Estimate unavailable</Text>
@@ -288,7 +290,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   const proposedTotal = currentRevision?.total_amount ?? estimate.total_amount;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}>
       <Header code="ESTIMATE REVIEW" />
       <ScrollView
         contentContainerStyle={styles.content}
@@ -830,10 +832,12 @@ const styles = StyleSheet.create({
   grandLabel: { ...SF_TYPE.label, fontFamily: SF_FONTS.bold, color: SF_COLORS.text },
   grandVal: { fontFamily: SF_FONTS.monoBold, fontSize: 17, lineHeight: 24, color: SF_COLORS.text },
   bulkActions: { marginTop: 14, gap: 10 },
-  quickFillRow: { flexDirection: "row", gap: 8 },
+  quickFillRow: { flexDirection: "row", flexWrap:"wrap", gap: 8 },
   quickFillBtn: {
+    minWidth: 116,
     flex: 1,
-    height: 38,
+    minHeight: 48,
+    padding: 8,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: SF_COLORS.border,
@@ -845,7 +849,8 @@ const styles = StyleSheet.create({
   quickFillDangerText: { ...SF_TYPE.caption, fontFamily: SF_FONTS.bold, color: SF_COLORS.danger },
   disabledBtn: { opacity: 0.5 },
   primary: {
-    height: 50,
+    minHeight: 50,
+    padding: 8,
     borderRadius: 10,
     backgroundColor: SF_COLORS.blue,
     alignItems: "center",
@@ -853,7 +858,8 @@ const styles = StyleSheet.create({
   },
   primaryText: { color: "#fff", ...SF_TYPE.button },
   secondaryHold: {
-    height: 44,
+    minHeight: 48,
+    padding: 8,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: "#CBD5E1",
@@ -882,7 +888,8 @@ const styles = StyleSheet.create({
     ...SF_TYPE.secondary,
   },
   askSendBtn: {
-    height: 40,
+    minHeight: 48,
+    padding: 8,
     borderRadius: 8,
     backgroundColor: SF_COLORS.blue,
     alignItems: "center",
@@ -890,7 +897,8 @@ const styles = StyleSheet.create({
   },
   askSendText: { color: "#fff", ...SF_TYPE.buttonSmall },
   secondaryDanger: {
-    height: 46,
+    minHeight: 48,
+    padding: 8,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: "#FECACA",

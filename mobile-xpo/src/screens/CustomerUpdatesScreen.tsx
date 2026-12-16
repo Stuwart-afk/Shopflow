@@ -98,6 +98,10 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
 
   const openNotification = async (item: any) => {
     void markRead(item);
+    if(item.chat_job_id&&item.chat_thread){
+      navigation.navigate("ChatNotification",{jobId:item.chat_job_id,thread:item.chat_thread})
+      return
+    }
     const type = String(item.type || "").toLowerCase();
     if (type.includes("appointment")) {
       navigation.navigate("Bookings");
@@ -118,7 +122,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
         navigation.navigate("EstimateReview", { jobId: matched.id });
         return;
       }
-      navigation.navigate("RepairTracking", { jobId: matched.id });
+      navigation.navigate("RepairDetails", { jobId: matched.id });
     }
   };
 
@@ -363,9 +367,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
                         <TouchableOpacity
                           style={styles.compactSecondaryBtn}
                           onPress={() =>
-                            navigation.navigate("RepairTracking", {
-                              vehicleId: repair.vehicle_id,
-                              vehicleLabel: `${repair.vehicle?.make || ""} ${repair.vehicle?.model || ""}`.trim(),
+                            navigation.navigate("RepairDetails", {jobId:repair.id
                             })
                           }
                         >

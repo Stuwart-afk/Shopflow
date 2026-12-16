@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React from "react";
 import {
   ScrollView,
@@ -11,6 +12,7 @@ import { Header } from "./BookServiceScreen";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
 
 export default function BookingConfirmationScreen({ route, navigation }: any) {
+  const insets = useSafeAreaInsets();
   const a = route.params?.appointment;
   const date = a ? new Date(a.start_at) : new Date();
   const status = a?.status || "requested";
@@ -18,7 +20,7 @@ export default function BookingConfirmationScreen({ route, navigation }: any) {
   const isConfirmed = status === "confirmed";
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}>
       <Header code="BOOKING STATUS" />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>

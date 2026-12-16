@@ -215,6 +215,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         advisorPage.getByText("Estimate locked (awaiting inspection)"),
       ).toBeVisible();
 
+      await advisorPage.bringToFront();
       const chatUrl=API_URL+'/chat/'+jobId+'/ca';
       const headers={Authorization:'Bearer '+custToken};
       await advisorPage.getByRole('button',{name:'Open messages'}).click();
@@ -225,8 +226,21 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       await expect(inbox.getByText('Has the inspection started?')).toBeVisible({timeout:8000});
       await advisorPage.screenshot({path:test.info().outputPath('inbox.png')});
       await inbox.getByText('Has the inspection started?').click();
-      await inbox.getByPlaceholder('Write a message...').fill('Your car is checked in. I will update you after inspection.');
+      const input=inbox.getByPlaceholder('Write a message...');
+      await input.fill('Saved draft');
+      await inbox.getByRole('button',{name:'Minimize messages'}).click();
+      await advisorPage.getByRole('button',{name:'Open messages'}).click();
+      await expect(input).toHaveValue('Saved draft');
+      await inbox.getByRole('button',{name:'Take chat'}).click();
+      await expect(inbox.getByText('You are handling this chat')).toBeVisible();
+      await inbox.getByRole('button',{name:'Release'}).click();
+      await expect(inbox.getByRole('button',{name:'Take chat'})).toBeVisible();
+      await input.fill('Your car is checked in. I will update you after inspection.');
+      await advisorPage.route(chatUrl, route=>route.request().method()==='POST'?route.abort():route.continue());
       await inbox.getByRole('button',{name:'Send'}).click();
+      await expect(inbox.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+      await advisorPage.unroute(chatUrl);
+      await inbox.getByRole('button',{name:'Retry',exact:true}).click();
       await expect(inbox.getByText('Your car is checked in.',{exact:false})).toBeVisible();
       await expect.poll(async()=> (await (await request.get(chatUrl,{headers})).json())[0].read).toBe(true);
       await advisorPage.screenshot({path:test.info().outputPath('chat.png')});
@@ -239,6 +253,11 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       }
       await advisorPage.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
       await expect(inbox.getByText('Thanks for the update!')).toBeVisible({timeout:8000});
+      await inbox.getByRole('button',{name:'Minimize messages'}).click();
+
+      await advisorPage.getByRole('button',{name:'Notifications',exact:true}).click();
+      await advisorPage.getByRole('button').filter({hasText:'New message for SF-'}).last().click();
+      await expect(inbox.getByText('Thanks for the update!')).toBeVisible();
       await inbox.getByRole('button',{name:'Minimize messages'}).click();
 
       // Assign Inspector

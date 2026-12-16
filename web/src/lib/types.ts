@@ -386,6 +386,7 @@ export interface RepairJob {
 }
 
 export interface Notification {
+  chat_job_id?:string;chat_thread?:string;
   id: string;
   user_id?: string;
   type: string;

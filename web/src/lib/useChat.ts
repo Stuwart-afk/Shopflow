@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import client from "./api";
 export type Thread = {
+  viewerId: string;
+  handler?: { name: string; mine: boolean };
   jobId: string;
   job: string;
   thread: string;
@@ -12,7 +14,8 @@ export type Thread = {
   at?: string;
   unread: number;
 };
-type Message = {
+export type Message = {
+  seen: boolean;
   id: number;
   at: string;
   mine: boolean;
@@ -55,6 +58,18 @@ export function useInbox(version: number) {
   }, [version, tick]);
   return { threads, error, refresh, tick };
 }
+const drafts = {
+  async getItem(key: string) {
+    return sessionStorage.getItem(key);
+  },
+  async setItem(key: string, value: string) {
+    sessionStorage.setItem(key, value);
+  },
+  async removeItem(key: string) {
+    sessionStorage.removeItem(key);
+  },
+};
+type Pending = { body: string; clientId: string };
 export function useConversation(
   thread: Thread,
   refresh: () => void,
@@ -62,19 +77,73 @@ export function useConversation(
 ) {
   const path = pathOf(thread);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [draft, updateDraft] = useState("");
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const draftKey = "shopflow.chat." + thread.viewerId + path;
+  const sending = useRef(false);
+  const pending = useRef<Pending>({ body: "", clientId: "" });
+  const readIds = useRef(new Set<number>());
+  useEffect(() => {
+    let mounted = true;
+    drafts
+      .getItem(draftKey)
+      .then((saved) => {
+        if (!saved || !mounted) return;
+        const value = JSON.parse(saved) as Pending;
+        if (typeof value.body !== "string") return;
+        pending.current = value;
+        updateDraft(value.body);
+        setFailed(!!value.clientId);
+      })
+      .catch(() => {
+        if (mounted) setError("Draft unavailable.");
+      })
+      .finally(() => {
+        if (mounted) setReady(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [draftKey]);
+  function setDraft(body: string) {
+    updateDraft(body);
+    setFailed(false);
+    pending.current = { body, clientId: "" };
+    void (
+      body
+        ? drafts.setItem(draftKey, JSON.stringify(pending.current))
+        : drafts.removeItem(draftKey)
+    ).catch(() => setError("Cannot save draft on this device."));
+  }
+  const markVisible = useCallback(
+    (visible: number[]) => {
+      if (!active || document.visibilityState !== "visible") return;
+      const ids = visible
+        .filter((id) => !readIds.current.has(id))
+        .slice(0, 100);
+      if (!ids.length) return;
+      ids.forEach((id) => readIds.current.add(id));
+      void client
+        .post(path + "/read", { ids })
+        .then(refresh)
+        .catch(() => ids.forEach((id) => readIds.current.delete(id)));
+    },
+    [active, path, refresh],
+  );
+
+  const [busy, setBusy] = useState(false);
+
   const initialized = useRef(false);
   const [more, setMore] = useState(false);
   const [older, setOlder] = useState<Message[]>([]);
-  const attempt = useRef({ body: "", clientId: "" });
   useEffect(() => {
     if (!active) return;
     let current = true;
     client
       .get<Message[]>(path)
-      .then(async ({ data }) => {
+      .then(({ data }) => {
         if (!current) return;
         setMessages((previous) => [
           ...previous.filter((m) => m.id < (data[0]?.id ?? 0)),
@@ -84,16 +153,9 @@ export function useConversation(
           setMore(data.length === 60);
           initialized.current = true;
         }
-        setError(prev => prev === "Could not refresh messages." ? "" : prev);
-        const through = data.at(-1)?.id;
-        if (
-          through &&
-          thread.unread &&
-          document.visibilityState === "visible"
-        ) {
-          await client.post(path + "/read", { through });
-          if (current) refresh();
-        }
+        setError((prev) =>
+          prev === "Could not refresh messages." ? "" : prev,
+        );
       })
       .catch(() => {
         if (current) setError("Could not refresh messages.");
@@ -120,22 +182,42 @@ export function useConversation(
   }
   async function send() {
     const body = draft.trim();
-    if (!body || thread.reason || busy) return;
+    if (
+      !body ||
+      thread.reason ||
+      busy ||
+      sending.current ||
+      !ready ||
+      (thread.handler && !thread.handler.mine)
+    )
+      return;
+    sending.current = true;
     setBusy(true);
-    if (attempt.current.body !== body)
-      attempt.current = {
+    if (!pending.current.clientId)
+      pending.current = {
         body,
         clientId:
           Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
       };
+    const attempt = pending.current;
     try {
-      await client.post(path, attempt.current);
-      attempt.current = { body: "", clientId: "" };
-      setDraft("");
+      await drafts
+        .setItem(draftKey, JSON.stringify(attempt))
+        .catch(() => undefined);
+      await client.post(path, attempt);
+      pending.current = { body: "", clientId: "" };
+      updateDraft("");
+      setFailed(false);
       setError("");
+      if (
+        (await drafts.getItem(draftKey).catch(() => null)) ===
+        JSON.stringify(attempt)
+      )
+        await drafts.removeItem(draftKey).catch(() => undefined);
     } catch {
-      setError("Message not confirmed. Check your connection and retry.");
+      setFailed(true);
     } finally {
+      sending.current = false;
       setBusy(false);
       refresh();
     }
@@ -146,7 +228,9 @@ export function useConversation(
     loadMore,
     draft,
     setDraft,
-    busy,
+    busy: busy || !ready,
+    failed,
+    markVisible,
     error,
     send,
   };

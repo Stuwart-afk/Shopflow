@@ -4,7 +4,7 @@ import { fetch } from "expo/fetch";
 import { API_URL } from "../config";
 import { authStorage } from "./authStorage";
 
-export function useChatStream() {
+export function useChatStream(enabled=true) {
   const [version, bump] = useState(0);
   const [active, setActive] = useState(AppState.currentState === "active");
   useEffect(() => {
@@ -14,7 +14,7 @@ export function useChatStream() {
     return () => sub.remove();
   }, []);
   useEffect(() => {
-    if (!active) return;
+    if (!active || !enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -72,6 +72,6 @@ export function useChatStream() {
       clearTimeout(retry);
       clearTimeout(debounce);
     };
-  }, [active]);
+  }, [active,enabled]);
   return { active, version };
 }

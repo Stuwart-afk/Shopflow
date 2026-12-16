@@ -418,13 +418,13 @@ export class RepairJobService {
     return result;
   }
 
-  async listForCustomer(userId: string) {
+  async listForCustomer(userId: string, jobId?: string) {
     const customer = await this.prisma.customer.findUnique({
       where: { user_id: userId },
     });
     if (!customer) throw new ForbiddenException('Customer profile not found');
     const jobs = await this.prisma.repairJob.findMany({
-      where: { vehicle: { customer_id: customer.id } },
+      where: { ...(jobId ? { id: jobId } : {}), vehicle: { customer_id: customer.id } },
       include: fullJobInclude,
       orderBy: { created_at: 'desc' },
     });
@@ -432,7 +432,7 @@ export class RepairJobService {
   }
 
   async getForCustomer(userId: string, id: string) {
-    const jobs = await this.listForCustomer(userId);
+    const jobs = await this.listForCustomer(userId, id);
     const job = jobs.find((item) => item.id === id);
     if (!job) throw new NotFoundException('Repair job not found');
     return job;

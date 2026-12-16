@@ -1,3 +1,4 @@
+import {openPendingChat,observeChatTaps} from "./src/lib/chatNotifications";
 import React, { useEffect } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useFonts } from "expo-font";
@@ -30,6 +31,8 @@ import RegisterScreen from "./src/screens/RegisterScreen";
 import BookServiceScreen from "./src/screens/BookServiceScreen";
 import PickTimeScreen from "./src/screens/PickTimeScreen";
 import BookingConfirmationScreen from "./src/screens/BookingConfirmationScreen";
+import { ChatNotificationScreen } from "./src/components/JobChat";
+import RepairDetailsScreen from "./src/screens/RepairDetailsScreen";
 import RepairTrackingScreen from "./src/screens/RepairTrackingScreen";
 import EstimateReviewScreen from "./src/screens/EstimateReviewScreen";
 import MechanicDashboardScreen from "./src/screens/MechanicDashboardScreen";
@@ -41,6 +44,7 @@ const Stack = createNativeStackNavigator();
 const navigationRef = createNavigationContainerRef<any>();
 
 export default function App() {
+  useEffect(()=>observeChatTaps(navigationRef),[]);
   useEffect(() => {
     setSessionExpiredHandler(() => {
       if (navigationRef.isReady()) {
@@ -81,7 +85,7 @@ export default function App() {
     <SafeAreaProvider>
       <DialogProvider>
         <LiveNotificationBanner navigationRef={navigationRef} />
-        <NavigationContainer ref={navigationRef}>
+        <NavigationContainer ref={navigationRef} onStateChange={()=>void openPendingChat(navigationRef)}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="CustomerShell" component={CustomerShell} />
@@ -94,6 +98,8 @@ export default function App() {
           name="BookingConfirmation"
           component={BookingConfirmationScreen}
         />
+        <Stack.Screen name="ChatNotification" component={ChatNotificationScreen} />
+        <Stack.Screen name="RepairDetails" component={RepairDetailsScreen} />
         <Stack.Screen name="RepairTracking" component={RepairTrackingScreen} />
         <Stack.Screen name="EstimateReview" component={EstimateReviewScreen} />
         <Stack.Screen

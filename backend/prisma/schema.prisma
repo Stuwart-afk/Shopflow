@@ -7,6 +7,7 @@ datasource db {
 }
 
 model User {
+  chat_claims ChatClaim[]
   messages ChatMessage[]
   chat_reads ChatRead[]
   id            String   @id @default(uuid())
@@ -208,6 +209,7 @@ model AppointmentService {
 }
 
 model RepairJob {
+  chat_claims ChatClaim[]
   chat_epoch String @default("initial")
   messages ChatMessage[]
   id                    String    @id @default(uuid())
@@ -506,6 +508,8 @@ model EstimateRevisionItem {
 }
 
 model Notification {
+  chat_job_id String?
+  chat_thread String?
   id         String    @id @default(uuid())
   user_id    String    @map("user_id")
   type       String
@@ -598,4 +602,14 @@ model ChatRead {
   user_id String
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
   @@id([message_id, user_id])
+}
+
+model ChatClaim {
+  job_id String
+  thread String
+  advisor_id String
+  expires_at DateTime
+  job RepairJob @relation(fields: [job_id], references: [id], onDelete: Cascade)
+  advisor User @relation(fields: [advisor_id], references: [id], onDelete: Cascade)
+  @@id([job_id, thread])
 }
