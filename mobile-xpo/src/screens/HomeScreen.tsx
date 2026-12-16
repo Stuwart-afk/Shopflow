@@ -32,6 +32,7 @@ export default function HomeScreen({ navigation }: any) {
   const [errorMessage, setErrorMessage] = useState('');
 
   const handleLogout = useCallback(async () => {
+    await api.registerPushToken("").catch(()=>undefined);
     await authStorage.clearSession();
     navigation.replace('Login');
   }, [navigation]);
@@ -281,6 +282,12 @@ export default function HomeScreen({ navigation }: any) {
             {activeJob.status === 'awaiting_approval' && activeJob.estimate?.status === 'approved' ? 'Awaiting assignment' : statusMeta(activeJob.status).label} · Updated {new Date(activeJob.updated_at || activeJob.created_at).toLocaleString()}
           </Text>
         </View> : <View style={styles.darkCard}><Text style={styles.darkCardTitle}>No active repair</Text><Text style={styles.darkCardDesc}>When the workshop creates a repair job, its live status and estimate will appear here.</Text><TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}><Text style={styles.blueButtonText}>Book a service →</Text></TouchableOpacity></View>}
+
+        {(!activeJob || (activeJob.status==='awaiting_approval' && activeJob.estimate?.status==='sent')) && (
+          <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={()=>navigation.navigate('RepairTracking')}>
+            <Text style={styles.linkText}>Track repairs and view history</Text>
+          </TouchableOpacity>
+        )}
 
         {/* 5. Appointment card */}
         <View style={styles.card}>
