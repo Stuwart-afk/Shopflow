@@ -47,22 +47,79 @@ async function overrides(db: DB, ids: string[]) {
   return result;
 }
 
+export const timingActions = [
+  'completion_proposed',
+  'completion_confirmed',
+  'completion_clarification',
+  'mechanic_assigned',
+  'mechanic_reassigned',
+];
+export type Proposal = {
+  id: string;
+  at: string;
+  note: string;
+  state: 'pending' | 'confirmed' | 'clarification';
+  feedback?: string;
+  mechanicId: string;
+};
+export async function proposals(db: DB, ids: string[]) {
+  const result = new Map<string, Proposal | null>();
+  if (!ids.length) return result;
+  const events = await db.auditLog.findMany({
+    where: {
+      entity_type: 'repair_job',
+      entity_id: { in: ids },
+      action: { in: timingActions },
+    },
+    select: { id: true, details: true, action: true, entity_id: true },
+    orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+  });
+  for (const event of events) {
+    if (result.has(event.entity_id)) continue;
+    // Reassignment starts a new review. Keep the previously published customer time until replaced.
+    result.set(
+      event.entity_id,
+      event.action.startsWith('completion_') && event.details
+        ? { ...JSON.parse(event.details), id: event.id }
+        : null,
+    );
+  }
+  return result;
+}
 export async function withEstimates<T extends Work & { appointment: Visit }>(
   db: DB,
   jobs: T[],
+  customer = false,
 ) {
   if (!jobs.length) return [];
-  const [calendar, manual] = await Promise.all([
-    calendarFrom(db),
-    overrides(
-      db,
-      jobs.map((j) => j.id),
-    ),
+  const ids = jobs.map((j) => j.id);
+  const [manual, calendar, reviews] = await Promise.all([
+    overrides(db, ids),
+    customer ? null : calendarFrom(db),
+    customer ? null : proposals(db, ids),
   ]);
-  return jobs.map((job) => ({
-    ...job,
-    ...calendar.estimate(job, job.appointment, manual.get(job.id)),
-  }));
+  return jobs.map((job) => {
+    const closed = terminal.includes(job.status);
+    const published = closed ? null : (manual.get(job.id) ?? null);
+    const common = {
+      ...job,
+      estimated_completion_at: published,
+      completion_source: closed ? 'closed' : published ? 'advisor' : 'pending',
+    };
+    if (!calendar || closed) return common;
+    const now = new Date();
+    const start =
+      job.appointment.start_at > now ? job.appointment.start_at : now;
+    const suggested = calendar.estimate(
+      { ...job, status: 'scheduled' },
+      { ...job.appointment, start_at: start },
+    );
+    return {
+      ...common,
+      completion_proposal: reviews?.get(job.id) ?? null,
+      suggested_completion_at: suggested.estimated_completion_at,
+    };
+  });
 }
 
 export type Reservation = {
