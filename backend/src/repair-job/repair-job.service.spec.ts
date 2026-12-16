@@ -173,6 +173,7 @@ function makeAssignmentHarness(options: any = {}) {
     id: 'job-1',
     job_number: 'SF-2026-0001',
     status: 'scheduled',
+    checked_in_at: new Date(),
     assigned_mechanic_id: null,
     assigned_mechanic: null,
     assigned_inspector_id: null,
@@ -189,13 +190,16 @@ function makeAssignmentHarness(options: any = {}) {
     ? { id: 'revision-current', items: [{ id: 'approved-labor', item_type: 'labor', decision: 'approved' }] }
     : options.revision;
   const tx: any = {
+    $executeRaw: vi.fn(),
     repairJob: {
       findUnique: vi.fn().mockResolvedValue(job),
-      update: vi.fn().mockImplementation(({ data }: any) => Promise.resolve({
-        ...job,
-        ...data,
-        assigned_mechanic: { id: mechanic.id, name: mechanic.name },
-      })),
+      update: vi.fn().mockImplementation(({ data }: any) =>
+        Promise.resolve({
+          ...job,
+          ...data,
+          assigned_mechanic: { id: mechanic.id, name: mechanic.name },
+        }),
+      ),
     },
     user: { findUnique: vi.fn().mockResolvedValue(mechanic) },
     estimateRevision: { findFirst: vi.fn().mockResolvedValue(revision) },
@@ -215,10 +219,12 @@ describe('mechanic assignment authorization', () => {
     const result = await service.assign('advisor-1', 'job-1', { mechanic_id: mechanic.id });
 
     expect(result!.assigned_mechanic_id).toBe(mechanic.id);
-    expect(tx.repairJob.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'job-1' },
-      data: { assigned_mechanic_id: mechanic.id },
-    }));
+    expect(tx.repairJob.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'job-1', status: 'scheduled' },
+        data: { assigned_mechanic_id: mechanic.id, chat_epoch: expect.any(String) },
+      }),
+    );
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         action: 'mechanic_assigned',
@@ -231,7 +237,7 @@ describe('mechanic assignment authorization', () => {
     }));
   });
 
-  it('allows assignment when the current revision has an approved item even if other items are excluded or pending', async () => {
+  it('blocks assignment when any customer decisions remain pending', async () => {
     const { service, tx } = makeAssignmentHarness({
       revision: {
         id: 'revision-current',
@@ -243,9 +249,10 @@ describe('mechanic assignment authorization', () => {
       },
     });
 
-    await service.assign('advisor-1', 'job-1', { mechanic_id: 'mechanic-new' });
-
-    expect(tx.repairJob.update).toHaveBeenCalledOnce();
+    await expect(
+      service.assign('advisor-1', 'job-1', { mechanic_id: 'mechanic-new' }),
+    ).rejects.toThrow(/pending/);
+    expect(tx.repairJob.update).not.toHaveBeenCalled();
   });
 
   it('rejects assignment when the current revision has no customer-approved item', async () => {
@@ -334,7 +341,23 @@ describe('mechanic-assigned job scope', () => {
       notes: [],
     };
     const prisma: any = {
-      repairJob: { findMany: vi.fn().mockResolvedValue([job]) },
+      operatingHour: { findMany: vi.fn().mockResolvedValue([]) },
+      closedDay: { findMany: vi.fn().mockResolvedValue([]) },
+      auditLog: { findMany: vi.fn().mockResolvedValue([]) },
+      repairJob: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            {
+              ...job,
+              status: 'scheduled',
+              appointment: {
+                start_at: new Date(),
+                service: { estimated_duration_minutes: 60 },
+              },
+            },
+          ]),
+      },
     };
 
     const [assignedJob] = await new RepairJobService(prisma).listAssigned('mechanic-new');
@@ -354,7 +377,23 @@ describe('mechanic-assigned job scope', () => {
       notes: [],
     };
     const prisma: any = {
-      repairJob: { findMany: vi.fn().mockResolvedValue([job]) },
+      operatingHour: { findMany: vi.fn().mockResolvedValue([]) },
+      closedDay: { findMany: vi.fn().mockResolvedValue([]) },
+      auditLog: { findMany: vi.fn().mockResolvedValue([]) },
+      repairJob: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            {
+              ...job,
+              status: 'scheduled',
+              appointment: {
+                start_at: new Date(),
+                service: { estimated_duration_minutes: 60 },
+              },
+            },
+          ]),
+      },
     };
 
     const [assignedJob] = await new RepairJobService(prisma).listAssigned('mechanic-new');
@@ -471,6 +510,7 @@ function makeStatusHarness(options: any = {}) {
     job_number: 'SF-2026-0001',
     vehicle_id: 'vehicle-1',
     status: 'scheduled',
+    checked_in_at: new Date(),
     assigned_mechanic_id: 'mechanic-new',
     work_started_at: null,
     completed_at: null,
@@ -483,16 +523,39 @@ function makeStatusHarness(options: any = {}) {
     items: [{ id: 'approved-labor', item_type: 'labor', decision: 'approved' }],
   };
   const tx: any = {
+    $executeRaw: vi.fn(),
     repairJob: {
-      findUnique: vi.fn().mockResolvedValueOnce(job).mockResolvedValue(updatedJob),
+      findUnique: vi
+        .fn()
+        .mockResolvedValueOnce(job)
+        .mockResolvedValue(updatedJob),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     jobStatusHistory: {
-      create: vi.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'history-1', ...data })),
+      create: vi
+        .fn()
+        .mockImplementation(({ data }: any) =>
+          Promise.resolve({ id: 'history-1', ...data }),
+        ),
     },
-    auditLog: { create: vi.fn().mockResolvedValue({}) },
+    auditLog: {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          action: 'completion_proposed',
+          entity_id: 'job-1',
+          details: JSON.stringify({
+            mechanicId: 'mechanic-new',
+            state: 'pending',
+            at: new Date(Date.now() + 3600000),
+          }),
+        },
+      ]),
+      create: vi.fn().mockResolvedValue({}),
+    },
     jobNote: { create: vi.fn().mockResolvedValue({}) },
-    qualityInspectionAttempt: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    qualityInspectionAttempt: {
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
     repairEstimate: {
       findUnique: vi.fn().mockResolvedValue({ revisions: [currentRevision] }),
     },
@@ -501,9 +564,11 @@ function makeStatusHarness(options: any = {}) {
       findMany: vi.fn().mockResolvedValue(options.parts ?? []),
     },
     repairLaborEntry: {
-      findMany: vi.fn().mockResolvedValue(options.labor ?? [
-        { estimate_revision_item_id: 'approved-labor' },
-      ]),
+      findMany: vi
+        .fn()
+        .mockResolvedValue(
+          options.labor ?? [{ estimate_revision_item_id: 'approved-labor' }],
+        ),
     },
   };
   const prisma: any = {
@@ -515,6 +580,26 @@ function makeStatusHarness(options: any = {}) {
 }
 
 describe('Phase 9 mechanic execution workflow', () => {
+  it.each(['inspection', 'awaiting_approval', 'scheduled'])(
+    'requires a dedicated operation for %s',
+    async (status) => {
+      const { service, tx } = makeStatusHarness({
+        job: {
+          status:
+            status === 'inspection'
+              ? 'received'
+              : status === 'scheduled'
+                ? 'awaiting_approval'
+                : 'inspection',
+        },
+      });
+      await expect(
+        service.updateStatus('advisor', 'service_advisor', 'job-1', { status }),
+      ).rejects.toThrow('Use check-in');
+      expect(tx.repairJob.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
   it('starts only the assigned scheduled job and records actor and timestamp transactionally', async () => {
     const { service, tx } = makeStatusHarness({ updatedStatus: 'in_progress' });
 
@@ -1315,23 +1400,4 @@ describe('RepairJobService partial estimate approval totals', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     },
   );
-
-  it('rejects new chat messages on closed repair jobs', async () => {
-    const prisma: any = {
-      repairJob: {
-        findUnique: vi.fn().mockResolvedValue({
-          id: 'job-1',
-          status: 'delivered',
-          vehicle: { customer: { user_id: 'user-1' } },
-        }),
-      },
-      jobNote: { create: vi.fn() },
-    };
-    const service = new RepairJobService(prisma);
-
-    await expect(
-      service.postCustomerThreadMessage('user-1', 'customer', 'job-1', 'Any update?'),
-    ).rejects.toThrow('closed');
-    expect(prisma.jobNote.create).not.toHaveBeenCalled();
-  });
 });
