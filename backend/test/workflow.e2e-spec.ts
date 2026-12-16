@@ -29,6 +29,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
   let vehicle2Id = '';
   let serviceId = '';
   let inspectorId = '';
+  let replacementId = '';
   let mechanicId = '';
 
   async function loginAs(email: string) {
@@ -86,6 +87,10 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     );
     const mechUser = await makeUser('mechanic', 'mechanic', 'E2E Mechanic');
     await makeUser('admin', 'admin', 'E2E Admin');
+    await makeUser('other','customer','Other Customer');
+    await makeUser('second','service_advisor','Second Advisor');
+    const replacement=await makeUser('replacement','mechanic','Replacement');
+    replacementId=replacement.id;
     inspectorId = inspUser.id;
     mechanicId = mechUser.id;
 
@@ -907,4 +912,59 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       await prisma.service.delete({ where: { id: long.id } });
     }
   }, 30000);
+
+  it('isolates job chats by participant, check-in, start, assignment and closure', async()=>{
+    const ap=await prisma.appointment.create({data:{vehicle_id:vehicleId,customer_id:customerId,service_id:serviceId,start_at:nextWeekdayAt(60,10),end_at:nextWeekdayAt(60,11)}})
+    createdAppointmentIds.push(ap.id)
+    const {id}=await prisma.repairJob.create({data:{appointment_id:ap.id,vehicle_id:vehicleId,job_number:'CHAT-'+runId,complaint:'Test'}})
+    createdJobIds.push(id)
+    const url='/chat/'+id+'/'
+    const http=request(app.getHttpServer())
+    const get=(who:string,t?:string)=>http.get(t?url+t:'/chat').auth(tokens[who],{type:'bearer'})
+    const send=(who:string,t:string,body='Hello from '+who)=>http.post(url+t).auth(tokens[who],{type:'bearer'}).send({body,clientId:id+who+t})
+    const update=(data:Parameters<typeof prisma.repairJob.update>[0]['data'])=>prisma.repairJob.update({where:{id},data})
+    await send('customer','ca').expect(403)
+    await update({checked_in_at:new Date()})
+    for(const who of ['other','mechanic','admin','inspector'])await get(who,'ca').expect(403)
+    await send('customer','ca','   ').expect(400)
+    const first=await send('customer','ca').expect(201)
+    expect((await send('customer','ca').expect(201)).body.id).toBe(first.body.id)
+    await send('customer','ca','Changed').expect(409)
+    await http.post(url+'ca/read').auth(tokens.advisor,{type:'bearer'}).send({through:first.body.id}).expect(201)
+    const count=async(who:string)=>(await get(who)).body.find((x:{jobId:string;thread:string})=>x.jobId===id&&x.thread==='ca').unread
+    expect(await count('advisor')).toBe(0)
+    expect(await count('second')).toBe(1)
+    expect((await get('customer','ca')).body[0].read).toBe(true)
+    await send('second','ca').expect(201)
+    await send('advisor','am-initial').expect(403)
+    await update({assigned_mechanic_id:mechanicId,status:'scheduled'})
+    await send('advisor','am-initial').expect(201)
+    await get('customer','am-initial').expect(403)
+    await send('customer','cm-initial').expect(403)
+    await update({work_started_at:new Date(),status:'in_progress'})
+    await send('mechanic','cm-initial').expect(201)
+    await get('advisor','cm-initial').expect(403)
+    await get('replacement','cm-initial').expect(403)
+    await update({assigned_mechanic_id:replacementId,chat_epoch:'next'})
+    await get('mechanic','cm-initial').expect(403)
+    await get('replacement','cm-initial').expect(403)
+    await get('customer','cm-initial').expect(200)
+    await send('customer','cm-initial').expect(403)
+    await update({assigned_mechanic_id:mechanicId,chat_epoch:'back',status:'on_hold'})
+    await get('mechanic','cm-initial').expect(403)
+    const alerts=()=>prisma.notification.findMany({where:{message:'New message for CHAT-'+runId},select:{user_id:true}})
+    const previous=await alerts()
+    await send('customer','cm-back').expect(201)
+    const after=await alerts()
+    expect(after.length).toBe(previous.length+1)
+    expect(after.filter(n=>n.user_id===mechanicId).length).toBe(previous.filter(n=>n.user_id===mechanicId).length+1)
+    expect(await prisma.notification.count({where:{message:{contains:'Hello from customer'},user_id:{in:userIds}}})).toBe(0)
+    await http.post('/repair-jobs/'+id+'/messages').auth(tokens.customer,{type:'bearer'}).send({message:'old'}).expect(404)
+    for(const status of ['delivered','cancelled']){
+      await update({status})
+      await send('mechanic','cm-back').expect(403)
+      await send('advisor','ca').expect(403)
+      await get('customer','cm-back').expect(200)
+    }
+  })
 });
