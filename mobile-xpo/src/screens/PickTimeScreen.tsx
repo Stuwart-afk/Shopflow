@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ErrorBanner from "../components/ErrorBanner";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -31,6 +32,7 @@ const dayNames = [
 ];
 
 export default function PickTimeScreen({ route, navigation }: any) {
+  const insets = useSafeAreaInsets();
   const dialog = useDialog();
   const { vehicle, service, services = [service], service_ids = [service.id], notes } = route.params;
   const [settings, setSettings] = useState<any>({
@@ -120,7 +122,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
       </View>
     );
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}>
       <Header code="SCHEDULE SLOT" />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Pick a drop-off time.</Text>
