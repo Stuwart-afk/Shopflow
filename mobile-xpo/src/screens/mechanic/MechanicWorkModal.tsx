@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../../theme";
 import { useDialog } from "../../components/DialogProvider";
-import { approvedEstimateItems } from "./mechanicHelpers";
+import { approvedEstimateItems, summaryMinimum } from "./mechanicHelpers";
 
 type Props = {
   visible: boolean;
@@ -42,6 +42,9 @@ export default function MechanicWorkModal({
   const [laborDrafts, setLaborDrafts] = useState<
     Record<string, { description: string; minutes: string }>
   >({});
+  const hasRecords=Boolean(job?.parts_used?.length || job?.labor_entries?.length ||
+    Object.keys(partDrafts).length || Object.keys(laborDrafts).length);
+  const remaining=Math.max(0,summaryMinimum(hasRecords)-workPerformed.trim().length);
   const [saving, setSaving] = useState(false);
 
   const jobId = job?.id;
@@ -219,8 +222,7 @@ export default function MechanicWorkModal({
               color={SF_COLORS.blue}
             />
             <Text style={styles.infoText}>
-              New parts/labor rows are appended to the job record. Only approved
-              items from the current estimate revision are selectable.
+              Add only new parts and labor. Previously saved entries stay on the job.
             </Text>
           </View>
 
@@ -230,9 +232,13 @@ export default function MechanicWorkModal({
             onChangeText={setWorkPerformed}
             multiline
             style={[styles.input, styles.multiline]}
-            placeholder="Describe the completed repair; explain if no parts or labor were required"
+            placeholder="Describe the completed work and checks"
             placeholderTextColor="#94A3B8"
           />
+
+          <Text accessibilityLiveRegion="polite" style={[SF_TYPE.caption,{marginTop:6,marginBottom:6,color:remaining?SF_COLORS.muted:SF_COLORS.success}]}>
+            {remaining ? (hasRecords?"Add "+remaining+" more characters for QC.":"If no parts or labor were needed, explain why ("+remaining+" more characters)."):"Summary meets the QC length requirement."}
+          </Text>
 
           <Text style={styles.sectionTitle}>Workshop inspection findings</Text>
           <TextInput
