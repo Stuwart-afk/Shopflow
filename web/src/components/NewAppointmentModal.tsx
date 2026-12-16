@@ -2,6 +2,13 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
+import {
+  describePhPlate,
+  formatPhPlateInput,
+  isValidPhPlate,
+  PH_PLATE_ERROR_MESSAGE,
+  PH_PLATE_HINT,
+} from "@/lib/plateNumber";
 import { getErrorMessage, type Customer, type Service } from "@/lib/types";
 
 type Props = {
@@ -78,6 +85,7 @@ function NewAppointmentModalBody({
   const [walkInEmail, setWalkInEmail] = useState("");
   const [walkInPhone, setWalkInPhone] = useState("");
   const [walkInPlate, setWalkInPlate] = useState("");
+  const walkInPlateInfo = describePhPlate(walkInPlate);
   const [walkInMake, setWalkInMake] = useState("");
   const [walkInModel, setWalkInModel] = useState("");
   const [walkInYear, setWalkInYear] = useState(() =>
@@ -185,11 +193,16 @@ function NewAppointmentModalBody({
           setSaving(false);
           return;
         }
+        if (!isValidPhPlate(walkInPlate)) {
+          setError(PH_PLATE_ERROR_MESSAGE);
+          setSaving(false);
+          return;
+        }
         const created = await staffApi.createWalkInCustomer({
           name: walkInName.trim(),
           email: walkInEmail.trim(),
           phone: walkInPhone.trim() || undefined,
-          plate_number: walkInPlate.trim().toUpperCase(),
+          plate_number: formatPhPlateInput(walkInPlate),
           make: walkInMake.trim(),
           model: walkInModel.trim(),
           year: Number(walkInYear) || new Date().getFullYear(),
@@ -327,10 +340,17 @@ function NewAppointmentModalBody({
                 <input
                   required
                   value={walkInPlate}
-                  onChange={(e) => setWalkInPlate(e.target.value.toUpperCase())}
-                  placeholder="ABC 1234"
+                  onChange={(e) => setWalkInPlate(formatPhPlateInput(e.target.value))}
+                  placeholder="NCS-3463 or YX-4821"
                   className="sf-input mt-1.5 w-full p-2.5 font-mono text-sm font-normal uppercase"
                 />
+                <span
+                  className={`mt-1 block text-[11px] font-normal ${
+                    walkInPlateInfo.isValid ? "font-semibold text-emerald-700" : "text-slate-400"
+                  }`}
+                >
+                  {walkInPlateInfo.isValid ? `✓ ${walkInPlateInfo.label}` : PH_PLATE_HINT}
+                </span>
               </label>
               <label className="text-xs font-bold text-slate-600">
                 Make *
