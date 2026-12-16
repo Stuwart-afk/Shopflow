@@ -1,5 +1,6 @@
 "use client";
 
+import AdvisorChat from "./AdvisorChat";
 import Image from "next/image";
 
 import Link from "next/link";
@@ -205,7 +206,11 @@ export default function StaffFrame({
     };
   }, [loadNotifications]);
 
-  useRealtimeSync(loadNotifications);
+  const [chatVersion, setChatVersion] = useState(0);
+  useRealtimeSync(() => {
+    setChatVersion(v => v + 1);
+    return loadNotifications();
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -559,6 +564,7 @@ export default function StaffFrame({
             </div>
           </header>
           {children}
+          {role === "advisor" && <AdvisorChat version={chatVersion} />}
         </main>
       </div>
     </div>
