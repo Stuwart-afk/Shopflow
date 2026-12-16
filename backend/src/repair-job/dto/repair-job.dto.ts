@@ -145,7 +145,3 @@ export class CreateJobNoteDto {
   @IsString() @IsNotEmpty() @MaxLength(3000) note: string;
   @IsOptional() @IsIn(['customer', 'internal']) visibility?: string;
 }
-
-export class CreateJobMessageDto {
-  @IsString() @IsNotEmpty() @MaxLength(2000) message: string;
-}
