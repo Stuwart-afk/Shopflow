@@ -9,7 +9,16 @@ import {
   UseGuards,
   ParseIntPipe,
 } from '@nestjs/common';
-import { IsInt, IsString, Length, Min } from 'class-validator';
+import {
+  IsArray,
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsBoolean,
+  IsInt,
+  IsString,
+  Length,
+  Min,
+} from 'class-validator';
 import { JwtAuthGuard } from '../auth/guards/jwt.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -20,7 +29,15 @@ class Message {
   @IsString() @Length(8, 100) clientId!: string;
 }
 class Receipt {
-  @IsInt() @Min(1) through!: number;
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  ids!: number[];
+}
+class Claim {
+  @IsBoolean() take!: boolean;
 }
 @Controller('chat')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -52,6 +69,16 @@ export class ChatController {
     @Param('thread') t: string,
     @Body() dto: Receipt,
   ) {
-    return this.chat.read(r.user, id, t, dto.through);
+    return this.chat.read(r.user, id, t, dto.ids);
+  }
+  @Post(':id/:thread/claim')
+  @Roles(Role.SERVICE_ADVISOR)
+  claim(
+    @Req() r: { user: Actor },
+    @Param('id') id: string,
+    @Param('thread') t: string,
+    @Body() dto: Claim,
+  ) {
+    return this.chat.claim(r.user, id, t, dto.take);
   }
 }
