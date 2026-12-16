@@ -145,6 +145,18 @@ export default function OperationsPage({
     assignmentSaving,
   ]);
 
+  useEffect(() => {
+    return () => {
+      setBoardDetailJob(null);
+      setBoardLaneModal(null);
+      setAssignmentJob(null);
+      setDeliveryJob(null);
+      setReturnJob(null);
+      setSelectedMechanicModal(null);
+      setSelectedCustomerModal(null);
+    };
+  }, []);
+
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError("");
@@ -1992,6 +2004,10 @@ export default function OperationsPage({
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
                   <Link
                     href={`${basePath}/repair-jobs/${activeJob.id}`}
+                    onClick={() => {
+                      setBoardDetailJob(null);
+                      setBoardLaneModal(null);
+                    }}
                     className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
                   >
                     Open hub →
@@ -2024,6 +2040,10 @@ export default function OperationsPage({
                     {activeJob.status === "inspection" && (
                       <Link
                         href={`${basePath}/repair-jobs/${activeJob.id}/estimate`}
+                        onClick={() => {
+                          setBoardDetailJob(null);
+                          setBoardLaneModal(null);
+                        }}
                         className="rounded-lg bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
                       >
                         Estimate →
