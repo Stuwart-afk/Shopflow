@@ -162,6 +162,9 @@ export default function MechanicJobDetailModal({
     }
   };
 
+  const hideFooter = job.status === "scheduled" && !canStart && atEstimate;
+  const bottomInset = hideFooter ? insets.bottom : 0;
+
   return (
     <Modal
       visible={visible}
@@ -208,7 +211,7 @@ export default function MechanicJobDetailModal({
               );
           }}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, {paddingBottom: 82 + bottomInset}]}
         >
           {/* Vehicle card */}
           <View style={styles.card}>
@@ -516,16 +519,16 @@ export default function MechanicJobDetailModal({
           ) : null}
         </ScrollView>
 
-        {visible && <JobChat jobIds={[job.id]} />}
+        {visible && (
+          <JobChat mechanicJob={job} bottomInset={bottomInset} jobIds={[job.id]} />
+        )}
         </View>
         {/* Bottom action bar */}
         <View
           style={[
             styles.footer,
             { paddingBottom: Math.max(insets.bottom + 12, 20) },
-            job.status === "scheduled" &&
-              !canStart &&
-              atEstimate && { display: "none" },
+            hideFooter && { display: "none" },
           ]}
         >
           {job.status === "scheduled" ? (
@@ -923,7 +926,7 @@ const styles = StyleSheet.create({
     maxWidth: "45%",
   },
   badgeText: { ...SF_TYPE.badge },
-  content: { padding: 18, paddingBottom: 82 },
+  content: { padding: 18 },
   card: {
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
