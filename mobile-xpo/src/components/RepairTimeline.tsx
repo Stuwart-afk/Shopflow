@@ -46,6 +46,8 @@ export default function RepairTimeline({ status, history }: {
 
 const styles = StyleSheet.create({
   stepper: {
+    marginTop: 20,
+    marginLeft: 5,
     borderLeftWidth: 2,
     borderLeftColor: "#DCE6FA",
     paddingLeft: 14,
