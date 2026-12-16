@@ -18,7 +18,6 @@ import {
   AssignRepairJobDto,
   AddQualityInspectionCheckDto,
   CompleteDeliveryDto,
-  CreateJobMessageDto,
   CreateJobNoteDto,
   CreateRepairJobDto,
   UpdateQualityInspectionDto,
@@ -48,14 +47,33 @@ export class RepairJobController {
   listForStaff() {
     return this.jobs.listForStaff();
   }
-  @Patch(':id/completion-estimate')
-  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
-  adjustCompletion(
+  @Post(':id/completion-proposals')
+  @Roles(Role.MECHANIC)
+  proposeCompletion(
     @Req() req: any,
     @Param('id') id: string,
-    @Body('estimated_completion_at') value: unknown,
+    @Body() body: { at: string; note?: string },
   ) {
-    return this.jobs.adjustCompletion(req.user.userId, id, value);
+    return this.jobs.reviewTime(req.user.userId, id, {
+      kind: 'propose',
+      at: body.at,
+      note: body.note,
+    });
+  }
+
+  @Patch(':id/completion-estimate')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
+  reviewCompletion(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: { proposalId: string; decision: string; feedback?: string },
+  ) {
+    return this.jobs.reviewTime(req.user.userId, id, {
+      kind: 'review',
+      proposalId: body.proposalId,
+      decision: body.decision,
+      feedback: body.feedback,
+    });
   }
 
   @Get('mechanics')
@@ -277,20 +295,5 @@ export class RepairJobController {
     @Body() dto: CreateJobNoteDto,
   ) {
     return this.jobs.addNote(req.user.userId, req.user.role, id, dto);
-  }
-
-  @Post(':id/messages')
-  @Roles(Role.CUSTOMER, Role.ADMIN, Role.SERVICE_ADVISOR, Role.MECHANIC)
-  postMessage(
-    @Req() req: any,
-    @Param('id') id: string,
-    @Body() dto: CreateJobMessageDto,
-  ) {
-    return this.jobs.postCustomerThreadMessage(
-      req.user.userId,
-      req.user.role,
-      id,
-      dto.message,
-    );
   }
 }
