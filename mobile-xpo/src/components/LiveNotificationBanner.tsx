@@ -17,6 +17,7 @@ import { authStorage } from "../lib/authStorage";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../theme";
 
 type NotificationItem = {
+  chat_job_id?:string;chat_thread?:string;
   id: string;
   type?: string;
   message: string;
@@ -169,6 +170,10 @@ export default function LiveNotificationBanner({
     void api.markNotificationRead(notif.id).catch(() => undefined);
     hideBanner(() => showNext());
     if (!navigationRef?.isReady()) return;
+    if(notif.chat_job_id&&notif.chat_thread){
+      navigationRef.navigate("ChatNotification",{jobId:notif.chat_job_id,thread:notif.chat_thread})
+      return
+    }
 
     try {
       const role = await AsyncStorage.getItem("user_role");
@@ -222,7 +227,7 @@ export default function LiveNotificationBanner({
             navigationRef.navigate("EstimateReview", { jobId: matched.id });
             return;
           }
-          navigationRef.navigate("RepairTracking", { jobId: matched.id });
+          navigationRef.navigate("RepairDetails", { jobId: matched.id });
           return;
         }
         navigationRef.navigate("CustomerShell", { screen: "Home" });
