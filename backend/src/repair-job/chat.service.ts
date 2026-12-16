@@ -75,6 +75,27 @@ export class ChatService {
     });
     if (!jobs.length) return [];
     const allowed = channels[a.role];
+    const claims =
+      a.role === advisor
+        ? await this.db.chatClaim.findMany({
+            where: {
+              expires_at: { gt: new Date() },
+              advisor: { is_active: true, role: advisor },
+            },
+            select: {
+              job_id: true,
+              thread: true,
+              advisor_id: true,
+              advisor: { select: { name: true } },
+            },
+          })
+        : [];
+    const holders = new Map(
+      claims.map((c) => [
+        c.job_id + '/' + c.thread,
+        { name: c.advisor.name, mine: c.advisor_id === a.userId },
+      ]),
+    );
     const where = {
       job_id: { in: jobs.map((j) => j.id) },
       OR: allowed.map((c) => ({
@@ -144,6 +165,8 @@ export class ChatService {
         return [
           {
             jobId: j.id,
+            viewerId: a.userId,
+            handler: reason ? undefined : holders.get(j.id + '/' + thread),
             job: j.job_number,
             thread,
             peer,
@@ -204,6 +227,7 @@ export class ChatService {
         sender: { select: { name: true } },
         sender_role: true,
         sender_id: true,
+        reads: { where: { user_id: a.userId }, select: { user_id: true } },
         _count: { select: { reads: true } },
       },
     });
@@ -214,6 +238,7 @@ export class ChatService {
       name: m.sender.name,
       mine: m.sender_id === a.userId,
       outgoing: m.sender_role === a.role,
+      seen: m.reads.length > 0,
       read: m._count.reads > 0,
     }));
   }
@@ -224,10 +249,10 @@ export class ChatService {
       users.push(j.assigned_mechanic_id);
     this.live.chatChanged(users, t.slice(0, 2) !== 'cm');
   }
-  async read(a: Actor, id: string, t: string, through: number) {
+  async read(a: Actor, id: string, t: string, ids: number[]) {
     const job = await this.access(this.db, a, id, t);
     const rows = await this.db.chatMessage.findMany({
-      where: { job_id: id, thread: t, id: { lte: through }, ...received(a) },
+      where: { job_id: id, thread: t, id: { in: ids }, ...received(a) },
       select: { id: true },
     });
     if (rows.length) {
@@ -237,6 +262,55 @@ export class ChatService {
       });
       this.signal(job, t);
     }
+    return { ok: true };
+  }
+  // All claims and sends take the same job row lock to serialize competing advisors.
+  private async setHandler(
+    tx: Prisma.TransactionClient,
+    a: Actor,
+    id: string,
+    t: string,
+    take: boolean,
+  ) {
+    const key = { job_id: id, thread: t };
+    const current = await tx.chatClaim.findUnique({
+      where: { job_id_thread: key },
+      include: { advisor: { select: { is_active: true, role: true } } },
+    });
+    if (
+      current &&
+      current.advisor_id !== a.userId &&
+      current.advisor.is_active &&
+      current.advisor.role === advisor &&
+      current.expires_at > new Date()
+    )
+      throw new ConflictException(
+        'Another advisor is handling this conversation',
+      );
+    if (!take) {
+      await tx.chatClaim.deleteMany({
+        where: { ...key, advisor_id: a.userId },
+      });
+      return;
+    }
+    const data = {
+      advisor_id: a.userId,
+      expires_at: new Date(Date.now() + 15 * 60_000),
+    };
+    await tx.chatClaim.upsert({
+      where: { job_id_thread: key },
+      create: { ...key, ...data },
+      update: data,
+    });
+  }
+  async claim(a: Actor, id: string, t: string, take: boolean) {
+    if (a.role !== advisor) throw new ForbiddenException();
+    await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM repair_jobs WHERE id = ${id} FOR UPDATE`;
+      await this.access(tx, a, id, t, true);
+      await this.setHandler(tx, a, id, t, take);
+    });
+    this.live.chatChanged([], true);
     return { ok: true };
   }
   async send(a: Actor, id: string, t: string, body: string, clientId: string) {
@@ -255,6 +329,7 @@ export class ChatService {
           throw new ConflictException();
         return { id: prior.id };
       }
+      if (a.role === advisor) await this.setHandler(tx, a, id, t, true);
       const msg = await tx.chatMessage.create({
         data: {
           job_id: id,
@@ -276,19 +351,22 @@ export class ChatService {
       return { id: msg.id, recipient, job: j };
     });
     if (result.job) {
-      this.signal(result.job, t);
+      const chat = { chat_job_id: id, chat_thread: t };
       const text = 'New message for ' + result.job.job_number;
       const notify = result.recipient
         ? this.alerts.notifyUser(result.recipient, 'repair_message', text, {
             pushTitle: 'ShopFlow messages',
+            chat,
           })
         : this.alerts.notifyRoles(
             [advisor],
             'repair_message',
             text,
             'ShopFlow messages',
+            chat,
           );
       await notify.catch(() => console.warn('Chat notification failed'));
+      this.signal(result.job, t);
     }
     return { id: result.id };
   }
