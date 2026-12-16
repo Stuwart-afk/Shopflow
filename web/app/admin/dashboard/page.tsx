@@ -23,7 +23,7 @@ const labels: Record<string, string> = {
   received: "Received",
   inspection: "Inspection",
   awaiting_approval: "Awaiting approval",
-  scheduled: "Scheduled",
+  scheduled: "Awaiting repair",
   in_progress: "In progress",
   quality_check: "Quality check",
   ready_for_pickup: "Ready for pickup",
