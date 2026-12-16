@@ -27,10 +27,13 @@ import {
   isQcReturnedJob,
   isReturnedJob,
   sortMechanicJobs,
+  manilaTime,
+  timingState,
 } from "./mechanic/mechanicHelpers";
 
 type MechanicTab = "today" | "jobs" | "updates" | "profile";
-type JobFilterTab = "active" | "scheduled" | "on_hold" | "qc" | "completed";
+type JobFilterTab =
+  "open" | "returned" | "active" | "scheduled" | "on_hold" | "qc" | "completed";
 
 const PAGE_SIZE = 6;
 const NOTIF_PAGE_SIZE = 8;
@@ -40,9 +43,11 @@ export default function MechanicDashboardScreen({ navigation }: any) {
   const bottomPad = Math.max(insets.bottom, 8);
   const topPad = Math.max(insets.top + 8, 24);
   const [tab, setTab] = useState<MechanicTab>("today");
-  const [jobFilter, setJobFilter] = useState<JobFilterTab>("active");
+  const [jobFilter, setJobFilter] = useState<JobFilterTab>("open");
   const [search, setSearch] = useState("");
-  const [jobSort, setJobSort] = useState<"urgent" | "newest" | "oldest" | "job_number">("urgent");
+  const [jobSort, setJobSort] = useState<
+    "urgent" | "newest" | "oldest" | "job_number"
+  >("urgent");
   const [page, setPage] = useState(1);
   const [notifPage, setNotifPage] = useState(1);
 
@@ -128,25 +133,39 @@ export default function MechanicDashboardScreen({ navigation }: any) {
     [notifications],
   );
 
-  const currentJob = activeJobs[0] || scheduledJobs[0] || onHoldJobs[0] || null;
-  const nextJob =
-    (currentJob
-      ? [...activeJobs, ...scheduledJobs, ...onHoldJobs].find(
-          (j) => j.id !== currentJob.id,
-        )
-      : null) || null;
-
+  const openJobs = useMemo(
+    () =>
+      sortedJobs.filter((j) =>
+        ["scheduled", "in_progress", "on_hold"].includes(j.status),
+      ),
+    [sortedJobs],
+  );
+  const [currentJob, nextJob] = openJobs;
+  const [menu, setMenu] = useState<"status" | "sort" | null>(null);
+  const filters = {
+    open: ["All open", openJobs],
+    scheduled: ["Awaiting repair", scheduledJobs],
+    active: ["In progress", activeJobs],
+    on_hold: ["On hold", onHoldJobs],
+    returned: ["Rework", returnedJobs],
+    qc: ["Awaiting QC", qcPendingJobs],
+    completed: ["Completed", completedJobs],
+  } as const;
+  const sortLabels = {
+    urgent: "Urgent first",
+    newest: "Newest",
+    oldest: "Oldest",
+    job_number: "Job number",
+  };
+  const showJobs = (filter: JobFilterTab) => {
+    setSearch("");
+    setJobFilter(filter);
+    setPage(1);
+    setMenu(null);
+    setTab("jobs");
+  };
+  const base = filters[jobFilter][1];
   const filteredJobs = useMemo(() => {
-    const base =
-      jobFilter === "active"
-        ? activeJobs
-        : jobFilter === "scheduled"
-          ? scheduledJobs
-          : jobFilter === "on_hold"
-            ? onHoldJobs
-            : jobFilter === "qc"
-              ? qcPendingJobs
-              : completedJobs;
     const q = search.trim().toLowerCase();
     const matched = q
       ? base.filter((j) => {
@@ -167,15 +186,20 @@ export default function MechanicDashboardScreen({ navigation }: any) {
     if (jobSort === "urgent") return matched;
     return [...matched].sort((a, b) => {
       if (jobSort === "job_number") {
-        return String(a.job_number || "").localeCompare(String(b.job_number || ""));
+        return String(a.job_number || "").localeCompare(
+          String(b.job_number || ""),
+        );
       }
       const timeA = new Date(a.updated_at || a.created_at || 0).getTime();
       const timeB = new Date(b.updated_at || b.created_at || 0).getTime();
       return jobSort === "oldest" ? timeA - timeB : timeB - timeA;
     });
-  }, [activeJobs, scheduledJobs, onHoldJobs, qcPendingJobs, completedJobs, jobFilter, search, jobSort]);
+  }, [base, search, jobSort]);
 
-  const notifPageCount = Math.max(1, Math.ceil(notifications.length / NOTIF_PAGE_SIZE));
+  const notifPageCount = Math.max(
+    1,
+    Math.ceil(notifications.length / NOTIF_PAGE_SIZE),
+  );
   const safeNotifPage = Math.min(notifPage, notifPageCount);
   const pagedNotifications = notifications.slice(
     (safeNotifPage - 1) * NOTIF_PAGE_SIZE,
@@ -196,6 +220,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
 
   const firstName = userName.trim().split(" ")[0] || "Mechanic";
   const todayFormatted = new Date().toLocaleDateString("en-US", {
+    timeZone: "Asia/Manila",
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -266,6 +291,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
         </View>
       ) : (
         <ScrollView
+          key={tab}
           style={styles.screen}
           contentContainerStyle={styles.content}
           refreshControl={
@@ -295,27 +321,32 @@ export default function MechanicDashboardScreen({ navigation }: any) {
 
           {tab === "today" ? (
             <>
-              <Text style={styles.greeting}>Let&apos;s get to work, {firstName}.</Text>
+              <Text style={styles.greeting}>
+                Let&apos;s get to work, {firstName}.
+              </Text>
               <Text style={styles.dateSubtitle}>{todayFormatted}</Text>
 
               {/* 3 KPI Summary Cards */}
               <View style={styles.kpiRow}>
-                <View style={styles.kpiCard}>
-                  <Text style={styles.kpiNum}>{jobs.length}</Text>
-                  <Text style={styles.kpiLabel}>Assigned</Text>
-                </View>
-                <View style={styles.kpiCard}>
-                  <Text style={[styles.kpiNum, { color: SF_COLORS.blue }]}>
-                    {activeJobs.length}
-                  </Text>
-                  <Text style={styles.kpiLabel}>In progress</Text>
-                </View>
-                <View style={styles.kpiCard}>
-                  <Text style={[styles.kpiNum, { color: SF_COLORS.success }]}>
-                    {qcPendingJobs.length + completedJobs.length}
-                  </Text>
-                  <Text style={styles.kpiLabel}>Handed off</Text>
-                </View>
+                {(
+                  [
+                    ["open", "Open jobs", SF_COLORS.text],
+                    ["active", "Active", SF_COLORS.blue],
+                    ["qc", "QC queue", SF_COLORS.success],
+                  ] as const
+                ).map(([key, label, color]) => (
+                  <TouchableOpacity
+                    key={key}
+                    accessibilityRole="button"
+                    style={styles.kpiCard}
+                    onPress={() => showJobs(key)}
+                  >
+                    <Text style={[styles.kpiNum, { color }]}>
+                      {filters[key][1].length}
+                    </Text>
+                    <Text style={styles.kpiLabel}>{label}</Text>
+                  </TouchableOpacity>
+                ))}
               </View>
 
               {/* Priority Rework Banner if QC or Advisor returned any job */}
@@ -364,8 +395,8 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                           : currentJob.status === "in_progress"
                             ? "CURRENT JOB"
                             : currentJob.status === "on_hold"
-                              ? "PAUSED ON HOLD"
-                              : "NEXT SCHEDULED JOB"}
+                              ? "ON HOLD"
+                              : "NEXT ASSIGNED JOB"}
                     </Text>
                     <View style={styles.heroBadge}>
                       <Text style={styles.heroBadgeText}>
@@ -384,10 +415,10 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                     {currentJob.appointment?.service?.name ||
                       currentJob.complaint}
                   </Text>
+                  <TimingLine job={currentJob} dark />
                   <View style={styles.heroScopePill}>
                     <Text style={styles.heroScopeText}>
-                      {approvedEstimateItems(currentJob).length} approved scope
-                      item
+                      {approvedEstimateItems(currentJob).length} approved item
                       {approvedEstimateItems(currentJob).length === 1
                         ? ""
                         : "s"}
@@ -399,8 +430,10 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                   >
                     <Text style={styles.heroBtnText}>
                       {currentJob.status === "in_progress"
-                        ? "Continue job →"
-                        : "Open & start job →"}
+                        ? "Continue repair"
+                        : currentJob.status === "on_hold"
+                          ? "Review paused repair"
+                          : "Review assigned job"}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -411,7 +444,9 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                     size={40}
                     color="#94A3B8"
                   />
-                  <Text style={styles.emptyTitle}>No active jobs right now</Text>
+                  <Text style={styles.emptyTitle}>
+                    No active jobs right now
+                  </Text>
                   <Text style={styles.muted}>
                     New jobs assigned by your service advisor will appear here.
                   </Text>
@@ -420,33 +455,35 @@ export default function MechanicDashboardScreen({ navigation }: any) {
 
               {/* Today&apos;s workload card */}
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Today&apos;s workload</Text>
-                <View style={styles.workloadRow}>
-                  <Text style={styles.muted}>Scheduled queue</Text>
-                  <Text style={styles.workloadVal}>
-                    {scheduledJobs.length} job
-                    {scheduledJobs.length === 1 ? "" : "s"}
-                  </Text>
-                </View>
-                <View style={styles.workloadRow}>
-                  <Text style={styles.muted}>Returned for rework</Text>
-                  <Text
-                    style={[
-                      styles.workloadVal,
-                      returnedJobs.length > 0 && { color: SF_COLORS.danger },
-                    ]}
+                <Text style={styles.cardTitle}>Workshop queue</Text>
+                {(
+                  [
+                    "scheduled",
+                    "returned",
+                    "on_hold",
+                    "qc",
+                    "completed",
+                  ] as const
+                ).map((key) => (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    key={key}
+                    style={styles.workloadRow}
+                    onPress={() => showJobs(key)}
                   >
-                    {returnedJobs.length}
-                  </Text>
-                </View>
-                <View style={styles.workloadRow}>
-                  <Text style={styles.muted}>Paused on hold</Text>
-                  <Text style={styles.workloadVal}>{onHoldJobs.length}</Text>
-                </View>
-                <View style={styles.workloadRow}>
-                  <Text style={styles.muted}>Awaiting final QC</Text>
-                  <Text style={styles.workloadVal}>{qcPendingJobs.length}</Text>
-                </View>
+                    <Text style={[styles.muted, { flex: 1 }]}>
+                      {filters[key][0]}
+                    </Text>
+                    <Text style={styles.workloadVal}>
+                      {filters[key][1].length}
+                    </Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={SF_COLORS.muted}
+                    />
+                  </TouchableOpacity>
+                ))}
               </View>
 
               {/* Next assigned work */}
@@ -469,10 +506,10 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                 )}
                 <TouchableOpacity
                   style={styles.secondaryBtn}
-                  onPress={() => setTab("jobs")}
+                  onPress={() => showJobs("open")}
                 >
                   <Text style={styles.secondaryBtnText}>
-                    View assigned jobs ({jobs.length})
+                    View open jobs ({openJobs.length})
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -514,81 +551,76 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                 ) : null}
               </View>
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.segmentScroll}
-                contentContainerStyle={styles.segmentWrap}
-              >
-                {(
-                  [
-                    ["active", `Active (${activeJobs.length})`],
-                    ["scheduled", `Scheduled (${scheduledJobs.length})`],
-                    ["on_hold", `On Hold (${onHoldJobs.length})`],
-                    ["qc", `Awaiting QC (${qcPendingJobs.length})`],
-                    ["completed", `Completed (${completedJobs.length})`],
-                  ] as const
-                ).map(([key, label]) => (
+              <View style={styles.controls}>
+                {(["status", "sort"] as const).map((key) => (
                   <TouchableOpacity
                     key={key}
-                    style={[
-                      styles.segmentBtn,
-                      jobFilter === key && styles.segmentBtnActive,
-                    ]}
-                    onPress={() => {
-                      setJobFilter(key);
-                      setPage(1);
-                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: menu === key }}
+                    style={styles.filter}
+                    onPress={() => setMenu(menu === key ? null : key)}
                   >
-                    <Text
-                      style={[
-                        styles.segmentText,
-                        jobFilter === key && styles.segmentTextActive,
-                      ]}
-                    >
-                      {label}
+                    <Text style={styles.filterText}>
+                      {key === "status"
+                        ? filters[jobFilter][0] + " (" + base.length + ")"
+                        : sortLabels[jobSort]}
                     </Text>
+                    <Ionicons
+                      name={menu === key ? "chevron-up" : "chevron-down"}
+                      size={16}
+                      color={SF_COLORS.blue}
+                    />
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.segmentScroll}
-                contentContainerStyle={styles.segmentWrap}
-              >
-                {(
-                  [
-                    ["urgent", "Sort: Urgent first"],
-                    ["newest", "Newest"],
-                    ["oldest", "Oldest"],
-                    ["job_number", "Job #"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <TouchableOpacity
-                    key={key}
-                    style={[
-                      styles.sortChip,
-                      jobSort === key && styles.sortChipActive,
-                    ]}
-                    onPress={() => {
-                      setJobSort(key);
-                      setPage(1);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.sortChipText,
-                        jobSort === key && styles.sortChipTextActive,
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
+              </View>
+              {menu && (
+                <View style={styles.card}>
+                  {(menu === "status"
+                    ? Object.keys(filters)
+                    : Object.keys(sortLabels)
+                  ).map((key) => {
+                    const filter = key as JobFilterTab,
+                      sort = key as keyof typeof sortLabels;
+                    const selected =
+                      menu === "status" ? jobFilter === key : jobSort === key;
+                    return (
+                      <TouchableOpacity
+                        key={key}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        style={styles.workloadRow}
+                        onPress={() => {
+                          if (menu === "status") setJobFilter(filter);
+                          else setJobSort(sort);
+                          setMenu(null);
+                          setPage(1);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.muted,
+                            selected && { color: SF_COLORS.blue },
+                          ]}
+                        >
+                          {menu === "status"
+                            ? filters[filter][0] +
+                              " (" +
+                              filters[filter][1].length +
+                              ")"
+                            : sortLabels[sort]}
+                        </Text>
+                        {selected && (
+                          <Ionicons
+                            name="checkmark"
+                            size={20}
+                            color={SF_COLORS.blue}
+                          />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
               {pagedJobs.length === 0 ? (
                 <View style={styles.emptyCard}>
                   <Ionicons
@@ -598,11 +630,12 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                   />
                   <Text style={styles.emptyTitle}>No matching jobs</Text>
                   <Text style={styles.muted}>
-                    Try switching the status tab or clearing your search.
+                    Change the status filter or clear your search.
                   </Text>
                 </View>
               ) : (
                 pagedJobs.map((job) => {
+                  const approvedCount = approvedEstimateItems(job).length;
                   const meta = statusMeta(job.status);
                   const qcReturned = isQcReturnedJob(job);
                   const advisorReturned = isAdvisorReturnedJob(job);
@@ -640,6 +673,9 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                       <Text style={styles.muted} numberOfLines={2}>
                         {job.complaint || "No concern noted."}
                       </Text>
+                      {["scheduled", "in_progress", "on_hold"].includes(
+                        job.status,
+                      ) && <TimingLine job={job} />}
                       {qcReturned ? (
                         <View style={styles.qcAlertPill}>
                           <Ionicons
@@ -660,15 +696,17 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                           />
                           <Text style={styles.qcAlertText} numberOfLines={2}>
                             Returned by Advisor
-                            {returnReason ? `: ${returnReason}` : " · review notes"}
+                            {returnReason
+                              ? `: ${returnReason}`
+                              : " · review notes"}
                           </Text>
                         </View>
                       ) : null}
                       <View style={styles.jobCardFooter}>
                         <Text style={styles.scopeCount}>
-                          {approvedEstimateItems(job).length} approved items
+                          {approvedCount} approved {approvedCount === 1 ? "item" : "items"}
                         </Text>
-                        <Text style={styles.openLink}>Open assigned job →</Text>
+                        <Text style={styles.openLink}>View job →</Text>
                       </View>
                     </TouchableOpacity>
                   );
@@ -685,10 +723,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                   <View style={styles.pageBtns}>
                     <TouchableOpacity
                       disabled={safePage <= 1}
-                      style={[
-                        styles.pageBtn,
-                        safePage <= 1 && styles.disabled,
-                      ]}
+                      style={[styles.pageBtn, safePage <= 1 && styles.disabled]}
                       onPress={() => setPage((p) => Math.max(1, p - 1))}
                     >
                       <Text style={styles.pageBtnText}>Prev</Text>
@@ -849,7 +884,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
             <TouchableOpacity
               key={key}
               style={styles.bottomTab}
-              onPress={() => setTab(key)}
+              onPress={() => (key === "jobs" ? showJobs("open") : setTab(key))}
             >
               <View>
                 <Ionicons
@@ -870,6 +905,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
       </View>
 
       <MechanicJobDetailModal
+        key={selectedJobId ?? "closed"}
         visible={Boolean(selectedJob)}
         job={selectedJob}
         onClose={() => setSelectedJobId(null)}
@@ -883,6 +919,39 @@ export default function MechanicDashboardScreen({ navigation }: any) {
   );
 }
 
+function TimingLine({
+  job,
+  dark = false,
+}: {
+  job: Parameters<typeof timingState>[0];
+  dark?: boolean;
+}) {
+  const { label, tone, at } = timingState(job);
+  const color = dark
+    ? {
+        danger: "#fda4af",
+        warning: "#fcd34d",
+        success: "#6ee7b7",
+        muted: "#bfdbfe",
+      }[tone]
+    : SF_COLORS[tone];
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        gap: 6,
+        alignItems: "center",
+        marginTop: 9,
+      }}
+    >
+      <Ionicons name="time-outline" size={16} color={color} />
+      <Text style={{ ...SF_TYPE.caption, color, flex: 1 }}>
+        {label}
+        {at ? "  /  " + manilaTime(at) : ""}
+      </Text>
+    </View>
+  );
+}
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: SF_COLORS.bg },
   center: {
@@ -999,7 +1068,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  heroKicker: { ...SF_TYPE.kicker, color: "#93B4F8" },
+  heroKicker: { flexShrink: 1, ...SF_TYPE.kicker, color: "#93B4F8" },
   heroBadge: {
     backgroundColor: SF_COLORS.blueSoft,
     borderRadius: 999,
@@ -1038,6 +1107,8 @@ const styles = StyleSheet.create({
   },
   cardTitle: { ...SF_TYPE.cardTitle, color: SF_COLORS.text, marginBottom: 8 },
   workloadRow: {
+    minHeight: 44,
+    gap: 8,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -1093,25 +1164,26 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   searchInput: { flex: 1, ...SF_TYPE.input, color: SF_COLORS.text },
-  segmentScroll: {
-    marginBottom: 14,
-  },
-  segmentWrap: {
+  controls: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  filter: {
+    flex: 1,
+    minHeight: 46,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: SF_COLORS.border,
+    backgroundColor: "white",
     flexDirection: "row",
-    backgroundColor: "#E2E8F0",
-    borderRadius: 10,
-    padding: 3,
+    alignItems: "center",
     gap: 4,
   },
-  segmentBtn: {
-    paddingVertical: 9,
-    paddingHorizontal: 14,
-    alignItems: "center",
-    borderRadius: 8,
+  filterText: {
+    ...SF_TYPE.caption,
+    fontFamily: SF_FONTS.bold,
+    flex: 1,
+    color: SF_COLORS.blue,
   },
-  segmentBtnActive: { backgroundColor: "#FFFFFF" },
-  segmentText: { ...SF_TYPE.caption, color: SF_COLORS.muted },
-  segmentTextActive: { color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
   jobCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
@@ -1129,8 +1201,18 @@ const styles = StyleSheet.create({
     columnGap: 8,
     rowGap: 6,
   },
-  jobCode: { ...SF_TYPE.monoBold, color: SF_COLORS.muted, flexShrink: 1, minWidth: 0 },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, flexShrink: 0 },
+  jobCode: {
+    ...SF_TYPE.monoBold,
+    color: SF_COLORS.muted,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  badge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    flexShrink: 0,
+  },
   badgeText: { ...SF_TYPE.badge },
   jobVehicle: {
     ...SF_TYPE.sectionTitle,
@@ -1254,7 +1336,12 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 8,
   },
-  bottomTab: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3 },
+  bottomTab: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 3,
+  },
   bottomLabel: { ...SF_TYPE.caption, fontSize: 12, color: SF_COLORS.muted },
   bottomLabelActive: { color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
   tabDot: {
@@ -1265,26 +1352,5 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: SF_COLORS.danger,
-  },
-  sortChip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: SF_COLORS.border,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  sortChipActive: {
-    borderColor: SF_COLORS.blue,
-    backgroundColor: "#EFF6FF",
-  },
-  sortChipText: {
-    ...SF_TYPE.caption,
-    fontFamily: SF_FONTS.semibold,
-    color: SF_COLORS.muted,
-  },
-  sortChipTextActive: {
-    color: SF_COLORS.blue,
-    fontFamily: SF_FONTS.bold,
   },
 });
