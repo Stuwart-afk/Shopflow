@@ -320,9 +320,6 @@ export const staffApi = {
       })
     ).data;
   },
-  async postRepairMessage(id: string, message: string): Promise<RepairJob> {
-    return (await api.post<RepairJob>(`/repair-jobs/${id}/messages`, { message })).data;
-  },
   async assignInspector(id: string, inspector_id: string): Promise<RepairJob> {
     return (
       await api.patch<RepairJob>(`/repair-jobs/${id}/assign-inspector`, { inspector_id })
