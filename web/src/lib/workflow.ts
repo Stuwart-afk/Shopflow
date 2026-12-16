@@ -9,7 +9,7 @@ export const STATUS_LABELS: Record<string, string> = {
   received: "Received",
   inspection: "Inspection",
   awaiting_approval: "Awaiting approval",
-  scheduled: "Scheduled",
+  scheduled: "Awaiting repair",
   in_progress: "In progress",
   completed_for_quality_check: "QC pending",
   quality_check: "Final inspection",
@@ -30,7 +30,7 @@ export const WORKFLOW_STAGES = [
   { key: "received", label: "Received", short: "Received" },
   { key: "inspection", label: "Initial inspection", short: "Inspection" },
   { key: "awaiting_approval", label: "Customer approval", short: "Approval" },
-  { key: "scheduled", label: "Scheduled", short: "Scheduled" },
+  { key: "scheduled", label: "Awaiting repair", short: "Awaiting repair" },
   { key: "in_progress", label: "In progress", short: "Repair" },
   { key: "completed_for_quality_check", label: "QC queued", short: "QC Queue" },
   { key: "quality_check", label: "Final inspection", short: "Final QC" },
@@ -105,22 +105,6 @@ export function allEstimateItems(
     return revisions.flatMap((rev) => rev.items || []);
   }
   return job?.estimate?.items || [];
-}
-
-export function scheduleBlockReason(
-  job?: Pick<RepairJob, "assigned_mechanic_id" | "estimate"> | null,
-): string | null {
-  const items = allEstimateItems(job);
-  if (!job?.assigned_mechanic_id) {
-    return "Assign an active mechanic before scheduling.";
-  }
-  if (!items.length || !items.some((item) => item.decision === "approved")) {
-    return "At least one item in the current estimate must be customer-approved.";
-  }
-  if (items.some((item) => !item.decision || item.decision === "pending")) {
-    return "Resolve all pending estimate decisions before scheduling.";
-  }
-  return null;
 }
 
 export function decisionLabel(decision?: string): string {
