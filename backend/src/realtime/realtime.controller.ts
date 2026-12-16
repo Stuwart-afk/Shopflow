@@ -1,4 +1,4 @@
-import { Controller, MessageEvent, Sse, UseGuards } from '@nestjs/common';
+import { Controller, Req, MessageEvent, Sse, UseGuards } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Observable } from 'rxjs';
 import { JwtAuthGuard } from '../auth/guards/jwt.guard.js';
@@ -21,7 +21,9 @@ export class RealtimeController {
     Role.VEHICLE_INSPECTOR,
     Role.CUSTOMER,
   )
-  stream(): Observable<MessageEvent> {
-    return this.realtime.stream();
+  stream(
+    @Req() req: { user: { userId: string; role: string } },
+  ): Observable<MessageEvent> {
+    return this.realtime.stream(req.user);
   }
 }
