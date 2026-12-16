@@ -1,5 +1,6 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useImperativeHandle } from "react";
+import client from "../lib/api";
 import { usePathname } from "next/navigation";
 import {
   useInbox,
@@ -19,13 +20,91 @@ function Conversation({
 }) {
   const c = useConversation(thread, refresh, true);
   const end = useRef<HTMLDivElement>(null);
-  const last = c.messages.at(-1)?.id;
+  const pane = useRef<HTMLDivElement>(null);
+  const nearEnd = useRef(true);
+  const { messages, markVisible } = c;
+  const last = messages.at(-1);
+  const [claimError, setClaimError] = useState("");
+  async function claim(take: boolean) {
+    try {
+      await client.post(pathOf(thread) + "/claim", { take });
+      setClaimError("");
+    } catch {
+      setClaimError("Unable to change handler. Check the current assignment.");
+    } finally {
+      refresh();
+    }
+  }
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
-  }, [last]);
+    if (nearEnd.current || last?.mine)
+      end.current?.scrollIntoView({ block: "nearest" });
+  }, [last?.id, last?.mine]);
+  useEffect(() => {
+    const root = pane.current;
+    if (!root || !thread.unread) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (document.hidden || !document.hasFocus()) return;
+        const box = root.getBoundingClientRect();
+        const visible = Array.from(
+          root.querySelectorAll<HTMLElement>("[data-incoming]"),
+        )
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            return (
+              r.height > 0 &&
+              Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) >=
+                Math.min(r.height, box.height) * 0.6
+            );
+          })
+          .map((el) => Number(el.dataset.incoming));
+        markVisible(visible);
+      }, 450);
+    };
+    check();
+    root.addEventListener("scroll", check);
+    window.addEventListener("focus", check);
+    window.addEventListener("resize", check);
+    return () => {
+      clearTimeout(timer);
+      root.removeEventListener("scroll", check);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [messages, markVisible, thread.unread]);
   return (
     <>
-      <div className="flex-1 min-h-0 overflow-auto p-4 bg-slate-50">
+      {!thread.reason && (
+        <div className="flex items-center justify-between gap-2 text-xs px-4 py-2 bg-blue-50">
+          <span>
+            {thread.handler
+              ? thread.handler.mine
+                ? "You are handling this chat"
+                : "Handled by " + thread.handler.name
+              : "Unassigned. Reply to take this chat."}
+          </span>
+          {(!thread.handler || thread.handler.mine) && (
+            <button
+              className="text-blue-700 font-semibold p-1"
+              onClick={() => claim(!thread.handler)}
+            >
+              {thread.handler ? "Release" : "Take chat"}
+            </button>
+          )}
+        </div>
+      )}
+      {claimError && <span className="text-red-700 px-4">{claimError}</span>}
+      <div
+        ref={pane}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          nearEnd.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 50;
+        }}
+        className="flex-1 min-h-0 overflow-auto p-4 bg-slate-50"
+      >
         {c.more && (
           <button
             disabled={c.busy}
@@ -38,9 +117,12 @@ function Conversation({
         {!last && (
           <p className="py-8 text-center text-slate-500">No messages yet</p>
         )}
-        {c.messages.map((m, i) => (
-          <div key={m.id}>
-            {(!i || day(m.at) !== day(c.messages[i - 1].at)) && (
+        {messages.map((m, i) => (
+          <div
+            key={m.id}
+            data-incoming={!m.outgoing && !m.seen ? m.id : undefined}
+          >
+            {(!i || day(m.at) !== day(messages[i - 1].at)) && (
               <div className="text-center my-3 text-xs text-slate-500">
                 {day(m.at)}
               </div>
@@ -70,7 +152,19 @@ function Conversation({
           {c.error}
         </p>
       )}
-      {thread.reason ? (
+      {c.failed && !thread.reason && (
+        <div className="px-4 text-xs text-red-700">
+          Send unconfirmed. Retry or edit below.{" "}
+          <button onClick={() => c.setDraft("")} className="underline">
+            Discard
+          </button>
+        </div>
+      )}
+      {thread.handler && !thread.handler.mine ? (
+        <p className="p-3 text-center text-slate-600">
+          Another advisor is replying.
+        </p>
+      ) : thread.reason ? (
         <p className="p-4 text-center">{thread.reason} &middot; Read only</p>
       ) : (
         <form
@@ -93,19 +187,38 @@ function Conversation({
             disabled={c.busy || !c.draft.trim()}
             className="bg-blue-600 text-white rounded-xl px-4 disabled:opacity-50"
           >
-            Send
+            {c.failed ? "Retry" : "Send"}
           </button>
         </form>
       )}
     </>
   );
 }
-export default function AdvisorChat({ version }: { version: number }) {
+export default function AdvisorChat({
+  version,
+  ref,
+}: {
+  version: number;
+  ref: React.Ref<{ open: (path: string) => void }>;
+}) {
   const { threads, error, refresh } = useInbox(version);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState("customer");
   const [query, setQuery] = useState("");
   const [selected, select] = useState("");
+  useImperativeHandle(
+    ref,
+    () => ({
+      open(path: string) {
+        setQuery("");
+        setTab(path.endsWith("/ca") ? "customer" : "mechanic");
+        select(path);
+        setOpen(true);
+        refresh();
+      },
+    }),
+    [refresh],
+  );
   const pinned = usePathname().split("/repair-jobs/")[1]?.split("/")[0];
   const current = threads.find((t) => pathOf(t) === selected);
   const list = threads
@@ -222,6 +335,11 @@ export default function AdvisorChat({ version }: { version: number }) {
                     </span>
                     <span className="flex-1 min-w-0">
                       <b className="block truncate">{t.name}</b>
+                      {t.handler && (
+                        <span className="block text-xs truncate text-emerald-700">
+                          Handled by {t.handler.mine ? "you" : t.handler.name}
+                        </span>
+                      )}
                       <span className="block text-xs truncate text-blue-800">
                         {t.vehicle} &middot; {t.job}
                       </span>
