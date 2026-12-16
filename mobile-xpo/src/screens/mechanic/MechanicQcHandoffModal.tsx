@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE } from "../../theme";
 import { useDialog } from "../../components/DialogProvider";
-import { approvedEstimateItems } from "./mechanicHelpers";
+import { approvedEstimateItems, qcRequirement } from "./mechanicHelpers";
 
 type Props = {
   visible: boolean;
@@ -37,7 +37,8 @@ export default function MechanicQcHandoffModal({
 
   if (!job) return null;
 
-  const hasSummary = Boolean(job.work_performed?.trim());
+  const requirement=qcRequirement(job);
+  const hasSummary = !requirement;
   const approvedCount = approvedEstimateItems(job).length;
   const partsCount = job.parts_used?.length ?? 0;
   const laborCount = job.labor_entries?.length ?? 0;
@@ -51,7 +52,7 @@ export default function MechanicQcHandoffModal({
       dialog.alert({
         title: "Completion summary required",
         message:
-          "Record your work summary first before handing off for quality check.",
+          requirement ?? "Check your work summary.",
         tone: "warning",
       });
       return;
@@ -156,11 +157,11 @@ export default function MechanicQcHandoffModal({
                 />
                 <CheckRow
                   done={approvedCount > 0}
-                  label={`Approved scope reviewed (${approvedCount} items)`}
+                  label={`Approved work (${approvedCount})`}
                 />
                 <CheckRow
                   done={partsCount + laborCount > 0 || hasSummary}
-                  label={`Work records: ${partsCount} parts · ${laborCount} labor entries`}
+                  label={partsCount+laborCount>0 ? `Work records: ${partsCount} parts · ${laborCount} labor entries` : "Summary provided without parts or labor entries"}
                 />
               </View>
 
