@@ -11,6 +11,8 @@ import { RealtimeService } from '../realtime/realtime.service.js';
 
 export type Actor = { userId: string; role: string };
 const advisor = 'service_advisor';
+// ca = customer/advisors, cm = customer/mechanic, am = advisors/mechanic.
+// The suffix only identifies the assignment and is never a role identifier.
 const channels: Record<string, string[]> = {
   customer: ['ca', 'cm'],
   mechanic: ['am', 'cm'],
@@ -104,10 +106,16 @@ export class ChatService {
     const unread = new Map(
       counts.map((x) => [x.job_id + '/' + x.thread, x._count]),
     );
+    const byJob = new Map<string, Map<string, (typeof latest)[number]>>();
+    for (const m of latest) {
+      const rows =
+        byJob.get(m.job_id) ?? new Map<string, (typeof latest)[number]>();
+      rows.set(m.thread, m);
+      byJob.set(m.job_id, rows);
+    }
     return jobs.flatMap((j) => {
-      const rows = new Map(
-        latest.filter((m) => m.job_id === j.id).map((m) => [m.thread, m]),
-      );
+      const rows =
+        byJob.get(j.id) ?? new Map<string, (typeof latest)[number]>();
       const keys = new Set(allowed.map((c) => key(j, c)));
       if (a.role !== 'mechanic') for (const t of rows.keys()) keys.add(t);
       return Array.from(keys).flatMap((thread) => {
@@ -199,24 +207,22 @@ export class ChatService {
         _count: { select: { reads: true } },
       },
     });
-    return rows
-      .reverse()
-      .map((m) => ({
-        id: m.id,
-        at: m.created_at,
-        body: m.body,
-        name: m.sender.name,
-        mine: m.sender_id === a.userId,
-        outgoing: m.sender_role === a.role,
-        read: m._count.reads > 0,
-      }));
+    return rows.reverse().map((m) => ({
+      id: m.id,
+      at: m.created_at,
+      body: m.body,
+      name: m.sender.name,
+      mine: m.sender_id === a.userId,
+      outgoing: m.sender_role === a.role,
+      read: m._count.reads > 0,
+    }));
   }
   private signal(j: Job, t: string) {
     const users: string[] = [];
     if (t.startsWith('c')) users.push(j.appointment.customer.user_id);
     if (t !== 'ca' && t === key(j, t.slice(0, 2)) && j.assigned_mechanic_id)
       users.push(j.assigned_mechanic_id);
-    this.live.chatChanged(users, t.slice(0, 2).includes('a'));
+    this.live.chatChanged(users, t.slice(0, 2) !== 'cm');
   }
   async read(a: Actor, id: string, t: string, through: number) {
     const job = await this.access(this.db, a, id, t);
@@ -260,10 +266,11 @@ export class ChatService {
           client_id: clientId,
         },
       });
+      const channel = t.slice(0, 2);
       const recipient =
-        t.includes('a') && a.role !== advisor
+        channel !== 'cm' && a.role !== advisor
           ? null
-          : t.includes('m') && a.role !== 'mechanic'
+          : channel !== 'ca' && a.role !== 'mechanic'
             ? j.assigned_mechanic_id
             : j.appointment.customer.user_id;
       return { id: msg.id, recipient, job: j };
@@ -281,7 +288,7 @@ export class ChatService {
             text,
             'ShopFlow messages',
           );
-      void notify.catch(() => console.warn('Chat notification failed'));
+      await notify.catch(() => console.warn('Chat notification failed'));
     }
     return { id: result.id };
   }
