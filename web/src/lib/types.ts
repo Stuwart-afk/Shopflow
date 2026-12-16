@@ -336,7 +336,22 @@ export interface VehicleDelivery {
 
 export interface RepairJob {
   estimated_completion_at?: string | null;
-  completion_source?: "advisor" | "appointment" | "work_start" | "closed" | "paused" | "unavailable";
+  suggested_completion_at?: string | null;
+  completion_proposal?: {
+    id: string;
+    at: string;
+    state: "pending" | "confirmed" | "clarification";
+    note: string;
+    feedback?: string;
+  } | null;
+  completion_source?:
+    | "pending"
+    | "advisor"
+    | "appointment"
+    | "work_start"
+    | "closed"
+    | "paused"
+    | "unavailable";
   id: string;
   job_number: string;
   appointment_id: string;
