@@ -267,8 +267,17 @@ export const staffApi = {
   async removeClosedDay(id: string): Promise<void> {
     await api.delete(`/admin/closed-days/${id}`);
   },
-  async adjustCompletion(id: string, estimated_completion_at: string | null) {
-    await api.patch(`/repair-jobs/${id}/completion-estimate`, { estimated_completion_at });
+  async reviewCompletion(
+    id: string,
+    proposalId: string,
+    decision: "confirm" | "clarify",
+    feedback?: string,
+  ) {
+    await api.patch(`/repair-jobs/${id}/completion-estimate`, {
+      proposalId,
+      decision,
+      feedback,
+    });
   },
   async confirmAppointment(id: string, expectedUpdatedAt?:string): Promise<Appointment> {
     return (await api.post<Appointment>(`/appointments/${id}/confirm`, {}, {params:{expectedUpdatedAt}})).data;
