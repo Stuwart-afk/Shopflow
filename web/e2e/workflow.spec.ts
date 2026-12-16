@@ -215,6 +215,32 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         advisorPage.getByText("Estimate locked (awaiting inspection)"),
       ).toBeVisible();
 
+      const chatUrl=API_URL+'/chat/'+jobId+'/ca';
+      const headers={Authorization:'Bearer '+custToken};
+      await advisorPage.getByRole('button',{name:'Open messages'}).click();
+      const inbox=advisorPage.getByRole('dialog',{name:'Workshop messages'});
+      await expect(inbox.getByText('Shared advisor inbox')).toBeVisible();
+      const sent=await request.post(chatUrl,{headers,data:{body:'Has the inspection started?',clientId:jobId}});
+      expect(sent.ok()).toBeTruthy();
+      await expect(inbox.getByText('Has the inspection started?')).toBeVisible({timeout:8000});
+      await advisorPage.screenshot({path:test.info().outputPath('inbox.png')});
+      await inbox.getByText('Has the inspection started?').click();
+      await inbox.getByPlaceholder('Write a message...').fill('Your car is checked in. I will update you after inspection.');
+      await inbox.getByRole('button',{name:'Send'}).click();
+      await expect(inbox.getByText('Your car is checked in.',{exact:false})).toBeVisible();
+      await expect.poll(async()=> (await (await request.get(chatUrl,{headers})).json())[0].read).toBe(true);
+      await advisorPage.screenshot({path:test.info().outputPath('chat.png')});
+      await advisorCtx.setOffline(true);
+      try {
+        const missed=await request.post(chatUrl,{headers,data:{body:'Thanks for the update!',clientId:jobId+'-second'}});
+        expect(missed.ok()).toBeTruthy();
+      } finally {
+        await advisorCtx.setOffline(false);
+      }
+      await advisorPage.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await expect(inbox.getByText('Thanks for the update!')).toBeVisible({timeout:8000});
+      await inbox.getByRole('button',{name:'Minimize messages'}).click();
+
       // Assign Inspector
       const assignInspRes = await request.patch(
         `${API_URL}/repair-jobs/${jobId}/assign-inspector`,
