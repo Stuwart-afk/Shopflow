@@ -1,3 +1,4 @@
+import JobChat from "../../components/JobChat";
 import CompletionProposal from "./CompletionProposal";
 import React, { useEffect, useState } from "react";
 import {
@@ -194,6 +195,7 @@ export default function MechanicJobDetailModal({
           </View>
         </View>
 
+        <View style={{flex:1}}>
         <ScrollView
           ref={scroll}
           automaticallyAdjustKeyboardInsets
@@ -514,6 +516,8 @@ export default function MechanicJobDetailModal({
           ) : null}
         </ScrollView>
 
+        {visible && <JobChat jobIds={[job.id]} />}
+        </View>
         {/* Bottom action bar */}
         <View
           style={[
@@ -919,7 +923,7 @@ const styles = StyleSheet.create({
     maxWidth: "45%",
   },
   badgeText: { ...SF_TYPE.badge },
-  content: { padding: 18, paddingBottom: 28 },
+  content: { padding: 18, paddingBottom: 82 },
   card: {
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
