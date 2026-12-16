@@ -39,7 +39,80 @@ tags:
     description: Staff workspace, reports, administration, operating hours, and closed days.
   - name: Notifications
     description: View and update notifications for the authenticated user.
+  - name: Chat
+    description: Private job conversations. Advisors share an inbox with individual unread counts.
 paths:
+  /chat:
+    get:
+      tags: [Chat]
+      summary: List the signed-in participant's conversations after check-in
+      description: |
+        Use the returned jobId and thread verbatim. A nonempty reason disables sending.
+        Advisor and mechanic chat starts at assignment. Customer and mechanic chat
+        starts when work begins. Reassignment creates new mechanic threads.
+        Delivered, cancelled and previous conversations are read-only.
+      responses:
+        '200': { description: Thread summaries with peer, job, vehicle, reason, preview, at and unread }
+        '403': { description: Role cannot use chat }
+  /chat/{jobId}/{thread}:
+    parameters:
+      - { in: path, name: jobId, required: true, schema: { type: string } }
+      - { in: path, name: thread, required: true, schema: { type: string } }
+    get:
+      tags: [Chat]
+      summary: Read the latest 60 messages in chronological order
+      parameters:
+        - { in: query, name: before, description: Exclusive message ID for earlier pages, schema: { type: integer } }
+      responses:
+        '200': { description: Messages including sender name, timestamp and read status }
+        '403': { description: Conversation unavailable }
+    post:
+      tags: [Chat]
+      summary: Send a message using a stable clientId for retries
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body, clientId]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 2000 }
+                clientId: { type: string, minLength: 8, maxLength: 100 }
+      responses:
+        '201': { description: Stored message ID }
+        '403': { description: Conversation unavailable or read-only }
+        '409': { description: clientId already used for different content or conversation }
+  /chat/{jobId}/{thread}/read:
+    parameters:
+      - { in: path, name: jobId, required: true, schema: { type: string } }
+      - { in: path, name: thread, required: true, schema: { type: string } }
+    post:
+      tags: [Chat]
+      summary: Mark received messages through the supplied message ID as read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [through]
+              properties:
+                through: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: Read receipts recorded }
+        '403': { description: Conversation unavailable }
+  /realtime/stream:
+    get:
+      tags: [Notifications]
+      summary: Subscribe to authenticated Server-Sent Events
+      description: On an update with topic chat, refresh authorized threads through REST. Refresh after reconnecting to recover missed updates.
+      responses:
+        '200':
+          description: Event stream with update and ping events
+          content:
+            text/event-stream:
+              schema: { type: string }
   /:
     get:
       tags: [System]
