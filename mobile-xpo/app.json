@@ -11,6 +11,7 @@
     },
     "android": {
       "package": "com.shopflow.mobile",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#101D32",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -22,7 +23,8 @@
     },
     "plugins": [
       "expo-font",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-notifications"
     ],
     "extra": {
       "eas": {
