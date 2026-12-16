@@ -228,6 +228,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
   });
 
   const logout = async () => {
+    await api.registerPushToken("").catch(()=>undefined);
     await authStorage.clearSession();
     navigation.replace("Login");
   };
@@ -804,7 +805,10 @@ export default function MechanicDashboardScreen({ navigation }: any) {
                         styles.notifCard,
                         !item.read_at && styles.notifUnread,
                       ]}
-                      onPress={() => void markRead(item)}
+                      onPress={() => {
+                        void markRead(item)
+                        if(item.chat_job_id&&item.chat_thread)navigation.navigate("ChatNotification",{jobId:item.chat_job_id,thread:item.chat_thread})
+                      }}
                     >
                       <View style={styles.notifIconBox}>
                         <Ionicons
