@@ -311,7 +311,7 @@ describe('mechanic assignment authorization', () => {
     const assignmentHistory = JSON.parse(auditData.details);
 
     expect(result!.assigned_mechanic_id).toBe('mechanic-new');
-    expect(tx.repairJob.update.mock.calls[0][0].data).toEqual({ assigned_mechanic_id: 'mechanic-new' });
+    expect(tx.repairJob.update.mock.calls[0][0].data).toEqual({ assigned_mechanic_id: 'mechanic-new', chat_epoch: expect.any(String) });
     expect(auditData.action).toBe('mechanic_reassigned');
     expect(assignmentHistory).toMatchObject({
       previous_mechanic_id: 'mechanic-old',
