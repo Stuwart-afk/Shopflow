@@ -1,13 +1,8 @@
 import { Injectable, MessageEvent } from '@nestjs/common';
-import { Observable, Subject, interval, map, merge } from 'rxjs';
+import { Observable, Subject, interval, filter, map, merge } from 'rxjs';
 
 export type RealtimeTopic =
-  | 'chat'
-  | 'appointments'
-  | 'repair_jobs'
-  | 'estimates'
-  | 'users'
-  | 'settings';
+  'chat' | 'appointments' | 'repair_jobs' | 'estimates' | 'users' | 'settings';
 
 export type RealtimePayload = {
   topic: RealtimeTopic;
@@ -20,7 +15,7 @@ export type RealtimePayload = {
 export class RealtimeService {
   private readonly events$ = new Subject<RealtimePayload>();
 
-  emit(topic: RealtimeTopic, action?: string, entityId?: string) {
+  emit(topic: Exclude<RealtimeTopic, 'chat'>, action?: string, entityId?: string) {
     this.events$.next({
       topic,
       action,
@@ -29,7 +24,14 @@ export class RealtimeService {
     });
   }
 
-  stream(): Observable<MessageEvent> {
+  private readonly chat$ = new Subject<{
+    users: string[];
+    advisors: boolean;
+  }>();
+  chatChanged(users: string[], advisors: boolean) {
+    this.chat$.next({ users, advisors });
+  }
+  stream(actor: { userId: string; role: string }): Observable<MessageEvent> {
     const updates$ = this.events$.asObservable().pipe(
       map((payload) => ({
         type: 'update',
@@ -42,6 +44,17 @@ export class RealtimeService {
         data: { at: new Date().toISOString() },
       })),
     );
-    return merge(updates$, heartbeat$);
+    const chatUpdates$ = this.chat$.pipe(
+      filter(
+        ({ users, advisors }) =>
+          users.includes(actor.userId) ||
+          (advisors && actor.role === 'service_advisor'),
+      ),
+      map(() => ({
+        type: 'update',
+        data: { topic: 'chat', at: new Date().toISOString() },
+      })),
+    );
+    return merge(updates$, heartbeat$, chatUpdates$);
   }
 }
