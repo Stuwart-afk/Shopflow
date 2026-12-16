@@ -1,3 +1,4 @@
+import CompletionProposal from "./CompletionProposal";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -18,6 +19,7 @@ import { api } from "../../api";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../../theme";
 import { useDialog } from "../../components/DialogProvider";
 import {
+  qcRequirement,
   advisorReturnReason,
   approvedEstimateItems,
   decisionLabel,
@@ -66,6 +68,9 @@ export default function MechanicJobDetailModal({
   const [workOpen, setWorkOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [qcOpen, setQcOpen] = useState(false);
+  const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [atEstimate, setAtEstimate] = useState(false);
+  const estimateY = React.useRef(0);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!visible) return;
@@ -76,6 +81,11 @@ export default function MechanicJobDetailModal({
 
   if (!job) return null;
 
+  const canStart = Boolean(
+    job.completion_proposal &&
+    job.completion_proposal.state !== "clarification" &&
+    Date.parse(job.completion_proposal.at) > now,
+  );
   const meta = statusMeta(job.status);
   const approved = approvedEstimateItems(job);
   const excluded = excludedEstimateItems(job);
@@ -84,21 +94,19 @@ export default function MechanicJobDetailModal({
   const advisorReason = advisorReturnReason(job);
   const findings = job.inspection_report?.findings ?? [];
   const history = job.status_history ?? [];
-  const hasSummary = Boolean(job.work_performed?.trim());
+  const qcNeeded = qcRequirement(job);
   const elapsedMinutes = job.work_started_at
     ? Math.max(
-        1,
-        Math.round(
-          (now - new Date(job.work_started_at).getTime()) / 60_000,
-        ),
+        0,
+        Math.floor((now - new Date(job.work_started_at).getTime()) / 60_000),
       )
     : null;
   const elapsedLabel =
     elapsedMinutes === null
       ? null
       : elapsedMinutes >= 60
-        ? `${Math.floor(elapsedMinutes / 60)}h ${elapsedMinutes % 60}m elapsed in bay`
-        : `${elapsedMinutes}m elapsed in bay`;
+        ? `${Math.floor(elapsedMinutes / 60)}h ${elapsedMinutes % 60}m`
+        : `${elapsedMinutes}m`;
 
   const transitionStatus = async (status: string, failTitle: string) => {
     try {
@@ -116,7 +124,8 @@ export default function MechanicJobDetailModal({
     }
   };
 
-  const startWork = () => transitionStatus("in_progress", "Unable to start work");
+  const startWork = () =>
+    transitionStatus("in_progress", "Unable to start work");
   const pauseWork = () => {
     setHoldReason(HOLD_PRESETS[0]);
     setProposalFinding("");
@@ -160,29 +169,45 @@ export default function MechanicJobDetailModal({
       onRequestClose={onClose}
     >
       <View style={styles.screen}>
-        <View
-          style={[
-            styles.topBar,
-            { paddingTop: Math.max(insets.top, 14) },
-          ]}
-        >
-          <TouchableOpacity onPress={onClose} style={styles.backBtn}>
+        <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 14) }]}>
+          <TouchableOpacity
+            accessibilityLabel="Back to jobs"
+            hitSlop={6}
+            onPress={onClose}
+            style={styles.backBtn}
+          >
             <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
           </TouchableOpacity>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.topKicker}>{job.job_number}</Text>
             <Text style={styles.topTitle} numberOfLines={1}>
-              Assigned job detail
+              Job details
             </Text>
           </View>
           <View style={[styles.badge, { backgroundColor: meta.bg }]}>
-            <Text style={[styles.badgeText, { color: meta.color }]} numberOfLines={1}>
+            <Text
+              style={[styles.badgeText, { color: meta.color }]}
+              numberOfLines={1}
+            >
               {meta.label}
             </Text>
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          ref={scroll}
+          automaticallyAdjustKeyboardInsets
+          scrollEventThrottle={100}
+          onScroll={({ nativeEvent: { contentOffset, layoutMeasurement } }) => {
+            if (estimateY.current > 0)
+              setAtEstimate(
+                contentOffset.y + layoutMeasurement.height >
+                  estimateY.current + 160,
+              );
+          }}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+        >
           {/* Vehicle card */}
           <View style={styles.card}>
             <View style={styles.vehicleRow}>
@@ -217,7 +242,7 @@ export default function MechanicJobDetailModal({
             {elapsedLabel &&
             (job.status === "in_progress" || job.status === "on_hold") ? (
               <Text style={styles.metaLine}>
-                Bay timer:{" "}
+                Since start:{" "}
                 <Text style={styles.metaStrong}>{elapsedLabel}</Text>
               </Text>
             ) : null}
@@ -284,7 +309,9 @@ export default function MechanicJobDetailModal({
                 marginBottom: 8,
               }}
             >
-              <Text style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}>
+              <Text
+                style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}
+              >
                 Customer concern
               </Text>
               {job.vehicle_id ? (
@@ -300,8 +327,18 @@ export default function MechanicJobDetailModal({
                     paddingVertical: 5,
                   }}
                 >
-                  <Ionicons name="time-outline" size={14} color={SF_COLORS.blue} />
-                  <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 12, color: SF_COLORS.blue }}>
+                  <Ionicons
+                    name="time-outline"
+                    size={14}
+                    color={SF_COLORS.blue}
+                  />
+                  <Text
+                    style={{
+                      fontFamily: SF_FONTS.bold,
+                      fontSize: 12,
+                      color: SF_COLORS.blue,
+                    }}
+                  >
                     Vehicle history
                   </Text>
                 </TouchableOpacity>
@@ -351,13 +388,13 @@ export default function MechanicJobDetailModal({
             ) : null}
           </View>
 
-          {/* Authorized repair scope */}
+          {/* Approved work */}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
-              Authorized repair scope ({approved.length})
+              Approved work ({approved.length})
             </Text>
             <Text style={styles.contextHint}>
-              Perform only customer-approved items from the current estimate.
+              Only the items below are approved for repair.
             </Text>
             {approved.length === 0 ? (
               <Text style={styles.muted}>
@@ -414,6 +451,20 @@ export default function MechanicJobDetailModal({
             ) : null}
           </View>
 
+          {["scheduled", "in_progress", "on_hold"].includes(job.status) && (
+            <View
+              onLayout={(event) => {
+                estimateY.current = event.nativeEvent.layout.y;
+              }}
+            >
+              <CompletionProposal
+                key={job.id + (job.completion_proposal?.id ?? "")}
+                job={job}
+                now={now}
+                refresh={onRefresh}
+              />
+            </View>
+          )}
           {/* Work status summary */}
           {job.status === "in_progress" || job.status === "on_hold" ? (
             <View style={styles.card}>
@@ -421,12 +472,10 @@ export default function MechanicJobDetailModal({
               <Text style={styles.body}>
                 {job.work_performed?.trim()
                   ? job.work_performed
-                  : "No completion summary saved yet. Tap 'Record work, parts & labor' below."}
+                  : "No work summary saved yet."}
               </Text>
               <Text style={styles.metaLine}>
-                Recorded: {job.parts_used?.length ?? 0} parts ·{" "}
-                {job.labor_entries?.length ?? 0} labor ·{" "}
-                {job.notes?.length ?? 0} notes
+                Parts: {job.parts_used?.length ?? 0} · Labor entries: {job.labor_entries?.length ?? 0} · Notes: {job.notes?.length ?? 0}
               </Text>
             </View>
           ) : null}
@@ -438,7 +487,9 @@ export default function MechanicJobDetailModal({
                 style={styles.collapseHeader}
                 onPress={() => setShowHistory((v) => !v)}
               >
-                <Text style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}>
+                <Text
+                  style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}
+                >
                   Progress history ({history.length})
                 </Text>
                 <Ionicons
@@ -451,7 +502,9 @@ export default function MechanicJobDetailModal({
                 <View style={styles.collapseBody}>
                   {history.map((item: any) => (
                     <Text style={styles.historyLine} key={item.id}>
-                      • {MECHANIC_STATUS_LABELS[item.new_status] ?? item.new_status}{" "}
+                      •{" "}
+                      {MECHANIC_STATUS_LABELS[item.new_status] ??
+                        item.new_status}{" "}
                       · {new Date(item.changed_at).toLocaleString()}
                     </Text>
                   ))}
@@ -462,132 +515,111 @@ export default function MechanicJobDetailModal({
         </ScrollView>
 
         {/* Bottom action bar */}
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
+        <View
+          style={[
+            styles.footer,
+            { paddingBottom: Math.max(insets.bottom + 12, 20) },
+            job.status === "scheduled" &&
+              !canStart &&
+              atEstimate && { display: "none" },
+          ]}
+        >
           {job.status === "scheduled" ? (
             <TouchableOpacity
+              accessibilityRole="button"
               disabled={starting}
               style={[styles.primaryBtn, starting && styles.disabled]}
-              onPress={startWork}
+              onPress={() =>
+                canStart
+                  ? startWork()
+                  : scroll.current?.scrollTo({
+                      y: Math.max(0, estimateY.current - 10),
+                      animated: true,
+                    })
+              }
             >
               {starting ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color="white" />
               ) : (
-                <Text style={styles.primaryBtnText}>Start work →</Text>
+                <Text style={styles.primaryBtnText}>
+                  {canStart ? "Start repair" : "Set estimated finish"}
+                </Text>
               )}
             </TouchableOpacity>
-          ) : job.status === "on_hold" ? (
+          ) : job.status === "in_progress" || job.status === "on_hold" ? (
             <View style={styles.actionStack}>
-              <View style={styles.actionRow}>
+              {job.status === "in_progress" && (
                 <TouchableOpacity
-                  style={styles.secondaryBtn}
+                  accessibilityRole="button"
+                  style={
+                    qcNeeded
+                      ? styles.primaryBtn
+                      : [styles.secondaryBtn, { flex: 0,flexBasis:"auto" }]
+                  }
                   onPress={() => setWorkOpen(true)}
                 >
-                  <Ionicons
-                    name="construct-outline"
-                    size={18}
-                    color={SF_COLORS.blue}
-                  />
-                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
-                    Work, parts & labor
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.secondaryBtn}
-                  onPress={() => setNotesOpen(true)}
-                >
-                  <Ionicons
-                    name="chatbubble-outline"
-                    size={18}
-                    color={SF_COLORS.blue}
-                  />
-                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
-                    Notes ({job.notes?.length ?? 0})
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              <TouchableOpacity
-                style={[styles.primaryBtn, starting && styles.disabled]}
-                onPress={startWork}
-                disabled={starting}
-              >
-                {starting ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.primaryBtnText}>Resume work →</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          ) : job.status === "in_progress" ? (
-            <View style={styles.actionStack}>
-              <View style={styles.actionRow}>
-                <TouchableOpacity
-                  style={styles.secondaryBtn}
-                  onPress={() => setWorkOpen(true)}
-                >
-                  <Ionicons
-                    name="construct-outline"
-                    size={18}
-                    color={SF_COLORS.blue}
-                  />
-                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
-                    Work, parts & labor
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.secondaryBtn}
-                  onPress={() => setNotesOpen(true)}
-                >
-                  <Ionicons
-                    name="chatbubble-outline"
-                    size={18}
-                    color={SF_COLORS.blue}
-                  />
-                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
-                    Notes ({job.notes?.length ?? 0})
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              <View style={styles.actionRow}>
-                <TouchableOpacity
-                  style={[styles.holdBtn, starting && styles.disabled]}
-                  onPress={pauseWork}
-                  disabled={starting}
-                >
-                  <Ionicons
-                    name="pause-circle-outline"
-                    size={18}
-                    color="#B45309"
-                  />
-                  <Text style={styles.holdBtnText}>Pause</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.primaryBtn,
-                    { flex: 1 },
-                    !hasSummary && styles.primaryBtnMuted,
-                  ]}
-                  onPress={() => {
-                    if (!hasSummary) {
-                      dialog.confirm({
-                        title: "Completion summary needed",
-                        message:
-                          "Save your completion summary in 'Work, parts & labor' before submitting for quality inspection.",
-                        confirmLabel: "Open work form",
-                        tone: "info",
-                        onConfirm: () => {
-                          setTimeout(() => setWorkOpen(true), 120);
-                        },
-                      });
-                      return;
+                  <Text
+                    style={
+                      qcNeeded ? styles.primaryBtnText : styles.secondaryBtnText
                     }
-                    setQcOpen(true);
-                  }}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    Continue to QC →
+                  >
+                    Record work, parts &amp; labor
                   </Text>
                 </TouchableOpacity>
+              )}
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={styles.secondaryBtn}
+                  onPress={() => setNotesOpen(true)}
+                >
+                  <Ionicons
+                    name="chatbubble-outline"
+                    size={17}
+                    color={SF_COLORS.blue}
+                  />
+                  <Text style={styles.secondaryBtnText}>
+                    Notes ({job.notes?.length ?? 0})
+                  </Text>
+                </TouchableOpacity>
+                {job.status === "in_progress" ? (
+                  <TouchableOpacity
+                    style={[styles.holdBtn, { flex: 1 }]}
+                    onPress={pauseWork}
+                    disabled={starting}
+                  >
+                    <Ionicons
+                      name="pause-outline"
+                      size={18}
+                      color={SF_COLORS.warning}
+                    />
+                    <Text style={styles.holdBtnText}>Pause repair</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { flex: 1 }]}
+                    disabled={starting}
+                    onPress={startWork}
+                  >
+                    <Text style={styles.primaryBtnText}>Resume</Text>
+                  </TouchableOpacity>
+                )}
               </View>
+              {job.status === "in_progress" &&
+                (qcNeeded ? (
+                  <Text style={{ ...SF_TYPE.caption, color: SF_COLORS.muted }}>
+                    {qcNeeded}
+                  </Text>
+                ) : (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.primaryBtn}
+                    onPress={() => setQcOpen(true)}
+                  >
+                    <Text style={styles.primaryBtnText}>
+                      Review for quality check
+                    </Text>
+                  </TouchableOpacity>
+                ))}
             </View>
           ) : (
             <View style={styles.lockedBanner}>
@@ -607,28 +639,34 @@ export default function MechanicJobDetailModal({
         </View>
       </View>
 
-      {workOpen && <MechanicWorkModal key={job.id}
-        visible={workOpen}
-        job={job}
-        onClose={() => setWorkOpen(false)}
-        onSaved={onRefresh}
-      />}
+      {workOpen && (
+        <MechanicWorkModal
+          key={job.id}
+          visible={workOpen}
+          job={job}
+          onClose={() => setWorkOpen(false)}
+          onSaved={onRefresh}
+        />
+      )}
       <MechanicNotesModal
         visible={notesOpen}
         job={job}
         onClose={() => setNotesOpen(false)}
         onSaved={onRefresh}
       />
-      {qcOpen && <MechanicQcHandoffModal key={job.id}
-        visible={qcOpen}
-        job={job}
-        onClose={() => setQcOpen(false)}
-        onSubmitted={onRefresh}
-        onDoneToToday={() => {
-          setQcOpen(false);
-          onDoneToToday();
-        }}
-      />}
+      {qcOpen && (
+        <MechanicQcHandoffModal
+          key={job.id}
+          visible={qcOpen}
+          job={job}
+          onClose={() => setQcOpen(false)}
+          onSubmitted={onRefresh}
+          onDoneToToday={() => {
+            setQcOpen(false);
+            onDoneToToday();
+          }}
+        />
+      )}
       <VehicleHistoryModal
         visible={historyOpen}
         vehicleId={job.vehicle_id}
@@ -666,19 +704,37 @@ export default function MechanicJobDetailModal({
                 marginBottom: 4,
               }}
             >
-              <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 17, color: SF_COLORS.text }}>
+              <Text
+                style={{
+                  fontFamily: SF_FONTS.bold,
+                  fontSize: 17,
+                  color: SF_COLORS.text,
+                }}
+              >
                 Pause work (On hold)
               </Text>
               <TouchableOpacity
                 onPress={() => Keyboard.dismiss()}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Text style={{ fontFamily: SF_FONTS.semibold, fontSize: 12, color: SF_COLORS.blue }}>
+                <Text
+                  style={{
+                    fontFamily: SF_FONTS.semibold,
+                    fontSize: 12,
+                    color: SF_COLORS.blue,
+                  }}
+                >
                   Hide keyboard
                 </Text>
               </TouchableOpacity>
             </View>
-            <Text style={{ ...SF_TYPE.secondary, color: SF_COLORS.muted, marginBottom: 10 }}>
+            <Text
+              style={{
+                ...SF_TYPE.secondary,
+                color: SF_COLORS.muted,
+                marginBottom: 10,
+              }}
+            >
               Select a quick reason to notify the advisor:
             </Text>
 
@@ -717,7 +773,13 @@ export default function MechanicJobDetailModal({
 
               {holdReason === "Awaiting extra estimate approval" ? (
                 <View style={{ gap: 8, marginTop: 6 }}>
-                  <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 12, color: SF_COLORS.text }}>
+                  <Text
+                    style={{
+                      fontFamily: SF_FONTS.bold,
+                      fontSize: 12,
+                      color: SF_COLORS.text,
+                    }}
+                  >
                     New finding / delay reason *
                   </Text>
                   <TextInput
@@ -740,7 +802,13 @@ export default function MechanicJobDetailModal({
                       maxHeight: 120,
                     }}
                   />
-                  <Text style={{ fontFamily: SF_FONTS.bold, fontSize: 12, color: SF_COLORS.text }}>
+                  <Text
+                    style={{
+                      fontFamily: SF_FONTS.bold,
+                      fontSize: 12,
+                      color: SF_COLORS.text,
+                    }}
+                  >
                     Proposed service(s) & parts needed (optional)
                   </Text>
                   <TextInput
@@ -791,7 +859,9 @@ export default function MechanicJobDetailModal({
                   paddingVertical: 11,
                 }}
               >
-                <Text style={{ fontFamily: SF_FONTS.bold, color: SF_COLORS.text }}>
+                <Text
+                  style={{ fontFamily: SF_FONTS.bold, color: SF_COLORS.text }}
+                >
                   Cancel
                 </Text>
               </TouchableOpacity>
@@ -872,7 +942,12 @@ const styles = StyleSheet.create({
   metaLine: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 10 },
   metaStrong: { fontFamily: SF_FONTS.semibold, color: SF_COLORS.text },
   cardTitle: { ...SF_TYPE.cardTitle, color: SF_COLORS.text, marginBottom: 6 },
-  body: { ...SF_TYPE.body, fontSize: 15, lineHeight: 22, color: SF_COLORS.text },
+  body: {
+    ...SF_TYPE.body,
+    fontSize: 15,
+    lineHeight: 22,
+    color: SF_COLORS.text,
+  },
   muted: { ...SF_TYPE.secondary, color: SF_COLORS.muted, marginTop: 3 },
   contextHint: {
     ...SF_TYPE.caption,
@@ -901,7 +976,11 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   failItemLabel: { ...SF_TYPE.label, color: SF_COLORS.text },
-  failItemReason: { ...SF_TYPE.secondary, color: SF_COLORS.danger, marginTop: 3 },
+  failItemReason: {
+    ...SF_TYPE.secondary,
+    color: SF_COLORS.danger,
+    marginTop: 3,
+  },
   approvedItem: {
     backgroundColor: "#F5FAF7",
     borderColor: "#CBEAD9",
@@ -953,7 +1032,7 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   secondaryBtn: {
     flex: 1,
-    minWidth: 130,
+    minWidth: 100,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -966,7 +1045,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 10,
   },
-  secondaryBtnText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue, flexShrink: 1 },
+  secondaryBtnText: {
+    ...SF_TYPE.buttonSmall,
+    color: SF_COLORS.blue,
+    flexShrink: 1,
+  },
   holdBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -980,7 +1063,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 11,
   },
-  holdBtnText: { ...SF_TYPE.buttonSmall, color: "#B45309" },
+  holdBtnText: { flexShrink: 1, ...SF_TYPE.buttonSmall, color: "#B45309" },
   primaryBtn: {
     backgroundColor: SF_COLORS.blue,
     borderRadius: 12,
@@ -990,8 +1073,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  primaryBtnMuted: { backgroundColor: "#64748B" },
-  primaryBtnText: { color: "#FFFFFF", ...SF_TYPE.button },
+
+  primaryBtnText: { textAlign: "center", color: "#FFFFFF", ...SF_TYPE.button },
   disabled: { opacity: 0.55 },
   lockedBanner: {
     flexDirection: "row",
