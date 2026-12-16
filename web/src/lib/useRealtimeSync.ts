@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 export type RealtimeTopic =
+  | "chat"
   | "appointments"
   | "repair_jobs"
   | "estimates"
