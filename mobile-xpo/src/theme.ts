@@ -129,7 +129,7 @@ export const WORKFLOW_STEPS = [
   { key: "received", label: "Received" },
   { key: "inspection", label: "Initial inspection" },
   { key: "awaiting_approval", label: "Customer approval" },
-  { key: "scheduled", label: "Scheduled" },
+  { key: "scheduled", label: "Awaiting repair" },
   { key: "in_progress", label: "Repair in progress" },
   { key: "completed_for_quality_check", label: "Queued for QC" },
   { key: "quality_check", label: "Final inspection" },
@@ -201,7 +201,7 @@ export function statusMeta(status?: string | null): {
       };
     case "scheduled":
       return {
-        label: "Scheduled",
+        label: "Awaiting repair",
         bg: SF_COLORS.blueSoft,
         color: SF_COLORS.blue,
       };
