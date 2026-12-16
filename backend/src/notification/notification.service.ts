@@ -38,10 +38,10 @@ export class NotificationService {
 
   async registerPushToken(userId: string, token: string) {
     const cleaned = token.trim();
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { expo_push_token: cleaned || null },
-    });
+    await this.prisma.$transaction(async tx=>{
+      if(cleaned)await tx.user.updateMany({where:{expo_push_token:cleaned,id:{not:userId}},data:{expo_push_token:null}})
+      await tx.user.update({where:{id:userId},data:{expo_push_token:cleaned||null}})
+    })
     return { registered: Boolean(cleaned) };
   }
 
@@ -55,10 +55,11 @@ export class NotificationService {
       emailHtml?: string;
       pushTitle?: string;
       data?: Record<string, unknown>;
+      chat?: { chat_job_id: string; chat_thread: string };
     },
   ) {
     const notification = await this.prisma.notification.create({
-      data: { user_id: userId, type, message },
+      data: { user_id: userId, type, message, ...options?.chat },
     });
 
     if (this.mailService) {
@@ -82,7 +83,7 @@ export class NotificationService {
             recipient.expo_push_token,
             options?.pushTitle ?? 'ShopFlow Update',
             message,
-            options?.data,
+            options?.chat ? {...options.chat, recipient:userId,notificationId:notification.id} : options?.data,
           );
         }
       }
@@ -96,6 +97,7 @@ export class NotificationService {
     type: string,
     message: string,
     pushTitle = 'ShopFlow Staff Alert',
+    chat?: { chat_job_id: string; chat_thread: string },
   ) {
     const staffUsers = await this.prisma.user.findMany({
       where: { role: { in: roles }, is_active: true },
@@ -106,6 +108,7 @@ export class NotificationService {
     await this.prisma.notification.createMany({
       data: staffUsers.map((user) => ({
         user_id: user.id,
+        ...chat,
         type,
         message,
       })),
@@ -118,6 +121,7 @@ export class NotificationService {
             staff.expo_push_token,
             pushTitle,
             message,
+            chat,
           );
         }
       }
