@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCustomerDto } from './dto/create-customer.dto.js';
 import { CreateWalkInDto } from './dto/create-walk-in.dto.js';
+import { normalizePhPlate } from '../vehicle/plate-number.js';
 
 @Injectable()
 export class CustomerService {
@@ -112,7 +113,7 @@ export class CustomerService {
 
   async createWalkInCustomer(actorId: string, dto: CreateWalkInDto) {
     const email = dto.email.toLowerCase().trim();
-    const plate = dto.plate_number.trim().toUpperCase();
+    const plate = normalizePhPlate(dto.plate_number);
     const name = dto.name.trim();
 
     const existingUser = await this.prisma.user.findUnique({
