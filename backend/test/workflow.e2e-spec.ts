@@ -264,24 +264,20 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
           .set('Authorization', 'Bearer ' + tokens.customer)
           .expect(200)
       ).body;
-    expect((await customerJob()).estimated_completion_at).toBe(
-      apptRes.body.end_at,
-    );
-    const override = async (when: string | null, code = 200) =>
+    expect((await customerJob()).estimated_completion_at).toBeNull();
+    const propose = (at: string, code = 201) =>
+      request(app.getHttpServer())
+        .post('/repair-jobs/' + jobId + '/completion-proposals')
+        .set('Authorization', 'Bearer ' + tokens.mechanic)
+        .send({ at, note: 'Private technician timing' })
+        .expect(code);
+    const review = (proposalId: string, decision: string, code = 200) =>
       request(app.getHttpServer())
         .patch('/repair-jobs/' + jobId + '/completion-estimate')
         .set('Authorization', 'Bearer ' + tokens.advisor)
-        .send({ estimated_completion_at: when })
+        .send({ proposalId, decision, feedback: 'Allow time for checks' })
         .expect(code);
-    await override(nextWeekdayAt(6, 23).toISOString(), 400);
-    const revised = nextWeekdayAt(6, 14).toISOString();
-    await override(revised);
-    expect(await customerJob()).toMatchObject({
-      estimated_completion_at: revised,
-      completion_source: 'advisor',
-    });
-    await override(null);
-    expect((await customerJob()).completion_source).toBe('appointment');
+    const revised = nextWeekdayAt(12, 14).toISOString();
 
     // Scenario 4: Same vehicle with active RepairJob CANNOT book another appointment
     await request(app.getHttpServer())
@@ -374,12 +370,12 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ decision: 'approved' })
       .expect(201);
 
-    // Advisor schedules & assigns mechanic
+    // Manual scheduling is blocked. Assignment advances the repair.
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .send({ status: 'scheduled' })
-      .expect(200);
+      .expect(400);
 
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/assign`)
@@ -387,14 +383,54 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ mechanic_id: mechanicId })
       .expect(200);
 
-    // Mechanic starts, documents, submits for QC
+    expect((await customerJob()).status).toBe('scheduled');
+    const startAs = (token: string) =>
+      request(app.getHttpServer())
+        .patch('/repair-jobs/' + jobId + '/status')
+        .set('Authorization', 'Bearer ' + token)
+        .send({ status: 'in_progress' });
+    await startAs(tokens.mechanic).expect(400);
+    await propose(nextWeekdayAt(12, 23).toISOString(), 400);
+    const assigned = async () =>
+      (
+        await request(app.getHttpServer())
+          .get('/repair-jobs/assigned')
+          .set('Authorization', 'Bearer ' + tokens.mechanic)
+          .expect(200)
+      ).body.find((j: { id: string }) => j.id === jobId);
+    expect((await assigned()).suggested_completion_at).toBe(
+      apptRes.body.end_at,
+    );
+    const first = (await propose(revised)).body;
+    expect((await assigned()).completion_proposal.state).toBe('pending');
+    await review(first.id, 'clarify');
+    expect((await assigned()).completion_proposal.feedback).toBe(
+      'Allow time for checks',
+    );
+    await startAs(tokens.mechanic).expect(400);
+    const next = (await propose(revised)).body;
+    await review(first.id, 'confirm', 409);
+    await startAs(tokens.advisor).expect(403);
+    const visible = await customerJob();
+    expect(visible.estimated_completion_at).toBeNull();
+    expect(visible).not.toHaveProperty('completion_proposal');
+    expect(JSON.stringify(visible)).not.toContain('Private technician timing');
+    // Mechanic starts while review is pending
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.mechanic}`)
       .send({ status: 'in_progress' })
       .expect(200);
 
-    expect((await customerJob()).completion_source).toBe('work_start');
+    expect((await customerJob()).estimated_completion_at).toBeNull();
+    await review(next.id, 'confirm');
+    await review(next.id, 'confirm', 409);
+    expect((await customerJob()).estimated_completion_at).toBe(revised);
+    const replacement = (await propose(nextWeekdayAt(12, 15).toISOString()))
+      .body;
+    expect((await customerJob()).estimated_completion_at).toBe(revised);
+    await review(replacement.id, 'confirm');
+    expect((await customerJob()).estimated_completion_at).toBe(replacement.at);
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.mechanic}`)
@@ -450,7 +486,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       (await prisma.appointment.findUniqueOrThrow({ where: { id: apptId } }))
         .status,
     ).toBe('completed');
-    await override(revised, 400);
+    await propose(revised, 400);
   }, 30_000);
 
   it('Scenario 2 & 5: Mechanic proposal -> on_hold -> Rev #2 locks Rev #1 items -> Reject cancels appointment', async () => {
@@ -572,7 +608,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .send({ status: 'scheduled' })
-      .expect(200);
+      .expect(400);
 
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/assign`)
@@ -580,6 +616,11 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ mechanic_id: mechanicId })
       .expect(200);
 
+    await request(app.getHttpServer())
+      .post('/repair-jobs/' + jobId + '/completion-proposals')
+      .set('Authorization', 'Bearer ' + tokens.mechanic)
+      .send({ at: nextWeekdayAt(16, 14).toISOString() })
+      .expect(201);
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.mechanic}`)
