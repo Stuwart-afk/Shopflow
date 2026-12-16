@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import {
   adjustmentAction,
+  proposals,
   calendarFrom,
   lockSchedule,
   withEstimates,
 } from '../appointment/scheduling.js';
-import { terminal } from '../appointment/workshop-calendar.js';
+
 import {
   getWorkshopDayBounds,
   DEFAULT_WORKSHOP_TIMEZONE,
@@ -172,15 +174,10 @@ export class RepairJobService {
       throw new BadRequestException(
         'A repair job already exists for this appointment',
       );
-    if (dto.assigned_mechanic_id) {
-      const mechanic = await this.prisma.user.findUnique({
-        where: { id: dto.assigned_mechanic_id },
-      });
-      if (!mechanic || mechanic.role !== 'mechanic' || !mechanic.is_active)
-        throw new BadRequestException(
-          'Assigned user must be an active mechanic',
-        );
-    }
+    if (dto.assigned_mechanic_id)
+      throw new BadRequestException(
+        'Assign the mechanic after customer approval.',
+      );
     const job = await this.prisma.$transaction(async (tx) => {
       await lockSchedule(tx);
       const fresh = await tx.appointment.findUnique({
@@ -195,6 +192,18 @@ export class RepairJobService {
       )
         throw new ConflictException(
           'Appointment changed. Refresh before creating a repair job.',
+        );
+      if (
+        await tx.repairJob.findFirst({
+          where: {
+            vehicle_id: fresh.vehicle_id,
+            status: { notIn: ['delivered', 'cancelled'] },
+          },
+          select: { id: true },
+        })
+      )
+        throw new ConflictException(
+          'Finish the existing repair for this vehicle before opening another.',
         );
       const year = new Date().getFullYear();
       const last = await tx.repairJob.findFirst({
@@ -217,7 +226,6 @@ export class RepairJobService {
           job_number: `SF-${year}-${String(count + 1).padStart(4, '0')}`,
           appointment_id: appointment.id,
           vehicle_id: appointment.vehicle_id,
-          assigned_mechanic_id: dto.assigned_mechanic_id,
           complaint: dto.complaint.trim(),
           odometer_reading: dto.odometer_reading,
           status_history: {
@@ -246,78 +254,167 @@ export class RepairJobService {
     return job;
   }
 
-  async adjustCompletion(actorId: string, id: string, value: unknown) {
-    if (
-      value !== null &&
-      (typeof value !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(value))
-    )
-      throw new BadRequestException(
-        'Provide a timestamp with a time zone, or null for automatic scheduling.',
-      );
-    const at = value === null ? null : new Date(value as string);
+  async reviewTime(
+    actorId: string,
+    id: string,
+    input:
+      | { kind: 'propose'; at: string; note?: string }
+      | {
+          kind: 'review';
+          proposalId: string;
+          decision: string;
+          feedback?: string;
+        },
+  ) {
     const result = await this.prisma.$transaction(async (tx) => {
       await lockSchedule(tx);
       const job = await tx.repairJob.findUnique({
         where: { id },
-        include: {
-          appointment: {
-            include: {
-              customer: true,
-              service: true,
-              services: { include: { service: true } },
-            },
-          },
-          status_history: { orderBy: { changed_at: 'asc' } },
-        },
+        include: { appointment: { include: { customer: true } } },
       });
-      if (!job || terminal.includes(job.status))
-        throw new BadRequestException('Only open repairs can be adjusted.');
-      const calendar = await calendarFrom(tx);
-      if (at) {
+      if (
+        !job ||
+        !job.assigned_mechanic_id ||
+        !['scheduled', 'in_progress', 'on_hold'].includes(job.status)
+      )
+        throw new BadRequestException(
+          'Only assigned repairs awaiting work, active or on hold can have an estimate reviewed.',
+        );
+      const mechanicId = job.assigned_mechanic_id;
+      const current = (await proposals(tx, [id])).get(id);
+      const clean = (value?: string) => {
+        if (value === undefined) return '';
+        if (typeof value !== 'string' || value.trim().length > 500)
+          throw new BadRequestException('Use a note of up to 500 characters.');
+        return value.trim();
+      };
+      let state: 'pending' | 'confirmed' | 'clarification',
+        at: string,
+        note: string,
+        feedback = '';
+      if (input.kind === 'propose') {
+        if (actorId !== mechanicId)
+          throw new ForbiddenException(
+            'Only the assigned mechanic can propose a completion time.',
+          );
+        state = 'pending';
+        at = input.at;
+        note = clean(input.note);
+      } else {
         if (
-          !Number.isFinite(+at) ||
-          +at <= Date.now() ||
-          at <= (job.work_started_at ?? job.appointment.start_at)
+          !current ||
+          current.id !== input.proposalId ||
+          current.state !== 'pending' ||
+          current.mechanicId !== mechanicId
+        )
+          throw new ConflictException(
+            'This proposal changed. Refresh and review the latest time.',
+          );
+        if (!['confirm', 'clarify'].includes(input.decision))
+          throw new BadRequestException('Confirm or request clarification.');
+        state = input.decision === 'confirm' ? 'confirmed' : 'clarification';
+        at = current.at;
+        note = current.note;
+        feedback = clean(input.feedback);
+        if (state === 'clarification' && !feedback)
+          throw new BadRequestException(
+            'Tell the mechanic what needs clarification.',
+          );
+      }
+      const date = new Date(at);
+      if (state !== 'clarification') {
+        if (
+          typeof at !== 'string' ||
+          !/(Z|[+-]\d\d:\d\d)$/.test(at) ||
+          !Number.isFinite(+date) ||
+          +date <= Date.now() ||
+          date <= (job.work_started_at ?? job.appointment.start_at)
         )
           throw new BadRequestException(
-            'Choose a future completion after the scheduled start.',
+            'Choose a future time after the repair start, including a time zone.',
           );
-        const shift = calendar.shift(getWorkshopDayBounds(at).dayStart);
-        if (shift.reason || at < shift.start_at || at > shift.end_at)
+        const shift = (await calendarFrom(tx)).shift(
+          getWorkshopDayBounds(date).dayStart,
+        );
+        if (shift.reason || date < shift.start_at || date > shift.end_at)
           throw new BadRequestException(
             'Choose a completion during workshop hours.',
           );
       }
-      await tx.auditLog.create({
-        data: {
-          actor_id: actorId,
-          entity_type: 'repair_job',
-          entity_id: id,
-          action: adjustmentAction,
-          details: at?.toISOString() ?? null,
-          created_at: new Date(),
-        },
+      const action =
+        state === 'pending'
+          ? 'completion_proposed'
+          : state === 'confirmed'
+            ? 'completion_confirmed'
+            : 'completion_clarification';
+      const details = {
+        at: date.toISOString(),
+        mechanicId,
+        note,
+        state,
+        feedback,
+        previousId: current?.id,
+      };
+      const event = {
+        actor_id: actorId,
+        entity_id: id,
+        entity_type: 'repair_job',
+        created_at: new Date(),
+      };
+      const saved = await tx.auditLog.create({
+        data: { ...event, action, details: JSON.stringify(details) },
       });
-      const estimate = calendar.estimate(job, job.appointment, at);
-      const when = estimate.estimated_completion_at?.toLocaleString('en-PH', {
+      const time = date.toLocaleString('en-PH', {
         timeZone: DEFAULT_WORKSHOP_TIMEZONE,
         timeZoneName: 'short',
       });
-      await tx.notification.create({
-        data: {
-          user_id: job.appointment.customer.user_id,
-          type: adjustmentAction,
-          message:
-            job.job_number +
-            ' estimated completion: ' +
-            (when ?? 'pending workshop review') +
-            '. Timing may change.',
-        },
-      });
-      return estimate;
+      const label = job.job_number;
+      if (state === 'confirmed') {
+        await tx.auditLog.create({
+          data: { ...event, action: adjustmentAction, details: details.at },
+        });
+        await tx.notification.create({
+          data: {
+            user_id: job.appointment.customer.user_id,
+            type: action,
+            message:
+              label + ' estimated completion: ' + time + '. Timing may change.',
+          },
+        });
+      }
+      if (state === 'pending') {
+        const advisors = await tx.user.findMany({
+          where: {
+            is_active: true,
+            role: { in: ['admin', 'service_advisor'] },
+          },
+          select: { id: true },
+        });
+        await tx.notification.createMany({
+          data: advisors.map((a) => ({
+            user_id: a.id,
+            type: action,
+            message:
+              label + ' needs your review. Proposed completion: ' + time + '.',
+          })),
+        });
+      } else
+        await tx.notification.create({
+          data: {
+            user_id: mechanicId,
+            type: action,
+            message:
+              label +
+              (state === 'confirmed'
+                ? ' completion confirmed for ' + time
+                : ' needs a revised time. ' + feedback),
+          },
+        });
+      return { id: saved.id, ...details, action };
     });
-    this.realtime?.emit('repair_jobs', adjustmentAction, id);
-    this.realtime?.emit('appointments', adjustmentAction, id);
+    this.realtime?.emit('repair_jobs', result.action, id);
+    if (result.state === 'confirmed')
+      this.realtime?.emit('appointments', adjustmentAction, id);
     return result;
   }
 
@@ -331,7 +428,7 @@ export class RepairJobService {
       include: fullJobInclude,
       orderBy: { created_at: 'desc' },
     });
-    return withEstimates(this.prisma, jobs);
+    return withEstimates(this.prisma, jobs, true);
   }
 
   async getForCustomer(userId: string, id: string) {
@@ -353,7 +450,7 @@ export class RepairJobService {
       },
       orderBy: { created_at: 'desc' },
     });
-    return jobs.map((job) => {
+    return (await withEstimates(this.prisma, jobs)).map((job) => {
       const revisions = job.estimate?.revisions ?? [];
       const allItems = revisions.flatMap((rev) => rev.items ?? []);
       return {
@@ -562,6 +659,7 @@ export class RepairJobService {
 
   async assign(actorId: string, id: string, dto: AssignRepairJobDto) {
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockSchedule(tx);
       const job = await tx.repairJob.findUnique({
         where: { id },
         include: {
@@ -569,8 +667,14 @@ export class RepairJobService {
         },
       });
       if (!job) throw new NotFoundException('Repair job not found');
-      if (['delivered', 'cancelled'].includes(job.status))
-        throw new BadRequestException('A closed repair job cannot be assigned');
+      if (
+        !['awaiting_approval', 'scheduled', 'in_progress', 'on_hold'].includes(
+          job.status,
+        )
+      )
+        throw new BadRequestException(
+          'This repair cannot be assigned at its current stage',
+        );
 
       const mechanic = await tx.user.findUnique({
         where: { id: dto.mechanic_id },
@@ -584,14 +688,23 @@ export class RepairJobService {
           'The assigned mechanic and vehicle inspector must be different people',
         );
 
-      const { approvedItems: assignedApprovedItems } =
+      const { approvedItems: assignedApprovedItems, hasPendingItems } =
         await this.getEstimateStatements(tx, id);
       if (!assignedApprovedItems.length)
         throw new BadRequestException(
           'A current estimate revision with customer-approved repair items is required before assignment',
         );
 
-      if (job.assigned_mechanic_id === mechanic.id) {
+      if (hasPendingItems)
+        throw new BadRequestException(
+          'Resolve pending customer decisions before assignment.',
+        );
+      const schedule = job.status === 'awaiting_approval';
+      if (!job.checked_in_at)
+        throw new BadRequestException(
+          'Check in the vehicle before assignment.',
+        );
+      if (!schedule && job.assigned_mechanic_id === mechanic.id) {
         return {
           updated: await tx.repairJob.findUnique({
             where: { id },
@@ -602,15 +715,43 @@ export class RepairJobService {
       }
 
       const updated = await tx.repairJob.update({
-        where: { id },
-        data: { assigned_mechanic_id: mechanic.id },
+        where: { id, status: job.status },
+        data: {
+          assigned_mechanic_id: mechanic.id,
+          ...(job.assigned_mechanic_id !== mechanic.id ? { chat_epoch: randomUUID() } : {}),
+          ...(schedule ? { status: 'scheduled' } : {}),
+        },
         include: fullJobInclude,
       });
+      if (schedule) {
+        await tx.jobStatusHistory.create({
+          data: {
+            repair_job_id: id,
+            old_status: job.status,
+            new_status: 'scheduled',
+            changed_by: actorId,
+          },
+        });
+        await tx.notification.create({
+          data: {
+            user_id: (
+              await tx.customer.findUniqueOrThrow({
+                where: { id: updated.appointment.customer_id },
+              })
+            ).user_id,
+            type: 'repair_status',
+            message:
+              updated.job_number +
+              ' has a mechanic assigned and is awaiting repair.',
+          },
+        });
+      }
       const reassigned = Boolean(job.assigned_mechanic_id);
       await tx.auditLog.create({
         data: {
           actor_id: actorId,
           action: reassigned ? 'mechanic_reassigned' : 'mechanic_assigned',
+          created_at: new Date(),
           entity_type: 'repair_job',
           entity_id: id,
           details: JSON.stringify({
@@ -630,6 +771,8 @@ export class RepairJobService {
       });
       return { updated, changed: true };
     });
+    if (result.changed)
+      this.realtime?.emit('repair_jobs', 'mechanic_assigned', id);
     return result.updated;
   }
 
@@ -1998,8 +2141,10 @@ export class RepairJobService {
     const estimate = await this.prisma.$transaction(async (tx) => {
       const { revisions } = await this.getEstimateStatements(tx, id);
       const latestRevision = revisions[revisions.length - 1];
-      if (!latestRevision)
-        throw new BadRequestException('The estimate has no current revision');
+      if (!latestRevision || latestRevision.status !== 'sent')
+        throw new BadRequestException(
+          'This quotation has already been resolved or is unavailable.',
+        );
       const itemDecision =
         dto.decision === 'approved' ? 'approved' : 'rejected';
       const pendingItems = latestRevision.items.filter(
@@ -2371,6 +2516,8 @@ export class RepairJobService {
     dto: UpdateRepairStatusDto,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
+      if (dto.status === 'in_progress' && role === 'mechanic')
+        await lockSchedule(tx);
       const job = await tx.repairJob.findUnique({ where: { id } });
       if (!job) throw new NotFoundException('Repair job not found');
       if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
@@ -2406,21 +2553,39 @@ export class RepairJobService {
           );
       }
 
-      if (dto.status === 'scheduled') {
-        const estimate = await tx.repairEstimate.findUnique({
-          where: { repair_job_id: id },
-        });
-        const { allItems, approvedItems, hasPendingItems } =
-          await this.getEstimateStatements(tx, id);
+      if (['inspection', 'awaiting_approval', 'scheduled'].includes(dto.status))
+        throw new BadRequestException(
+          'Use check-in, send a quotation or assign a mechanic for this stage.',
+        );
+      if (dto.status === 'in_progress' && !returningToWork) {
+        if (role !== 'mechanic')
+          throw new ForbiddenException(
+            'Only the assigned mechanic can start or resume work.',
+          );
         if (
-          !estimate ||
-          allItems.length === 0 ||
-          hasPendingItems ||
-          approvedItems.length === 0
+          !job.checked_in_at ||
+          (!job.work_started_at && job.status === 'on_hold')
         )
           throw new BadRequestException(
-            'Customer approval is required for the current estimate revision before scheduling this repair',
+            'Check in and assign approved work first.',
           );
+        const scope = await this.getEstimateStatements(tx, id);
+        if (!scope.approvedItems.length || scope.hasPendingItems)
+          throw new BadRequestException(
+            'Resolve the quotation before starting work.',
+          );
+        if (job.status === 'scheduled') {
+          const review = (await proposals(tx, [id])).get(id);
+          if (
+            !review ||
+            review.mechanicId !== actorId ||
+            review.state === 'clarification' ||
+            Date.parse(review.at) <= Date.now()
+          )
+            throw new BadRequestException(
+              'Submit a current estimated completion time before starting repair.',
+            );
+        }
       }
       if (!transitions[job.status]?.includes(dto.status))
         throw new BadRequestException(
@@ -2581,6 +2746,16 @@ export class RepairJobService {
         'repair_status',
         `Repair job ${result.job.job_number} is now ${dto.status.replaceAll('_', ' ')}.`,
       );
+    if (role === 'mechanic' && dto.status !== 'completed_for_quality_check') {
+      await this.notifications?.notifyRoles(
+        ['service_advisor', 'admin'],
+        'repair_status',
+        result.job.job_number +
+          ' is now ' +
+          dto.status.replaceAll('_', ' ') +
+          '.',
+      );
+    }
     if (result.returningToWork && result.job.assigned_mechanic_id)
       await this.notify(
         result.job.assigned_mechanic_id,
@@ -2825,79 +3000,5 @@ export class RepairJobService {
       }
     }
     return created.noteRow;
-  }
-
-  async postCustomerThreadMessage(
-    actorId: string,
-    role: string,
-    id: string,
-    message: string,
-  ) {
-    const noteText = message.trim();
-    if (!noteText) throw new BadRequestException('Message cannot be empty');
-
-    const job = await this.prisma.repairJob.findUnique({
-      where: { id },
-      include: { vehicle: { include: { customer: true } } },
-    });
-    if (!job) throw new NotFoundException('Repair job not found');
-    if (['delivered', 'cancelled'].includes(job.status))
-      throw new BadRequestException(
-        'This repair job is closed. Please contact the workshop directly for further questions.',
-      );
-
-    if (role === 'customer' && job.vehicle?.customer?.user_id !== actorId) {
-      throw new ForbiddenException(
-        'You can only message on your own repair job',
-      );
-    }
-    if (role === 'mechanic' && job.assigned_mechanic_id !== actorId) {
-      throw new ForbiddenException(
-        'You can only message on jobs assigned to you',
-      );
-    }
-
-    const now = new Date();
-    const created = await this.prisma.jobNote.create({
-      data: {
-        repair_job_id: id,
-        author_id: actorId,
-        note: noteText,
-        visibility: 'customer',
-        created_at: now,
-      },
-      include: { author: { select: { id: true, name: true, role: true } } },
-    });
-    this.realtime?.emit('repair_jobs', 'job_message', id);
-
-    if (role === 'customer') {
-      if (this.notifications) {
-        await this.notifications.notifyRoles(
-          ['service_advisor'],
-          'customer_message',
-          `Customer message on ${job.job_number}: ${noteText.slice(0, 120)}`,
-          `Message on ${job.job_number}`,
-        );
-      } else {
-        await this.notifyActiveAdvisors(
-          `Customer message on ${job.job_number}: ${noteText.slice(0, 120)}`,
-        );
-      }
-      if (job.assigned_mechanic_id) {
-        await this.notify(
-          job.assigned_mechanic_id,
-          'customer_message',
-          `Customer question on ${job.job_number}: ${noteText.slice(0, 120)}`,
-        );
-      }
-    } else if (job.vehicle?.customer?.user_id) {
-      await this.notify(
-        job.vehicle.customer.user_id,
-        'repair_message',
-        `Update on ${job.job_number}: ${noteText.slice(0, 120)}`,
-      );
-    }
-
-    return created;
   }
 }

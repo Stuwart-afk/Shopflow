@@ -327,6 +327,15 @@ export const api = {
     );
     return response.data;
   },
+  async proposeCompletion(id: string, at: string, note: string) {
+    return (
+      await client.post(
+        `/repair-jobs/${id}/completion-proposals`,
+        { at, note },
+        { headers: await authHeaders() },
+      )
+    ).data;
+  },
   async updateRepairStatus(
     id: string,
     status: string,
@@ -447,12 +456,6 @@ export const api = {
     });
     return response.data;
   },
-  async postRepairMessage(id: string, message: string) {
-    const response = await client.post(
-      `/repair-jobs/${id}/messages`,
-      { message },
-      { headers: await authHeaders() },
-    );
-    return response.data;
-  },
 };
+
+export { client };

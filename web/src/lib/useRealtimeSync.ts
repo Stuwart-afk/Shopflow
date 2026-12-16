@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 export type RealtimeTopic =
+  | "chat"
   | "appointments"
   | "repair_jobs"
   | "estimates"
@@ -63,6 +64,7 @@ export function useRealtimeSync(
           throw new Error(`SSE status ${response.status}`);
         }
 
+        if (attempt > 0 && !cancelled) triggerSync();
         attempt = 0;
         if (!cancelled) setLive(true);
 

@@ -21,7 +21,6 @@ import {
   currentEstimateRevision,
   decisionLabel,
   formatPeso,
-  scheduleBlockReason,
   stageIndex,
   statusBadgeClass,
   statusLabel,
@@ -55,8 +54,6 @@ export default function RepairJobDetailHub({
   const [deliveryError, setDeliveryError] = useState("");
   const [returnConfirmOpen, setReturnConfirmOpen] = useState(false);
   const [returnReason, setReturnReason] = useState("");
-  const [chatInput, setChatInput] = useState("");
-  const [chatSending, setChatSending] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -166,7 +163,7 @@ export default function RepairJobDetailHub({
     () => items.filter((item) => !item.decision || item.decision === "pending"),
     [items],
   );
-  const blockReason = useMemo(() => (job ? scheduleBlockReason(job) : null), [job]);
+
   const latestMechanicProposal = useMemo(() => {
     const notes = job?.notes || [];
     const lastRevTime = revision?.created_at
@@ -288,7 +285,11 @@ export default function RepairJobDetailHub({
                       {job.job_number}
                     </span>
                     <span className={statusBadgeClass(job.status)}>
-                      {statusLabel(job.status)}
+                      {job.status === "awaiting_approval" &&
+                      !pendingItems.length &&
+                      approvedItems.length > 0
+                        ? "Awaiting assignment"
+                        : statusLabel(job.status)}
                     </span>
                     {latestQc?.outcome === "failed" && job.status === "in_progress" && (
                       <span className="sf-status sf-status-danger">
@@ -297,14 +298,27 @@ export default function RepairJobDetailHub({
                     )}
                   </div>
                   <h1 className="mt-2 text-2xl font-bold text-slate-900 lg:text-3xl">
-                    {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model} ·{" "}
-                    <span className="font-mono">{job.vehicle?.plate_number}</span>
+                    {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}{" "}
+                    ·{" "}
+                    <span className="font-mono">
+                      {job.vehicle?.plate_number}
+                    </span>
                   </h1>
                   <p className="mt-1 text-sm text-slate-500">
-                    Customer: <b className="text-slate-700">{job.appointment?.customer?.user?.name || "Customer"}</b>{" "}
-                    · Requested service: <b className="text-slate-700">{job.appointment?.service?.name || "Service"}</b>
+                    Customer:{" "}
+                    <b className="text-slate-700">
+                      {job.appointment?.customer?.user?.name || "Customer"}
+                    </b>{" "}
+                    · Requested service:{" "}
+                    <b className="text-slate-700">
+                      {job.appointment?.service?.name || "Service"}
+                    </b>
                   </p>
-                  <CompletionEstimate key={job.id} job={job} refresh={() => load(true)} />
+                  <CompletionEstimate
+                    key={job.id + (job.completion_proposal?.id ?? "")}
+                    job={job}
+                    refresh={() => load(true)}
+                  />
                 </div>
 
                 <div className="flex flex-wrap gap-2">
@@ -347,65 +361,37 @@ export default function RepairJobDetailHub({
                           : "Prepare catalog estimate →"}
                       </Link>
                     ))}
-                  {job.status === "awaiting_approval" && blockReason && (
-                    !job.assigned_mechanic_id &&
-                    approvedItems.length > 0 &&
-                    pendingItems.length === 0 ? (
+                  {job.status === "awaiting_approval" &&
+                    (approvedItems.length && !pendingItems.length ? (
                       <button
                         type="button"
                         onClick={() => setTab("mechanic")}
                         className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
                       >
-                        Assign mechanic to schedule →
+                        {job.assigned_mechanic_id
+                          ? "Confirm mechanic for revised work"
+                          : "Assign mechanic"}
                       </button>
                     ) : (
-                      <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800">
-                        Awaiting customer decision
+                      <span className="text-xs font-bold text-amber-800">
+                        {pendingItems.length
+                          ? "Awaiting customer decision"
+                          : "No work authorized"}
                       </span>
-                    )
-                  )}
-                  {job.status === "on_hold" && (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() =>
-                        void runAction(
-                          () => staffApi.updateRepairJobStatus(job.id, "scheduled"),
-                          "Repair job resumed to scheduled.",
-                        )
-                      }
-                      className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                    >
-                      Resume to scheduled →
-                    </button>
-                  )}
-                  {job.status === "awaiting_approval" && !blockReason && (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() =>
-                        void runAction(
-                          () => staffApi.updateRepairJobStatus(job.id, "scheduled"),
-                          "Repair job marked as scheduled.",
-                        )
-                      }
-                      className="rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"
-                    >
-                      Mark as scheduled →
-                    </button>
-                  )}
-                  {job.status === "ready_for_pickup" && latestQc?.outcome === "passed" && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeliveryError("");
-                        setDeliveryOpen(true);
-                      }}
-                      className="rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"
-                    >
-                      Review & record delivery →
-                    </button>
-                  )}
+                    ))}
+                  {job.status === "ready_for_pickup" &&
+                    latestQc?.outcome === "passed" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeliveryError("");
+                          setDeliveryOpen(true);
+                        }}
+                        className="rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"
+                      >
+                        Review & record delivery →
+                      </button>
+                    )}
                   {job.status === "delivered" && (
                     <button
                       type="button"
@@ -453,7 +439,7 @@ export default function RepairJobDetailHub({
                       ["overview", "1. Intake & overview"],
                       ["inspection", "2. Initial inspection"],
                       ["estimate", "3. Estimate & approvals"],
-                      ["mechanic", "4. Mechanic & schedule"],
+                      ["mechanic", "4. Mechanic & work"],
                       ["quality", "5. Quality & delivery"],
                     ] as const
                   ).map(([key, label]) => (
@@ -651,8 +637,8 @@ export default function RepairJobDetailHub({
                             className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
                           >
                             {job.assigned_mechanic_id
-                              ? "Proceed to schedule →"
-                              : "Assign mechanic to schedule →"}
+                              ? "Review assignment →"
+                              : "Assign mechanic →"}
                           </button>
                         ) : (
                           <span className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">
@@ -778,8 +764,10 @@ export default function RepairJobDetailHub({
                                             : `Statement #${rev.revision_number} · New proposed findings`}
                                         </span>
                                         <span className="ml-2 text-slate-500">
-                                          {revItems.length} item(s) · {formatPeso(rev.total_amount)}
-                                          {index === 0 && lifoRevisions.length > 1
+                                          {revItems.length} item(s) ·{" "}
+                                          {formatPeso(rev.total_amount)}
+                                          {index === 0 &&
+                                          lifoRevisions.length > 1
                                             ? " · Latest"
                                             : ""}
                                         </span>
@@ -805,7 +793,8 @@ export default function RepairJobDetailHub({
                                                 {item.description}
                                               </div>
                                               <div className="text-slate-500">
-                                                {item.item_type} · Qty {item.quantity} ×{" "}
+                                                {item.item_type} · Qty{" "}
+                                                {item.quantity} ×{" "}
                                                 {formatPeso(item.unit_price)}
                                                 {item.source_label
                                                   ? ` · ${item.source_label}`
@@ -888,13 +877,20 @@ export default function RepairJobDetailHub({
                         Scheduling & assignment readiness
                       </div>
                       <div className="grid gap-2 text-xs sm:grid-cols-2">
-                        <div className={`rounded-lg p-2.5 ${approvedItems.length > 0 && pendingItems.length === 0 ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
-                          {approvedItems.length > 0 && pendingItems.length === 0 ? "✓" : "○"}{" "}
-                          Customer decisions resolved ({approvedItems.length} approved)
+                        <div
+                          className={`rounded-lg p-2.5 ${approvedItems.length > 0 && pendingItems.length === 0 ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}
+                        >
+                          {approvedItems.length > 0 && pendingItems.length === 0
+                            ? "✓"
+                            : "○"}{" "}
+                          Customer decisions resolved ({approvedItems.length}{" "}
+                          approved)
                         </div>
-                        <div className={`rounded-lg p-2.5 ${job.assigned_mechanic_id ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
-                          {job.assigned_mechanic_id ? "✓" : "○"}{" "}
-                          Mechanic: {job.assigned_mechanic?.name || "Unassigned"}
+                        <div
+                          className={`rounded-lg p-2.5 ${job.assigned_mechanic_id ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}
+                        >
+                          {job.assigned_mechanic_id ? "✓" : "○"} Mechanic:{" "}
+                          {job.assigned_mechanic?.name || "Unassigned"}
                         </div>
                       </div>
 
@@ -903,7 +899,13 @@ export default function RepairJobDetailHub({
                           Assign active mechanic
                           <select
                             disabled={
-                              ["delivered", "cancelled"].includes(job.status) ||
+                              ![
+                                "scheduled",
+                                "awaiting_approval",
+                                "in_progress",
+                                "on_hold",
+                              ].includes(job.status) ||
+                              pendingItems.length > 0 ||
                               approvedItems.length === 0 ||
                               saving
                             }
@@ -914,7 +916,8 @@ export default function RepairJobDetailHub({
                             <option value="">Choose an active mechanic</option>
                             {mechanics.map((mechanic) => (
                               <option key={mechanic.id} value={mechanic.id}>
-                                {mechanic.name} · {mechanicWorkload(mechanic.id)} active jobs
+                                {mechanic.name} ·{" "}
+                                {mechanicWorkload(mechanic.id)} active jobs
                               </option>
                             ))}
                           </select>
@@ -925,7 +928,9 @@ export default function RepairJobDetailHub({
                             saving ||
                             !mechanicId ||
                             approvedItems.length === 0 ||
-                            mechanicId === job.assigned_mechanic_id
+                            pendingItems.length > 0 ||
+                            (job.status !== "awaiting_approval" &&
+                              mechanicId === job.assigned_mechanic_id)
                           }
                           onClick={() =>
                             void runAction(
@@ -935,29 +940,20 @@ export default function RepairJobDetailHub({
                           }
                           className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-45"
                         >
-                          {job.assigned_mechanic ? "Reassign mechanic" : "Assign mechanic"}
+                          {job.assigned_mechanic
+                            ? job.status === "awaiting_approval"
+                              ? "Confirm assignment"
+                              : "Reassign mechanic"
+                            : "Assign mechanic"}
                         </button>
                       </div>
 
                       {job.status === "awaiting_approval" && (
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
-                          <span className="text-xs text-slate-600">
-                            {blockReason || "Ready to schedule for workshop execution."}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={Boolean(blockReason) || saving}
-                            onClick={() =>
-                              void runAction(
-                                () => staffApi.updateRepairJobStatus(job.id, "scheduled"),
-                                "Repair job marked as scheduled.",
-                              )
-                            }
-                            className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white disabled:bg-slate-300"
-                          >
-                            Mark as scheduled →
-                          </button>
-                        </div>
+                        <p className="text-xs text-slate-600">
+                          Once all decisions are in, assignment moves approved
+                          work to Awaiting repair. The mechanic submits a time
+                          and starts work.
+                        </p>
                       )}
                     </div>
 
@@ -982,7 +978,8 @@ export default function RepairJobDetailHub({
                             <ul className="mt-2 space-y-1.5 text-slate-700">
                               {job.labor_entries.map((entry) => (
                                 <li key={entry.id}>
-                                  <b>{entry.description}</b> · {entry.minutes_worked} min
+                                  <b>{entry.description}</b> ·{" "}
+                                  {entry.minutes_worked} min
                                 </li>
                               ))}
                             </ul>
@@ -1113,7 +1110,8 @@ export default function RepairJobDetailHub({
                               QC Attempt #{latestQc.attempt_number}
                             </b>
                             <div className="text-xs text-slate-500">
-                              Inspector: {latestQc.inspector?.name || "Assigned inspector"}
+                              Inspector:{" "}
+                              {latestQc.inspector?.name || "Assigned inspector"}
                             </div>
                           </div>
                           <span
@@ -1160,7 +1158,8 @@ export default function RepairJobDetailHub({
                     {job.delivery && (
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950">
                         <div className="text-sm font-bold">
-                          Delivered · {new Date(job.delivery.delivered_at).toLocaleString()}
+                          Delivered ·{" "}
+                          {new Date(job.delivery.delivered_at).toLocaleString()}
                         </div>
                         <div className="mt-2 grid gap-2 sm:grid-cols-2">
                           <div>
@@ -1235,81 +1234,10 @@ export default function RepairJobDetailHub({
                   </div>
                 </div>
 
-                <div className="sf-card p-5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <div className="sf-kicker">Customer & workshop chat</div>
-                    <span className="text-[11px] text-slate-400">
-                      {(job.notes || []).length} msg
-                    </span>
-                  </div>
-                  <div className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1">
-                    {(job.notes || []).length === 0 ? (
-                      <p className="text-slate-500">
-                        No messages with the customer yet.
-                      </p>
-                    ) : (
-                      (job.notes || []).map((n) => (
-                        <div
-                          key={n.id}
-                          className={`rounded-xl p-2.5 ${
-                            n.author?.role === "customer"
-                              ? "border border-blue-200 bg-blue-50/80"
-                              : "border border-slate-100 bg-slate-50"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <b className="text-slate-800">
-                              {n.author?.name || "Workshop"} (
-                              {String(n.author?.role || "staff").replaceAll("_", " ")})
-                            </b>
-                            <span className="text-slate-400">
-                              {new Date(n.created_at).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-slate-700">{n.note}</p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                  <form
-                    onSubmit={async (event) => {
-                      event.preventDefault();
-                      if (!chatInput.trim() || !job) return;
-                      setChatSending(true);
-                      try {
-                        await staffApi.postRepairMessage(
-                          job.id,
-                          chatInput.trim(),
-                        );
-                        setChatInput("");
-                        await load(true);
-                      } catch (e: unknown) {
-                        setError(getErrorMessage(e, "Unable to send message."));
-                      } finally {
-                        setChatSending(false);
-                      }
-                    }}
-                    className="sf-no-print mt-3 flex gap-2"
-                  >
-                    <input
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      placeholder="Reply to customer..."
-                      className="sf-input flex-1 px-2.5 py-2 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      disabled={chatSending || !chatInput.trim()}
-                      className="sf-primary rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40"
-                    >
-                      {chatSending ? "..." : "Send"}
-                    </button>
-                  </form>
-                </div>
-
+                {!!job.notes?.length && <details className="sf-card p-5 text-xs">
+                  <summary className="cursor-pointer font-semibold">Workshop notes and earlier messages ({job.notes.length})</summary>
+                  {job.notes.map(n=><div key={n.id} className="mt-3 break-words"><b>{n.author?.name || "Workshop"}</b> - {new Date(n.created_at).toLocaleString()}<p>{n.note}</p></div>)}
+                </details>}
                 {(job.status_history?.length ?? 0) > 0 && (
                   <div className="sf-card p-5 text-xs">
                     <div className="sf-kicker">Workflow timeline</div>

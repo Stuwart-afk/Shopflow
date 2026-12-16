@@ -1,24 +1,26 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateVehicleDto } from './dto/create-vehicle.dto.js';
+import { normalizePhPlate } from './plate-number.js';
 
 @Injectable()
 export class VehicleService {
     constructor(private readonly prisma:PrismaService){}
 
     async createVehicle(customerId: string, dto: CreateVehicleDto){
+        const plateNumber = normalizePhPlate(dto.plate_number);
         const existingPlate = await this.prisma.vehicle.findUnique({
-            where: {plate_number: dto.plate_number},
+            where: {plate_number: plateNumber},
         });
 
         if (existingPlate) {
-            throw new ConflictException(`Plate number ${dto.plate_number} is already registed`);
+            throw new ConflictException(`Plate number ${plateNumber} is already registered`);
         }
 
         const vehicle = await this.prisma.vehicle.create({
             data: {
                 customer_id: customerId,
-                plate_number: dto.plate_number,
+                plate_number: plateNumber,
                 make: dto.make,
                 model: dto.model,
                 year: dto.year
@@ -58,14 +60,15 @@ export class VehicleService {
         dto: CreateVehicleDto) 
         {
             const vehicle = await this.getVehicleById(vehicleId, customerId);
+            const plateNumber = normalizePhPlate(dto.plate_number);
 
-            if (dto.plate_number !== vehicle.plate_number) {
+            if (plateNumber !== vehicle.plate_number) {
                 const existingPlate = await this.prisma.vehicle.findUnique({
-                    where: { plate_number: dto.plate_number}
+                    where: { plate_number: plateNumber}
                 });
                 
                 if (existingPlate) {
-                    throw new ConflictException(`Plate number ${dto.plate_number} is already registered`
+                    throw new ConflictException(`Plate number ${plateNumber} is already registered`
                     );
                 }
             }
@@ -73,7 +76,7 @@ export class VehicleService {
             const updated = await this.prisma.vehicle.update({
                 where: {id: vehicleId},
                 data: {
-                    plate_number: dto.plate_number,
+                    plate_number: plateNumber,
                     make: dto.make,
                     model: dto.model,
                     year: dto.year,

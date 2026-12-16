@@ -7,6 +7,8 @@ datasource db {
 }
 
 model User {
+  messages ChatMessage[]
+  chat_reads ChatRead[]
   id            String   @id @default(uuid())
   name          String
   email         String   @unique
@@ -206,6 +208,8 @@ model AppointmentService {
 }
 
 model RepairJob {
+  chat_epoch String @default("initial")
+  messages ChatMessage[]
   id                    String    @id @default(uuid())
   job_number            String    @unique @map("job_number")
   appointment_id        String    @unique @map("appointment_id")
@@ -569,4 +573,29 @@ model ClosedDay {
   created_at DateTime @default(now()) @map("created_at")
 
   @@map("closed_days")
+}
+
+model ChatMessage {
+  id Int @id @default(autoincrement())
+  job_id String
+  job RepairJob @relation(fields: [job_id], references: [id], onDelete: Cascade)
+  thread String
+  mechanic_name String?
+  sender_id String
+  sender User @relation(fields: [sender_id], references: [id])
+  sender_role String
+  client_id String
+  body String @db.VarChar(2000)
+  created_at DateTime @default(now())
+  reads ChatRead[]
+  @@unique([sender_id, client_id])
+  @@index([job_id, thread, id])
+}
+
+model ChatRead {
+  message_id Int
+  message ChatMessage @relation(fields: [message_id], references: [id], onDelete: Cascade)
+  user_id String
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  @@id([message_id, user_id])
 }

@@ -247,7 +247,7 @@ export default function HomeScreen({ navigation }: any) {
           <View style={styles.darkCardTop}>
             <Text style={styles.jobNumber}>{activeJob.job_number}</Text>
             <View style={styles.yellowBadge}>
-              <Text style={styles.yellowBadgeText}>{statusMeta(activeJob.status).label}</Text>
+              <Text style={styles.yellowBadgeText}>{activeJob.status === 'awaiting_approval' && activeJob.estimate?.status === 'approved' ? 'Awaiting assignment' : statusMeta(activeJob.status).label}</Text>
             </View>
           </View>
           <Text style={styles.darkCardTitle}>
@@ -278,7 +278,7 @@ export default function HomeScreen({ navigation }: any) {
             </Text>
           </TouchableOpacity>
           <Text style={styles.darkCardFooter}>
-            {statusMeta(activeJob.status).label} · Updated {new Date(activeJob.updated_at || activeJob.created_at).toLocaleString()}
+            {activeJob.status === 'awaiting_approval' && activeJob.estimate?.status === 'approved' ? 'Awaiting assignment' : statusMeta(activeJob.status).label} · Updated {new Date(activeJob.updated_at || activeJob.created_at).toLocaleString()}
           </Text>
         </View> : <View style={styles.darkCard}><Text style={styles.darkCardTitle}>No active repair</Text><Text style={styles.darkCardDesc}>When the workshop creates a repair job, its live status and estimate will appear here.</Text><TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}><Text style={styles.blueButtonText}>Book a service →</Text></TouchableOpacity></View>}
 

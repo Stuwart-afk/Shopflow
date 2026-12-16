@@ -29,6 +29,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
   let vehicle2Id = '';
   let serviceId = '';
   let inspectorId = '';
+  let replacementId = '';
   let mechanicId = '';
 
   async function loginAs(email: string) {
@@ -86,6 +87,10 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     );
     const mechUser = await makeUser('mechanic', 'mechanic', 'E2E Mechanic');
     await makeUser('admin', 'admin', 'E2E Admin');
+    await makeUser('other','customer','Other Customer');
+    await makeUser('second','service_advisor','Second Advisor');
+    const replacement=await makeUser('replacement','mechanic','Replacement');
+    replacementId=replacement.id;
     inspectorId = inspUser.id;
     mechanicId = mechUser.id;
 
@@ -264,24 +269,20 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
           .set('Authorization', 'Bearer ' + tokens.customer)
           .expect(200)
       ).body;
-    expect((await customerJob()).estimated_completion_at).toBe(
-      apptRes.body.end_at,
-    );
-    const override = async (when: string | null, code = 200) =>
+    expect((await customerJob()).estimated_completion_at).toBeNull();
+    const propose = (at: string, code = 201) =>
+      request(app.getHttpServer())
+        .post('/repair-jobs/' + jobId + '/completion-proposals')
+        .set('Authorization', 'Bearer ' + tokens.mechanic)
+        .send({ at, note: 'Private technician timing' })
+        .expect(code);
+    const review = (proposalId: string, decision: string, code = 200) =>
       request(app.getHttpServer())
         .patch('/repair-jobs/' + jobId + '/completion-estimate')
         .set('Authorization', 'Bearer ' + tokens.advisor)
-        .send({ estimated_completion_at: when })
+        .send({ proposalId, decision, feedback: 'Allow time for checks' })
         .expect(code);
-    await override(nextWeekdayAt(6, 23).toISOString(), 400);
-    const revised = nextWeekdayAt(6, 14).toISOString();
-    await override(revised);
-    expect(await customerJob()).toMatchObject({
-      estimated_completion_at: revised,
-      completion_source: 'advisor',
-    });
-    await override(null);
-    expect((await customerJob()).completion_source).toBe('appointment');
+    const revised = nextWeekdayAt(12, 14).toISOString();
 
     // Scenario 4: Same vehicle with active RepairJob CANNOT book another appointment
     await request(app.getHttpServer())
@@ -374,12 +375,12 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ decision: 'approved' })
       .expect(201);
 
-    // Advisor schedules & assigns mechanic
+    // Manual scheduling is blocked. Assignment advances the repair.
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .send({ status: 'scheduled' })
-      .expect(200);
+      .expect(400);
 
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/assign`)
@@ -387,14 +388,54 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ mechanic_id: mechanicId })
       .expect(200);
 
-    // Mechanic starts, documents, submits for QC
+    expect((await customerJob()).status).toBe('scheduled');
+    const startAs = (token: string) =>
+      request(app.getHttpServer())
+        .patch('/repair-jobs/' + jobId + '/status')
+        .set('Authorization', 'Bearer ' + token)
+        .send({ status: 'in_progress' });
+    await startAs(tokens.mechanic).expect(400);
+    await propose(nextWeekdayAt(12, 23).toISOString(), 400);
+    const assigned = async () =>
+      (
+        await request(app.getHttpServer())
+          .get('/repair-jobs/assigned')
+          .set('Authorization', 'Bearer ' + tokens.mechanic)
+          .expect(200)
+      ).body.find((j: { id: string }) => j.id === jobId);
+    expect((await assigned()).suggested_completion_at).toBe(
+      apptRes.body.end_at,
+    );
+    const first = (await propose(revised)).body;
+    expect((await assigned()).completion_proposal.state).toBe('pending');
+    await review(first.id, 'clarify');
+    expect((await assigned()).completion_proposal.feedback).toBe(
+      'Allow time for checks',
+    );
+    await startAs(tokens.mechanic).expect(400);
+    const next = (await propose(revised)).body;
+    await review(first.id, 'confirm', 409);
+    await startAs(tokens.advisor).expect(403);
+    const visible = await customerJob();
+    expect(visible.estimated_completion_at).toBeNull();
+    expect(visible).not.toHaveProperty('completion_proposal');
+    expect(JSON.stringify(visible)).not.toContain('Private technician timing');
+    // Mechanic starts while review is pending
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.mechanic}`)
       .send({ status: 'in_progress' })
       .expect(200);
 
-    expect((await customerJob()).completion_source).toBe('work_start');
+    expect((await customerJob()).estimated_completion_at).toBeNull();
+    await review(next.id, 'confirm');
+    await review(next.id, 'confirm', 409);
+    expect((await customerJob()).estimated_completion_at).toBe(revised);
+    const replacement = (await propose(nextWeekdayAt(12, 15).toISOString()))
+      .body;
+    expect((await customerJob()).estimated_completion_at).toBe(revised);
+    await review(replacement.id, 'confirm');
+    expect((await customerJob()).estimated_completion_at).toBe(replacement.at);
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.mechanic}`)
@@ -450,7 +491,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       (await prisma.appointment.findUniqueOrThrow({ where: { id: apptId } }))
         .status,
     ).toBe('completed');
-    await override(revised, 400);
+    await propose(revised, 400);
   }, 30_000);
 
   it('Scenario 2 & 5: Mechanic proposal -> on_hold -> Rev #2 locks Rev #1 items -> Reject cancels appointment', async () => {
@@ -572,7 +613,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .send({ status: 'scheduled' })
-      .expect(200);
+      .expect(400);
 
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/assign`)
@@ -580,6 +621,11 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ mechanic_id: mechanicId })
       .expect(200);
 
+    await request(app.getHttpServer())
+      .post('/repair-jobs/' + jobId + '/completion-proposals')
+      .set('Authorization', 'Bearer ' + tokens.mechanic)
+      .send({ at: nextWeekdayAt(16, 14).toISOString() })
+      .expect(201);
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
       .set('Authorization', `Bearer ${tokens.mechanic}`)
@@ -866,4 +912,59 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       await prisma.service.delete({ where: { id: long.id } });
     }
   }, 30000);
+
+  it('isolates job chats by participant, check-in, start, assignment and closure', async()=>{
+    const ap=await prisma.appointment.create({data:{vehicle_id:vehicleId,customer_id:customerId,service_id:serviceId,start_at:nextWeekdayAt(60,10),end_at:nextWeekdayAt(60,11)}})
+    createdAppointmentIds.push(ap.id)
+    const {id}=await prisma.repairJob.create({data:{appointment_id:ap.id,vehicle_id:vehicleId,job_number:'CHAT-'+runId,complaint:'Test'}})
+    createdJobIds.push(id)
+    const url='/chat/'+id+'/'
+    const http=request(app.getHttpServer())
+    const get=(who:string,t?:string)=>http.get(t?url+t:'/chat').auth(tokens[who],{type:'bearer'})
+    const send=(who:string,t:string,body='Hello from '+who)=>http.post(url+t).auth(tokens[who],{type:'bearer'}).send({body,clientId:id+who+t})
+    const update=(data:Parameters<typeof prisma.repairJob.update>[0]['data'])=>prisma.repairJob.update({where:{id},data})
+    await send('customer','ca').expect(403)
+    await update({checked_in_at:new Date()})
+    for(const who of ['other','mechanic','admin','inspector'])await get(who,'ca').expect(403)
+    await send('customer','ca','   ').expect(400)
+    const first=await send('customer','ca').expect(201)
+    expect((await send('customer','ca').expect(201)).body.id).toBe(first.body.id)
+    await send('customer','ca','Changed').expect(409)
+    await http.post(url+'ca/read').auth(tokens.advisor,{type:'bearer'}).send({through:first.body.id}).expect(201)
+    const count=async(who:string)=>(await get(who)).body.find((x:{jobId:string;thread:string})=>x.jobId===id&&x.thread==='ca').unread
+    expect(await count('advisor')).toBe(0)
+    expect(await count('second')).toBe(1)
+    expect((await get('customer','ca')).body[0].read).toBe(true)
+    await send('second','ca').expect(201)
+    await send('advisor','am-initial').expect(403)
+    await update({assigned_mechanic_id:mechanicId,status:'scheduled'})
+    await send('advisor','am-initial').expect(201)
+    await get('customer','am-initial').expect(403)
+    await send('customer','cm-initial').expect(403)
+    await update({work_started_at:new Date(),status:'in_progress'})
+    await send('mechanic','cm-initial').expect(201)
+    await get('advisor','cm-initial').expect(403)
+    await get('replacement','cm-initial').expect(403)
+    await update({assigned_mechanic_id:replacementId,chat_epoch:'next'})
+    await get('mechanic','cm-initial').expect(403)
+    await get('replacement','cm-initial').expect(403)
+    await get('customer','cm-initial').expect(200)
+    await send('customer','cm-initial').expect(403)
+    await update({assigned_mechanic_id:mechanicId,chat_epoch:'back',status:'on_hold'})
+    await get('mechanic','cm-initial').expect(403)
+    const alerts=()=>prisma.notification.findMany({where:{message:'New message for CHAT-'+runId},select:{user_id:true}})
+    const previous=await alerts()
+    await send('customer','cm-back').expect(201)
+    const after=await alerts()
+    expect(after.length).toBe(previous.length+1)
+    expect(after.filter(n=>n.user_id===mechanicId).length).toBe(previous.filter(n=>n.user_id===mechanicId).length+1)
+    expect(await prisma.notification.count({where:{message:{contains:'Hello from customer'},user_id:{in:userIds}}})).toBe(0)
+    await http.post('/repair-jobs/'+id+'/messages').auth(tokens.customer,{type:'bearer'}).send({message:'old'}).expect(404)
+    for(const status of ['delivered','cancelled']){
+      await update({status})
+      await send('mechanic','cm-back').expect(403)
+      await send('advisor','ca').expect(403)
+      await get('customer','cm-back').expect(200)
+    }
+  })
 });

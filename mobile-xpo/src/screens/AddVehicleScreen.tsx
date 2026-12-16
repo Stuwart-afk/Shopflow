@@ -15,6 +15,13 @@ import { api } from '../api';
 import { authStorage } from '../lib/authStorage';
 import { SF_COLORS, SF_TYPE } from '../theme';
 import { useDialog } from '../components/DialogProvider';
+import {
+  describePhPlate,
+  formatPhPlateInput,
+  isValidPhPlate,
+  PH_PLATE_ERROR_MESSAGE,
+  PH_PLATE_HINT,
+} from '../lib/plateNumber';
 
 
 export default function AddVehicleScreen({ navigation }: any) {
@@ -30,16 +37,16 @@ export default function AddVehicleScreen({ navigation }: any) {
   const [odometer, setOdometer] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const plateInfo = describePhPlate(plate);
+
   // ── Validation ─────────────────────────────────────
   // Returns true if all fields are valid.
   // Shows an alert if something is wrong.
   const validate = (): boolean => {
-    // Plate must match ABC-1234 format (3 uppercase letters, dash, 4 digits)
-    const plateRegex = /^[A-Z]{3}-\d{4}$/;
-    if (!plateRegex.test(plate.toUpperCase())) {
+    if (!isValidPhPlate(plate)) {
       dialog.alert({
         title: 'Invalid plate',
-        message: 'Plate number must be in the format ABC-1234 (e.g., NCS-3463).',
+        message: PH_PLATE_ERROR_MESSAGE,
         tone: 'warning',
       });
       return false;
@@ -83,7 +90,7 @@ export default function AddVehicleScreen({ navigation }: any) {
       // Build the data object to send to the backend.
       // The backend expects: plate_number, make, model, year, odometer
       const vehicleData: any = {
-        plate_number: plate.toUpperCase(),
+        plate_number: formatPhPlateInput(plate),
         make: make.trim(),
         model: model.trim(),
         year: parseInt(year),
@@ -153,15 +160,15 @@ export default function AddVehicleScreen({ navigation }: any) {
         <Text style={styles.label}>Plate Number *</Text>
         <TextInput
           style={styles.input}
-          placeholder="e.g., NCS-3463"
+          placeholder="e.g., NCS-3463 or YX-4821"
           placeholderTextColor="#94A3B8"
           value={plate}
-          onChangeText={setPlate}
+          onChangeText={(text) => setPlate(formatPhPlateInput(text))}
           autoCapitalize="characters"
-          maxLength={8}
+          autoCorrect={false}
         />
-        <Text style={styles.caption}>
-          Format: ABC-1234 (3 letters, dash, 4 digits)
+        <Text style={[styles.caption, plateInfo.isValid && styles.validCaption]}>
+          {plateInfo.isValid ? `✓ ${plateInfo.label}` : PH_PLATE_HINT}
         </Text>
 
         {/* ── Make ── */}
@@ -290,6 +297,10 @@ const styles = StyleSheet.create({
     color: SF_COLORS.muted,
     marginTop: 5,
     marginLeft: 4,
+  },
+  validCaption: {
+    color: SF_COLORS.success,
+    fontWeight: '600',
   },
   infoBanner: {
     flexDirection: 'row',

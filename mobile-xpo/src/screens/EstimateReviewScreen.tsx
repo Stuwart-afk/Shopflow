@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import { api } from "../api";
+import { api, client } from "../api";
 import { Header } from "./BookServiceScreen";
 import { SF_COLORS, SF_FONTS, SF_TYPE, formatPeso, statusMeta } from "../theme";
 import { useDialog } from "../components/DialogProvider";
@@ -29,6 +29,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
   >({});
   const [askOpen, setAskOpen] = useState(false);
   const [askNote, setAskNote] = useState("");
+  const questionAttempt = React.useRef({body: "", clientId: ""});
   const [sendingQuestion, setSendingQuestion] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
@@ -229,15 +230,17 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
     }
     setSendingQuestion(true);
     try {
-      await api.postRepairMessage(
-        job.id,
-        `[HOLD / QUESTION ON ESTIMATE] ${trimmed}`,
-      );
+      const body = "[HOLD / QUESTION ON ESTIMATE] " + trimmed;
+      if (questionAttempt.current.body !== body) {
+        questionAttempt.current = {body, clientId: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2)};
+      }
+      await client.post("/chat/" + job.id + "/ca", questionAttempt.current);
+      questionAttempt.current = {body: "", clientId: ""};
       setAskNote("");
       setAskOpen(false);
       dialog.alert({
         title: "Sent to advisor",
-        message: "Your question was posted on this repair job. An advisor will reply shortly.",
+        message: "Your question is in Messages under Repair Tracking.",
         tone: "success",
       });
     } catch (e: any) {
@@ -581,6 +584,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
             {askOpen ? (
               <View style={styles.askBox}>
                 <TextInput
+                  maxLength={1970}
                   value={askNote}
                   onChangeText={setAskNote}
                   placeholder="Ask about pricing, alternatives, or ask to hold..."
