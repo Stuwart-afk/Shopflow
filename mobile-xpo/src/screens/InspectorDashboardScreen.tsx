@@ -30,7 +30,7 @@ const statusLabels: Record<string, string> = {
   received: "Received",
   inspection: "Initial inspection",
   awaiting_approval: "Awaiting customer",
-  scheduled: "Scheduled",
+  scheduled: "Awaiting repair",
   in_progress: "Repair in progress",
   on_hold: "On hold",
   completed_for_quality_check: "Pending final QC",
