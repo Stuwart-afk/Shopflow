@@ -215,16 +215,6 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         advisorPage.getByText("Estimate locked (awaiting inspection)"),
       ).toBeVisible();
 
-      await advisorPage.getByRole('button',{name:'Adjust estimate'}).click();
-      const target=new Date(Date.parse(appt.start_at)+3600000);
-      const local=new Date(+target+8*3600000).toISOString().slice(0,16);
-      await advisorPage.getByLabel(/Revised completion/).fill(local);
-      await advisorPage.getByRole('button',{name:'Save completion estimate'}).click();
-      await expect(advisorPage.getByText(/Set by staff/)).toBeVisible();
-      await advisorPage.getByRole('button',{name:'Adjust estimate'}).click();
-      await advisorPage.getByRole('button',{name:'Restore automatic timing'}).click();
-      await expect(advisorPage.getByText(/Based on appointment and service duration/)).toBeVisible();
-
       // Assign Inspector
       const assignInspRes = await request.patch(
         `${API_URL}/repair-jobs/${jobId}/assign-inspector`,
@@ -318,7 +308,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       // ── 7. Advisor UI: Assign Mechanic & Mark as Scheduled ──
       await advisorPage.reload();
       await expect(
-        advisorPage.getByRole("button", { name: /Assign mechanic to schedule/i }).first(),
+        advisorPage.getByRole("button", { name: /Assign mechanic/i }).first(),
       ).toBeVisible();
 
       const mechRes = await request.get(`${API_URL}/repair-jobs/mechanics`, {
@@ -329,19 +319,27 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         (m: { email: string }) => m.email === "stuwart@mechanic.com",
       ) || mechanics[0];
 
-      await request.patch(`${API_URL}/repair-jobs/${jobId}/assign`, {
-        headers: { Authorization: `Bearer ${advisorToken}` },
-        data: { mechanic_id: mech.id },
-      });
-
-      await advisorPage.reload();
       await advisorPage
-        .getByRole("button", { name: /Mark as scheduled/i })
+        .getByRole("button", { name: /Assign mechanic/i })
+        .first()
         .click();
-      await expect(advisorPage.getByText("Scheduled").first()).toBeVisible();
-      console.log("[E2E] Step 7 done: Scheduled");
-
-      // ── 8. Mechanic Starts & Submits for Final QC via Mobile API ──
+      await advisorPage
+        .getByLabel(/Assign active mechanic/i)
+        .selectOption(mech.id);
+      await advisorPage
+        .getByRole("button", { name: "Assign mechanic", exact: true })
+        .last()
+        .click();
+      await expect(
+        advisorPage.getByText("Mechanic assigned to approved scope.").first(),
+      ).toBeVisible();
+      await advisorPage.reload();
+      await expect(
+        advisorPage.getByText("Awaiting repair").first(),
+      ).toBeVisible();
+      await expect(
+        advisorPage.getByRole("button", { name: /Mark as scheduled/i }),
+      ).toHaveCount(0);
       const mechLogin = await request.post(`${API_URL}/auth/login`, {
         data: { email: "stuwart@mechanic.com", password: "mechanic123" },
       });
@@ -351,6 +349,32 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       ).toBeTruthy();
       const mechToken = (await mechLogin.json()).access_token as string;
 
+      const propose = async (id: string, start: string) => {
+        const at = new Date(Date.parse(start) + 3600000).toISOString();
+        const res = await request.post(
+          API_URL + "/repair-jobs/" + id + "/completion-proposals",
+          {
+            headers: { Authorization: "Bearer " + mechToken },
+            data: { at, note: "Allow time for final checks" },
+          },
+        );
+        expect(res.ok(), await res.text()).toBeTruthy();
+      };
+      await propose(jobId, appt.start_at);
+      await advisorPage.reload();
+      await advisorPage
+        .getByRole("button", { name: "Confirm and notify customer" })
+        .click();
+      await expect(
+        advisorPage.getByText("Mechanic proposed", { exact: false }),
+      ).toHaveCount(0);
+      const published = await request.get(
+        API_URL + "/repair-jobs/me/" + jobId,
+        { headers: { Authorization: "Bearer " + custToken } },
+      );
+      expect((await published.json()).estimated_completion_at).toBe(
+        new Date(Date.parse(appt.start_at) + 3600000).toISOString(),
+      );
       await request.patch(`${API_URL}/repair-jobs/${jobId}/status`, {
         headers: { Authorization: `Bearer ${mechToken}` },
         data: { status: "in_progress" },
@@ -429,7 +453,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       // SCENARIO 2: Mechanic Proposal -> On Hold -> Advisor Revision #2 UI ->
       //             Customer Rejects -> Job & Appointment Cancelled (Unblocked)
       // ═══════════════════════════════════════════════════════════════════════
-      let appt2: { id: string } | null = null;
+      let appt2: { id: string; start_at: string } | null = null;
       outer2: for (let offset = 3; offset <= 24; offset++) {
         for (const hour of [9, 10, 11, 13, 14, 15]) {
           const candidate = new Date(Date.now() + offset * 86_400_000);
@@ -551,10 +575,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         headers: { Authorization: `Bearer ${advisorToken}` },
         data: { mechanic_id: mech.id },
       });
-      await request.patch(`${API_URL}/repair-jobs/${job2.id}/status`, {
-        headers: { Authorization: `Bearer ${advisorToken}` },
-        data: { status: "scheduled" },
-      });
+      await propose(job2.id, appt2.start_at);
       await request.patch(`${API_URL}/repair-jobs/${job2.id}/status`, {
         headers: { Authorization: `Bearer ${mechToken}` },
         data: { status: "in_progress" },
