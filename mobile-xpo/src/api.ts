@@ -456,12 +456,6 @@ export const api = {
     });
     return response.data;
   },
-  async postRepairMessage(id: string, message: string) {
-    const response = await client.post(
-      `/repair-jobs/${id}/messages`,
-      { message },
-      { headers: await authHeaders() },
-    );
-    return response.data;
-  },
 };
+
+export { client };
