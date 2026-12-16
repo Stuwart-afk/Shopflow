@@ -128,10 +128,16 @@ export default function StaffFrame({
     };
   }, []);
 
+  const chatRef=useRef<{open:(path:string)=>void}>(null);
   const handleToastClick = async (notif: Notification) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToastNotif(null);
     void markRead(notif.id);
+    if(role==="advisor"&&notif.chat_job_id&&notif.chat_thread){
+      setBellOpen(false)
+      chatRef.current?.open("/chat/"+notif.chat_job_id+"/"+notif.chat_thread)
+      return
+    }
     const type = (notif.type || "").toLowerCase();
     const jobMatch = /SF-\d{4}-\d+/i.exec(notif.message || "");
     const jobNumber = jobMatch?.[0]?.toUpperCase();
@@ -525,7 +531,7 @@ export default function StaffFrame({
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => void markRead(item.id)}
+                            onClick={() => item.chat_thread ? void handleToastClick(item) : void markRead(item.id)}
                             className={`block w-full px-4 py-3 text-left text-xs transition hover:bg-slate-50 ${
                               item.read_at ? "bg-white text-slate-600" : "bg-blue-50/50 text-slate-900"
                             }`}
@@ -564,7 +570,7 @@ export default function StaffFrame({
             </div>
           </header>
           {children}
-          {role === "advisor" && <AdvisorChat version={chatVersion} />}
+          {role === "advisor" && <AdvisorChat ref={chatRef} version={chatVersion} />}
         </main>
       </div>
     </div>
