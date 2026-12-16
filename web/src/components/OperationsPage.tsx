@@ -17,10 +17,9 @@ import StaffFrame from "@/components/StaffFrame";
 import VehicleDeliveryDialog from "@/components/VehicleDeliveryDialog";
 import { printReleaseSlip } from "@/lib/printReleaseSlip";
 import {
-  currentEstimateItems,
+  allEstimateItems,
   decisionLabel,
   formatPeso,
-  scheduleBlockReason,
   statusBadgeClass,
   statusLabel,
 } from "@/lib/workflow";
@@ -45,10 +44,10 @@ type Props = {
 const BOARD_LANES = [
   { key: "intake", title: "Intake", statuses: ["received"] },
   { key: "inspection", title: "Inspection", statuses: ["inspection"] },
-  { key: "approval", title: "Awaiting approval", statuses: ["awaiting_approval"] },
+  { key: "approval", title: "Approval & assignment", statuses: ["awaiting_approval"] },
   {
     key: "workshop",
-    title: "Scheduled & in progress",
+    title: "Awaiting repair & in progress",
     statuses: ["scheduled", "in_progress", "on_hold"],
   },
   {
@@ -95,7 +94,7 @@ export default function OperationsPage({
   const [assignmentMechanicId, setAssignmentMechanicId] = useState("");
   const [assignmentError, setAssignmentError] = useState("");
   const [assignmentSaving, setAssignmentSaving] = useState(false);
-  const [schedulingJobId, setSchedulingJobId] = useState<string | null>(null);
+
   const [deliveryJob, setDeliveryJob] = useState<RepairJob | null>(null);
   const [deliverySaving, setDeliverySaving] = useState(false);
   const [deliveryError, setDeliveryError] = useState("");
@@ -196,12 +195,6 @@ export default function OperationsPage({
     } catch (e: unknown) {
       setError(getErrorMessage(e, "Action failed."));
     }
-  };
-
-  const markAsScheduled = async (jobId: string) => {
-    setSchedulingJobId(jobId);
-    await action(() => staffApi.updateRepairJobStatus(jobId, "scheduled"));
-    setSchedulingJobId(null);
   };
 
   const saveDelivery = async (payload: {
@@ -485,7 +478,7 @@ export default function OperationsPage({
   const sliceList = <T,>(rows: T[]): T[] =>
     rows.slice((safeListPage - 1) * listPageSize, safeListPage * listPageSize);
 
-  const assignmentItems = currentEstimateItems(assignmentJob);
+  const assignmentItems = allEstimateItems(assignmentJob);
   const assignmentApprovedItems = assignmentItems.filter(
     (item) => item.decision === "approved",
   );
@@ -1112,8 +1105,9 @@ export default function OperationsPage({
                                   type="button"
                                   onClick={() => openAssignment(j)}
                                   disabled={
-                                    ["delivered", "cancelled"].includes(j.status) ||
-                                    !currentEstimateItems(j).some(
+                                    !["scheduled","awaiting_approval","in_progress","on_hold"].includes(j.status) ||
+                                    allEstimateItems(j).some(i => !i.decision || i.decision === "pending") ||
+                                    !allEstimateItems(j).some(
                                       (item) => item.decision === "approved",
                                     )
                                   }
@@ -1133,7 +1127,7 @@ export default function OperationsPage({
                               j.status === "in_progress" &&
                               qc?.outcome === "failed"
                                 ? "Corrections in progress"
-                                : statusLabel(j.status)}
+                                : j.status === "awaiting_approval" && j.estimate?.status === "approved" ? "Awaiting assignment" : statusLabel(j.status)}
                             </span>
                           </div>
 
@@ -1216,20 +1210,6 @@ export default function OperationsPage({
                                   className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
                                 >
                                   Record delivery →
-                                </button>
-                              )}
-                            {kind === "jobs" &&
-                              j.status === "awaiting_approval" &&
-                              !scheduleBlockReason(j) && (
-                                <button
-                                  type="button"
-                                  disabled={schedulingJobId === j.id}
-                                  onClick={() => void markAsScheduled(j.id)}
-                                  className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
-                                >
-                                  {schedulingJobId === j.id
-                                    ? "Scheduling…"
-                                    : "Mark scheduled"}
                                 </button>
                               )}
                             {j.status === "delivered" && (
@@ -1754,7 +1734,8 @@ export default function OperationsPage({
                     assignmentSaving ||
                     !assignmentMechanicId ||
                     assignmentApprovedItems.length === 0 ||
-                    assignmentMechanicId === assignmentJob.assigned_mechanic_id
+                    assignmentItems.some(i => !i.decision || i.decision === "pending") ||
+                    (assignmentJob.status !== "awaiting_approval" && assignmentMechanicId === assignmentJob.assigned_mechanic_id)
                   }
                   onClick={saveAssignment}
                   className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-50"
@@ -2049,7 +2030,7 @@ export default function OperationsPage({
                       </Link>
                     )}
                     {activeJob.status === "awaiting_approval" &&
-                      currentEstimateItems(activeJob).some(
+                      allEstimateItems(activeJob).some(
                         (item) => item.decision === "approved",
                       ) && (
                         <button
@@ -2060,7 +2041,7 @@ export default function OperationsPage({
                           }}
                           className="rounded-lg bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
                         >
-                          Assign / Schedule
+                          Assign mechanic
                         </button>
                       )}
                   </div>
