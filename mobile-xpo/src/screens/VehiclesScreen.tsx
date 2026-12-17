@@ -1,3 +1,4 @@
+import VehiclePhoto from "../components/VehiclePhoto";
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -112,6 +113,7 @@ export default function VehiclesScreen({ navigation }: any) {
 
         return (
           <View key={vehicle.id} style={styles.vehicleCard}>
+            <VehiclePhoto vehicle={vehicle} wide/>
             <View style={styles.cardHeader}>
               <View style={styles.cardHeaderLeft}>
                 <Text style={styles.vehicleName}>{vehicleLabel}</Text>
