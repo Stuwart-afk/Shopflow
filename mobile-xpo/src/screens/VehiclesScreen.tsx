@@ -1,3 +1,4 @@
+import {InformationModal} from './InformationModal';
 import VehiclePhoto from "../components/VehiclePhoto";
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -7,7 +8,7 @@ import { api } from '../api';
 import { SF_COLORS, SF_FONTS, SF_TYPE } from '../theme';
 import { useDialog } from '../components/DialogProvider';
 
-type VehicleRecord = {
+type VehicleRecord = import('./catalog').Fields & {
   id: string;
   make: string;
   model: string;
@@ -19,6 +20,7 @@ const isOpenJob = (job: any) => !['delivered', 'cancelled'].includes(job.status)
 
 export default function VehiclesScreen({ navigation }: any) {
   const dialog = useDialog();
+  const [viewing,view]=useState<VehicleRecord|null>(null);
   const [vehicles, setVehicles] = useState<VehicleRecord[]>([]);
   const [activeJobs, setActiveJobs] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -86,7 +88,7 @@ export default function VehiclesScreen({ navigation }: any) {
   }
 
   return (
-    <ScrollView
+    <><ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#245FF2" />}
@@ -119,11 +121,12 @@ export default function VehiclesScreen({ navigation }: any) {
                 <Text style={styles.vehicleName}>{vehicleLabel}</Text>
                 <View style={styles.plateBadge}><Ionicons name="car-sport" size={12} color="#245FF2" /><Text style={styles.plateText}>{vehicle.plate_number || 'No plate recorded'}</Text></View>
               </View>
-              <View style={styles.headerActions}><TouchableOpacity onPress={() => navigation.getParent()?.navigate('EditVehicle', { vehicle })} accessibilityLabel={`Edit ${vehicleLabel}`}><Text style={styles.editLink}>Edit</Text></TouchableOpacity><TouchableOpacity onPress={() => removeVehicle(vehicle.id)} accessibilityLabel={`Delete ${vehicleLabel}`}><Text style={styles.deleteLink}>Delete</Text></TouchableOpacity></View>
+              <View style={styles.headerActions}><TouchableOpacity hitSlop={6} onPress={()=>view(vehicle)} accessibilityLabel={`View vehicle information for ${vehicleLabel}`}><Text style={styles.editLink}>View</Text></TouchableOpacity><TouchableOpacity onPress={() => removeVehicle(vehicle.id)} accessibilityLabel={`Delete ${vehicleLabel}`}><Text style={styles.deleteLink}>Delete</Text></TouchableOpacity></View>
             </View>
 
             <View style={styles.divider} />
-            <View style={styles.detailRow}><Ionicons name="calendar-outline" size={18} color="#64748B" /><Text style={styles.detailLabel}>Year</Text><Text style={styles.detailValue}>{vehicle.year}</Text></View>
+            {!!vehicle.color&&<Text style={{color:'#475569',lineHeight:21,marginVertical:6}}>{[vehicle.color,vehicle.vehicle_type,vehicle.fuel_type,vehicle.transmission,vehicle.variant].filter(Boolean).join(' · ')}</Text>}
+            <View style={styles.detailRow}><Ionicons name="calendar-outline"  size={18} color="#64748B" /><Text style={styles.detailLabel}>Year</Text><Text style={styles.detailValue}>{vehicle.year}</Text></View>
             <View style={styles.detailRow}><Ionicons name="time-outline" size={18} color="#64748B" /><Text style={styles.detailLabel}>Last visit</Text><Text style={styles.detailValue}>{latestVisit ? new Date(latestVisit.updated_at).toLocaleDateString() : 'No completed visit'}</Text></View>
             <View style={styles.detailRow}><Ionicons name="construct-outline" size={18} color="#64748B" /><Text style={styles.detailLabel}>Active job</Text><Text style={styles.detailValue}>{activeJob ? activeJob.job_number || 'In progress' : 'No active job'}</Text></View>
 
@@ -162,6 +165,7 @@ export default function VehiclesScreen({ navigation }: any) {
       <View style={styles.infoBanner}><Ionicons name="information-circle" size={20} color="#245FF2" /><Text style={styles.infoText}>Keep your vehicle details up to date so our mechanics can serve you better.</Text></View>
       <View style={{ height: 40 }} />
     </ScrollView>
+    {viewing&&<InformationModal vehicle data={viewing} close={()=>view(null)} edit={()=>{view(null);navigation.getParent()?.navigate('EditVehicle',{vehicle:viewing})}}/>}</>
   );
 }
 
