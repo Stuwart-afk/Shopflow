@@ -21,7 +21,14 @@ type Props = {
 };
 
 export default function VehicleHistoryModal(props: Props) {
-  return props.visible ? <HistoryContent key={props.vehicleId} {...props} /> : null;
+  const [retryKey, setRetryKey] = useState(0);
+  return props.visible ? (
+    <HistoryContent
+      key={`${props.vehicleId ?? "none"}-${retryKey}`}
+      {...props}
+      onRetry={() => setRetryKey((k) => k + 1)}
+    />
+  ) : null;
 }
 
 function HistoryContent({
@@ -29,10 +36,12 @@ function HistoryContent({
   vehicleId,
   vehicleTitle,
   onClose,
-}: Props) {
+  onRetry,
+}: Props & { onRetry: () => void }) {
   const [loading, setLoading] = useState(Boolean(vehicleId));
   const [error, setError] = useState("");
   const [vehicle, setVehicle] = useState<any>(null);
+  const [expandedJobs, setExpandedJobs] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!visible || !vehicleId) return;
@@ -81,7 +90,15 @@ function HistoryContent({
           </View>
         ) : error ? (
           <View style={styles.body}>
-            <Text style={styles.error}>{error}</Text>
+            <View style={styles.emptyCard}>
+              <Text style={styles.error}>{error}</Text>
+              <TouchableOpacity
+                style={styles.retryBtn}
+                onPress={onRetry}
+              >
+                <Text style={styles.retryBtnText}>Tap to retry</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         ) : (
           <ScrollView contentContainerStyle={styles.body}>
@@ -128,12 +145,29 @@ function HistoryContent({
                         <Text style={styles.subTitle}>
                           Findings ({findings.length})
                         </Text>
-                        {findings.slice(0, 4).map((f: any) => (
+                        {(expandedJobs[job.id] ? findings : findings.slice(0, 4)).map((f: any) => (
                           <Text key={f.id} style={styles.subLine}>
                             • {f.component} ({f.severity}):{" "}
                             {f.recommendation || f.description}
                           </Text>
                         ))}
+                        {findings.length > 4 ? (
+                          <TouchableOpacity
+                            onPress={() =>
+                              setExpandedJobs((prev) => ({
+                                ...prev,
+                                [job.id]: !prev[job.id],
+                              }))
+                            }
+                            style={{ marginTop: 4 }}
+                          >
+                            <Text style={styles.expandText}>
+                              {expandedJobs[job.id]
+                                ? "Show fewer findings"
+                                : `Show all ${findings.length} findings (+${findings.length - 4} more)`}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
                       </View>
                     ) : null}
                     {(job.parts_used?.length || 0) > 0 ? (
@@ -186,7 +220,22 @@ const styles = StyleSheet.create({
   },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   body: { padding: 18, gap: 12, paddingBottom: 36 },
-  error: { color: SF_COLORS.danger, ...SF_TYPE.body },
+  error: { color: SF_COLORS.danger, ...SF_TYPE.body, textAlign: "center" },
+  retryBtn: {
+    marginTop: 10,
+    backgroundColor: "#EFF6FF",
+    borderColor: "#BFDBFE",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+  },
+  retryBtnText: { ...SF_TYPE.buttonSmall, color: SF_COLORS.blue },
+  expandText: {
+    fontFamily: SF_FONTS.bold,
+    fontSize: 12,
+    color: SF_COLORS.blue,
+  },
   emptyCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 12,
