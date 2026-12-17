@@ -294,6 +294,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
     <View style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}>
       <Header code="ESTIMATE REVIEW" />
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
