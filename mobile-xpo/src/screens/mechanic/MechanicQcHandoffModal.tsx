@@ -99,7 +99,7 @@ export default function MechanicQcHandoffModal({
         </View>
 
         {completed ? (
-          <ScrollView contentContainerStyle={styles.content}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
             <View style={styles.successBanner}>
               <View style={styles.successIconCircle}>
                 <Ionicons
@@ -137,7 +137,7 @@ export default function MechanicQcHandoffModal({
           </ScrollView>
         ) : (
           <>
-            <ScrollView contentContainerStyle={styles.content}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Completed work summary</Text>
                 <Text style={styles.vehicleName}>
