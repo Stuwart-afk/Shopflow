@@ -315,6 +315,7 @@ export default function ServiceReceiptScreen({ navigation, route }: any) {
       </View>
 
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
           { paddingBottom: Math.max(insets.bottom + 28, 36) },
