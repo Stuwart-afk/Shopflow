@@ -52,6 +52,11 @@ model PasswordResetToken {
 }
 
 model Customer {
+  first_name String?
+  middle_name String?
+  last_name String?
+  suffix String?
+  address String?
   archived_at DateTime?
   archive_request String?
   archive_requested_by String?
@@ -79,6 +84,14 @@ model VehiclePhoto {
 }
 
 model Vehicle {
+  color String?
+  vehicle_type String?
+  fuel_type String?
+  transmission String?
+  variant String?
+  displacement String?
+  chassis_number String?
+  engine_number String?
   archived_at DateTime?
   archive_request String?
   archive_requested_by String?
