@@ -1,3 +1,6 @@
+import {InformationModal} from './InformationModal';
+import {ProfileFields,pickFields} from './ProfileFields';
+import {full} from './catalog';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -12,11 +15,13 @@ export default function ProfileScreen({ navigation }: any) {
   const dialog = useDialog();
   const insets = useSafeAreaInsets();
   const isStandaloneTab = !navigation?.getParent?.();
+  const [viewing,view]=useState(false);
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState('');
+  const [details,setDetails]=useState(()=>pickFields({}));
+  const name=full(details);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -30,7 +35,7 @@ export default function ProfileScreen({ navigation }: any) {
     try {
       const result = await api.getProfile();
       setProfile(result);
-      setName(result?.name || '');
+      setDetails(pickFields(result));
       setEmail(result?.email || '');
       setPhone(result?.phone || '');
     } catch {
@@ -43,11 +48,11 @@ export default function ProfileScreen({ navigation }: any) {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const save = async () => {
-    if (name.trim().length < 2) { dialog.alert({ title: 'Invalid name', message: 'Enter your full name.', tone: 'warning' }); return; }
+    if (!details.first_name?.trim() || !details.last_name?.trim()) { dialog.alert({ title: 'Invalid name', message: 'Enter your full name.', tone: 'warning' }); return; }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) { dialog.alert({ title: 'Invalid email', message: 'Enter a valid email address.', tone: 'warning' }); return; }
     setSaving(true);
     try {
-      const result = await api.updateProfile({ name: name.trim(), email: email.trim(), phone: phone.trim() || undefined });
+      const result = await api.updateProfile({ ...details,name: name.trim(), email: email.trim(), phone: phone.trim() || undefined });
       const updated = { ...profile, ...result };
       setProfile(updated);
       await authStorage.saveUser({ id: updated.id, name: updated.name, email: updated.email, role: updated.role });
@@ -101,8 +106,9 @@ export default function ProfileScreen({ navigation }: any) {
   return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={[styles.content, isStandaloneTab && { paddingTop: Math.max(insets.top, 18) + 12 }]} keyboardShouldPersistTaps="handled">
     <View style={styles.hero}><View style={styles.avatar}><Ionicons name="person" size={32} color="#245FF2" /></View><Text style={styles.name}>{profile?.name || 'User'}</Text><Text style={styles.email}>{profile?.email || ''}</Text></View>
     <View style={styles.card}>
-      <View style={styles.cardHeader}><Text style={styles.cardTitle}>Account details</Text><TouchableOpacity onPress={() => setEditing((value) => !value)}><Text style={styles.edit}>{editing ? 'Cancel' : 'Edit'}</Text></TouchableOpacity></View>
-      {editing ? <><Field label="Full name"><TextInput style={styles.input} value={name} onChangeText={setName} autoCapitalize="words" /></Field><Field label="Email"><TextInput style={styles.input} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" /></Field><Field label="Phone"><TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="Optional" placeholderTextColor="#94A3B8" /></Field><TouchableOpacity style={[styles.save, saving && styles.disabled]} onPress={save} disabled={saving}>{saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save profile</Text>}</TouchableOpacity></> : <><Text style={styles.label}>Phone</Text><Text style={styles.value}>{profile?.phone || 'Not provided'}</Text><Text style={styles.label}>Account role</Text><Text style={styles.value}>{profile?.role || 'customer'}</Text></>}
+      <View style={styles.cardHeader}><Text style={styles.cardTitle}>Account details</Text><TouchableOpacity hitSlop={8} accessibilityLabel={editing?'Cancel':'View customer information'} onPress={()=>editing?setEditing(false):view(true)}><Text style={styles.edit}>{editing?'Cancel':'View'}</Text></TouchableOpacity></View>
+      {viewing&&profile&&<InformationModal data={profile} close={()=>view(false)} edit={()=>{view(false);setDetails(pickFields(profile));setEmail(profile.email||'');setPhone(profile.phone||'');setEditing(true)}}/>}
+      {editing ? <><ProfileFields data={details} set={setDetails}/><Field label="Email"><TextInput style={styles.input} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" /></Field><Field label="Phone"><TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="Optional" placeholderTextColor="#94A3B8" /></Field><TouchableOpacity style={[styles.save, saving && styles.disabled]} onPress={save} disabled={saving}>{saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save profile</Text>}</TouchableOpacity></> : <><Text style={styles.label}>Phone</Text><Text style={styles.value}>{profile?.phone || 'Not provided'}</Text><Text style={styles.label}>Address</Text><Text style={styles.value}>{profile?.address || "Not provided"}</Text><Text style={styles.label}>Account role</Text><Text style={styles.value}>{profile?.role || 'customer'}</Text></>}
     </View>
     <View style={[styles.card, { marginTop: 14 }]}>
       <View style={styles.cardHeader}><Text style={styles.cardTitle}>Security</Text><TouchableOpacity onPress={() => setPasswordOpen((value) => !value)}><Text style={styles.edit}>{passwordOpen ? 'Cancel' : 'Change password'}</Text></TouchableOpacity></View>
