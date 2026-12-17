@@ -1,5 +1,7 @@
 "use client";
 
+import VehiclePhoto from "./VehiclePhoto";
+import FindingReview from "./FindingReview";
 import CompletionEstimate from "./CompletionEstimate";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -76,6 +78,11 @@ export default function RepairJobDetailHub({
         ...baseJob,
         ...(fullJob || {}),
         ...(wsJob || {}),
+        vehicle:fullJob?.vehicle??wsJob?.vehicle,
+        additional_findings:fullJob?.additional_findings,
+        completion_source:fullJob?.completion_source??wsJob?.completion_source,
+        completion_proposal:fullJob?.completion_proposal,
+        estimated_completion_at:fullJob?.estimated_completion_at,
         assigned_inspector:
           fullJob?.assigned_inspector || wsJob?.assigned_inspector,
         status_history:
@@ -179,7 +186,15 @@ export default function RepairJobDetailHub({
         ) || null
     );
   }, [job?.notes, revision]);
+  const findingHint = job?.additional_findings?.some(f=>f.status==="awaiting_customer")
+    ? "Awaiting customer decision"
+    : job?.additional_findings?.some(f=>f.status==="clearance_required")
+    ? "Advisor clearance required"
+    : job?.additional_findings?.some(f=>f.status==="pending_review")
+    ? "Review new findings"
+    : job?.work_started_at ? "No new quotation requested" : null;
   const canPrepareOrReviseEstimate =
+    job?.additional_findings?.some(f=>f.mine&&f.status==="under_review") && job.estimate?.status!=="sent" ||
     (job?.status === "inspection" &&
       job.inspection_report?.status === "submitted") ||
     (job?.status === "on_hold" &&
@@ -298,7 +313,7 @@ export default function RepairJobDetailHub({
                     )}
                   </div>
                   <h1 className="mt-2 text-2xl font-bold text-slate-900 lg:text-3xl">
-                    {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}{" "}
+                    <VehiclePhoto vehicle={job.vehicle} size={76}/>{job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}{" "}
                     ·{" "}
                     <span className="font-mono">
                       {job.vehicle?.plate_number}
@@ -347,9 +362,7 @@ export default function RepairJobDetailHub({
                         }
                         className="cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-400"
                       >
-                        {job.status === "on_hold"
-                          ? "Revision locked (needs mechanic proposal)"
-                          : "Estimate locked (awaiting inspection)"}
+                        {findingHint ?? "Estimate locked (awaiting inspection)"}
                       </span>
                     ) : (
                       <Link
@@ -431,6 +444,7 @@ export default function RepairJobDetailHub({
               </div>
             </section>
 
+            <FindingReview job={job} basePath={basePath} refresh={()=>load(true)} />
             <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(300px,0.75fr)]">
               <div className="space-y-5">
                 <div className="flex flex-wrap gap-2">
@@ -647,9 +661,7 @@ export default function RepairJobDetailHub({
                         )
                       ) : !canPrepareOrReviseEstimate ? (
                         <span className="rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-bold text-slate-400">
-                          {job.status === "on_hold"
-                            ? "Needs mechanic proposal to revise"
-                            : "Awaiting inspector findings"}
+                          {findingHint ?? "Awaiting inspector findings"}
                         </span>
                       ) : (
                         <Link
@@ -1277,12 +1289,8 @@ export default function RepairJobDetailHub({
           className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => !saving && setReturnConfirmOpen(false)}
         >
-          <div
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <span className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-800">
               Return to mechanic
             </span>
