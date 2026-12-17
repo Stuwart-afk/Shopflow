@@ -52,6 +52,12 @@ model PasswordResetToken {
 }
 
 model Customer {
+  archived_at DateTime?
+  archive_request String?
+  archive_requested_by String?
+  walk_in Boolean @default(false)
+  activation_pending Boolean @default(false)
+
   id         String   @id @default(uuid())
   user_id    String   @unique @map("user_id")
   phone      String?
@@ -73,6 +79,10 @@ model VehiclePhoto {
 }
 
 model Vehicle {
+  archived_at DateTime?
+  archive_request String?
+  archive_requested_by String?
+
   photo VehiclePhoto?
   photo_version String?
   odometer Float?
