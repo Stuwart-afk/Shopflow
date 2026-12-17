@@ -75,6 +75,7 @@ function Conversation({
     <>
       <ScrollView
         ref={scroll}
+        showsVerticalScrollIndicator={false}
         onLayout={(e) => {
           viewport.current.height = e.nativeEvent.layout.height;
           if (nearEnd.current) scroll.current?.scrollToEnd({ animated: false });
@@ -347,6 +348,7 @@ export default function JobChat({
                     />
                   ) : (
                     <ScrollView
+                      showsVerticalScrollIndicator={false}
                       contentContainerStyle={{ padding: 16, gap: 12 }}
                     >
                       {!initialThread &&
