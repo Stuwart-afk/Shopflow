@@ -174,9 +174,10 @@ export class OperationsService {
         orderBy: { name: 'asc' },
       }),
       this.prisma.customer.findMany({
+        where:{archived_at:null},
         include: {
           user: { select: { id: true, name: true, email: true } },
-          vehicles: true,
+          vehicles: {where:{archived_at:null}},
         },
         orderBy: { created_at: 'desc' },
       }),
