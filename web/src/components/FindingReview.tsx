@@ -8,19 +8,27 @@ import { type AdditionalFinding, type RepairJob } from "@/lib/types";
 export default function FindingReview({
   job,
   basePath,
-  technical=false,
+  technical = false,
+  embedded = false,
   refresh,
 }: {
   job: RepairJob;
-  basePath: string; technical?:boolean;
+  basePath: string;
+  technical?: boolean;
+  embedded?: boolean;
   refresh: () => Promise<void>;
 }) {
-  const findings = (job.additional_findings ?? []).filter(f=>!technical||f.status==="inspection_required");
+  const findings = (job.additional_findings ?? []).filter(
+    (f) => !technical || f.status === "inspection_required",
+  );
   if (!findings.length) return null;
   const busy = findings.some((f) => ["awaiting_customer"].includes(f.status));
   return (
-    <section className="sf-card mt-5 p-5">
-      <h2 className="font-bold">{technical?"Safety verification":"Additional findings"} ({findings.length})</h2>
+    <section className={embedded ? "mt-3" : "sf-card mt-5 p-5"}>
+      <h2 className="font-bold">
+        {technical ? "Safety verification" : "Additional findings"} (
+        {findings.length})
+      </h2>
       {findings.map((f) => (
         <FindingRow
           key={f.id}
