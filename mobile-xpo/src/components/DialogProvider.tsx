@@ -121,9 +121,16 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
         visible={Boolean(state)}
         transparent
         animationType="fade"
-        onRequestClose={close}
+        onRequestClose={() => {
+          if (state?.kind !== "confirm") close();
+        }}
       >
-        <Pressable style={styles.backdrop} onPress={close}>
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => {
+            if (state?.kind !== "confirm") close();
+          }}
+        >
           <Pressable
             style={styles.card}
             onPress={(e) => e.stopPropagation()}
