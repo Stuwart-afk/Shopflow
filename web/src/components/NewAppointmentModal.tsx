@@ -14,6 +14,7 @@ import { getErrorMessage, type Customer, type Service } from "@/lib/types";
 type Props = {
   open: boolean;
   customers: Customer[];
+  initialVehicle?:string;
   services: Service[];
   onClose: () => void;
   onSuccess: (message: string) => void | Promise<void>;
@@ -42,7 +43,7 @@ export default function NewAppointmentModal(props: Props) {
 }
 
 function NewAppointmentModalBody({
-  customers,
+  customers,initialVehicle,
   services,
   onClose,
   onSuccess,
@@ -61,7 +62,7 @@ function NewAppointmentModalBody({
     () => customers[0]?.id || "",
   );
   const [vehicleId, setVehicleId] = useState(
-    () => customers[0]?.vehicles?.[0]?.id || "",
+    () => initialVehicle || customers[0]?.vehicles?.[0]?.id || "",
   );
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() => {
     const firstId =
@@ -180,11 +181,12 @@ function NewAppointmentModalBody({
     try {
       let targetCustomerId = customerId;
       let targetVehicleId = vehicleId;
+      let activationSent=false;
 
       if (walkInMode) {
         if (
           !walkInName.trim() ||
-          !walkInEmail.trim() ||
+          !walkInEmail.trim() || !walkInPhone.trim() ||
           !walkInPlate.trim() ||
           !walkInMake.trim() ||
           !walkInModel.trim()
@@ -201,16 +203,18 @@ function NewAppointmentModalBody({
         const created = await staffApi.createWalkInCustomer({
           name: walkInName.trim(),
           email: walkInEmail.trim(),
-          phone: walkInPhone.trim() || undefined,
+          phone: walkInPhone.trim(),
           plate_number: formatPhPlateInput(walkInPlate),
           make: walkInMake.trim(),
           model: walkInModel.trim(),
           year: Number(walkInYear) || new Date().getFullYear(),
         });
+        activationSent=!!created.activationSent;
         const createdCustomer = created.customer;
         targetCustomerId = createdCustomer?.id || "";
         targetVehicleId = created.vehicle?.id || "";
         if (createdCustomer) {
+          setCustomerId(targetCustomerId);setVehicleId(targetVehicleId);setWalkInMode(false);
           setAddedCustomers((prev) => [
             createdCustomer,
             ...prev.filter((item) => item.id !== createdCustomer.id),
@@ -235,7 +239,7 @@ function NewAppointmentModalBody({
 
       await onSuccess(
         walkInMode
-          ? "Walk-in customer registered and appointment confirmed."
+          ? "Walk-in registered and appointment confirmed. "+(activationSent?"Activation email sent.":"Email not sent. Resend activation from Customers.")
           : "Appointment booked and confirmed.",
       );
       onClose();
@@ -338,8 +342,8 @@ function NewAppointmentModalBody({
                 />
               </label>
               <label className="text-xs font-bold text-slate-600">
-                Phone
-                <input
+                Phone *
+                <input required type="tel"
                   value={walkInPhone}
                   onChange={(e) => setWalkInPhone(e.target.value)}
                   placeholder="0917 000 0000"
