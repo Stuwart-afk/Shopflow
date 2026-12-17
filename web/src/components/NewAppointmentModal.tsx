@@ -246,6 +246,17 @@ function NewAppointmentModalBody({
     }
   };
 
+  const isDirty = Boolean(
+    notes.trim() ||
+      (walkInMode &&
+        (walkInName.trim() ||
+          walkInEmail.trim() ||
+          walkInPhone.trim() ||
+          walkInPlate.trim() ||
+          walkInMake.trim() ||
+          walkInModel.trim())),
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
@@ -253,7 +264,7 @@ function NewAppointmentModalBody({
       aria-modal="true"
       aria-label="New appointment"
       onClick={() => {
-        if (!saving) onClose();
+        if (!saving && !isDirty) onClose();
       }}
     >
       <div
