@@ -8,7 +8,11 @@ import {
   WorkshopCalendar,
   bookingState,
 } from './workshop-calendar.js';
-import { loadReservations } from './scheduling.js';
+import {
+  withEstimates,
+  revisedFinish,
+  loadReservations,
+} from './scheduling.js';
 
 const at = (hour: number, day = 7) =>
   new Date(Date.UTC(2030, 0, day, hour - 8));
@@ -149,4 +153,40 @@ describe('Workshop scheduling and customer completion times', () => {
       bookingState({ ...visit, status: 'confirmed' }, +at(10)).status,
     ).toBe('confirmed');
   });
+});
+
+describe('Additional work suggestions', () => {
+  it('carries work past Saturday closing and skips Sunday', () => {
+    expect(revisedFinish(calendar, at(16, 12), 120)).toEqual(at(9, 14));
+  });
+  it('preserves short and zero duration changes', () => {
+    expect(revisedFinish(calendar, at(10), 5)).toEqual(
+      new Date(+at(10) + 300000),
+    );
+    expect(revisedFinish(calendar, at(10), 0)).toEqual(at(10));
+  });
+});
+
+it('only treats the last estimate as superseded when the hold is newer', async () => {
+  const event = {
+    entity_id: job.id,
+    details: at(16).toISOString(),
+    created_at: at(12),
+  };
+  const db = {
+    auditLog: { findMany: vi.fn().mockResolvedValue([event]) },
+  } as unknown as Parameters<typeof withEstimates>[0];
+  const held = {
+    ...job,
+    appointment: visit,
+    status: 'on_hold',
+    status_history: [{ new_status: 'on_hold', changed_at: at(13) }],
+  };
+  const [paused] = await withEstimates(db, [held], true);
+  expect(paused.estimated_completion_at).toBeNull();
+  expect(paused.previous_eta).toEqual(at(16));
+  event.created_at = at(14);
+  const [confirmed] = await withEstimates(db, [held], true);
+  expect(confirmed.estimated_completion_at).toEqual(at(16));
+  expect(confirmed.completion_source).toBe('advisor');
 });
