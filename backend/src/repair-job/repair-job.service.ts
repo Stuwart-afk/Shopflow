@@ -193,7 +193,7 @@ export class RepairJobService {
       await lockSchedule(tx);
       const fresh = await tx.appointment.findUnique({
         where: { id: appointment.id },
-        include: { repair_job: true },
+        include: { repair_job: true,vehicle:{select:{odometer:true,archived_at:true}},customer:{select:{archived_at:true}} },
       });
       if (
         !fresh ||
@@ -204,6 +204,13 @@ export class RepairJobService {
         throw new ConflictException(
           'Appointment changed. Refresh before creating a repair job.',
         );
+      if(fresh.vehicle?.archived_at||fresh.customer?.archived_at)throw new ConflictException('Restore this record before creating work.');
+      if(dto.odometer_reading!=null){
+        const previous=await tx.repairJob.findFirst({where:{vehicle_id:fresh.vehicle_id,odometer_reading:{not:null},status:{not:'cancelled'}},orderBy:{created_at:'desc'},select:{odometer_reading:true}});
+        const baseline=previous?.odometer_reading??fresh.vehicle?.odometer;
+        if(baseline!=null && dto.odometer_reading<baseline && !dto.odometer_reason?.trim())
+          throw new BadRequestException('Reading is below the previous '+baseline+' km. Check the value or document the reason.');
+      }
       if (
         await tx.repairJob.findFirst({
           where: {
@@ -251,7 +258,7 @@ export class RepairJobService {
           action: 'repair_job_created',
           entity_type: 'repair_job',
           entity_id: created.id,
-          details: created.job_number,
+          details:dto.odometer_reason?.trim()?JSON.stringify({job:created.job_number,km:dto.odometer_reading,reason:dto.odometer_reason.trim()}):created.job_number,
         },
       });
       return created;
@@ -671,8 +678,9 @@ export class RepairJobService {
     };
   }
 
-  async listForStaff(actor?: string) {
+  async listForStaff(actor?: string,customer?:string) {
     const jobs = await this.prisma.repairJob.findMany({
+      where:customer?{appointment:{customer_id:customer}}:undefined,
       include: {
         additional_findings: findingList,
         inspection_report: { include: { findings: true } },
@@ -1062,17 +1070,30 @@ export class RepairJobService {
         'Submitted inspection reports are immutable',
       );
     const reportId = job.inspection_report.id;
+    const keptIds = dto.findings
+      .map((finding) => finding.id)
+      .filter((id): id is string => Boolean(id));
     const report = await this.prisma.$transaction(async (tx) => {
       for (const finding of dto.findings) {
-        const { id, ...data } = finding;
-        if (id) {
+        if (finding.id) {
           const existing = await tx.inspectionFinding.findFirst({
-            where: { id, inspection_report_id: reportId },
+            where: { id: finding.id, inspection_report_id: reportId },
           });
           if (!existing)
             throw new BadRequestException(
               'A finding does not belong to this inspection report',
             );
+        }
+      }
+      await tx.inspectionFinding.deleteMany({
+        where: {
+          inspection_report_id: reportId,
+          ...(keptIds.length > 0 ? { id: { notIn: keptIds } } : {}),
+        },
+      });
+      for (const finding of dto.findings) {
+        const { id, ...data } = finding;
+        if (id) {
           await tx.inspectionFinding.update({ where: { id }, data });
         } else {
           await tx.inspectionFinding.create({
