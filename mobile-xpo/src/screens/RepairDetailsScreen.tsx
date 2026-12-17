@@ -1,3 +1,4 @@
+import VehiclePhoto from "../components/VehiclePhoto";
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -164,7 +165,7 @@ export default function RepairDetailsScreen({ navigation, route }: any) {
               (i: any) => !i.decision || i.decision === "pending",
             ).length;
             const needsDecision =
-              job.status === "awaiting_approval" &&
+              ["awaiting_approval","on_hold","in_progress"].includes(job.status) &&
               job.estimate?.status === "sent" &&
               pendingCount > 0;
             const approvedCount = estimateItems.filter(
@@ -189,6 +190,7 @@ export default function RepairDetailsScreen({ navigation, route }: any) {
                   </View>
                 </View>
 
+                <VehiclePhoto vehicle={job.vehicle} wide/>
                 <Text style={styles.vehicle}>
                   {job.vehicle?.make} {job.vehicle?.model}
                 </Text>
@@ -208,6 +210,27 @@ export default function RepairDetailsScreen({ navigation, route }: any) {
                       timeZone: "Asia/Manila",
                     })}
                   </Text>
+                )}
+                {job.status === "delivered" && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.receiptBtn}
+                    onPress={() =>
+                      navigation.navigate("ServiceReceipt", {
+                        jobId: job.id,
+                        job,
+                      })
+                    }
+                  >
+                    <Ionicons
+                      name="receipt-outline"
+                      size={18}
+                      color={SF_COLORS.success}
+                    />
+                    <Text style={styles.receiptBtnText}>
+                      View Service Receipt →
+                    </Text>
+                  </TouchableOpacity>
                 )}
                 <View style={styles.concernBox}>
                   <Text style={styles.label}>REPORTED CONCERN</Text>
@@ -258,7 +281,7 @@ export default function RepairDetailsScreen({ navigation, route }: any) {
                         ESTIMATED COMPLETION / MANILA TIME
                       </Text>
                       <Text style={styles.docText}>
-                        {job.estimated_completion_at
+                        {job.completion_source==="review"?"Completion time under review":job.estimated_completion_at
                           ? new Date(
                               job.estimated_completion_at,
                             ).toLocaleString("en-PH", {
@@ -271,7 +294,8 @@ export default function RepairDetailsScreen({ navigation, route }: any) {
                             : "Waiting for the advisor to confirm a time"}
                       </Text>
                       <Text style={styles.muted}>
-                        {job.estimated_completion_at &&
+                        {job.previous_eta && job.previous_eta!==job.estimated_completion_at ? "Previous estimate: "+new Date(job.previous_eta).toLocaleString("en-PH",{timeZone:"Asia/Manila"})+". ":""}
+                        {job.completion_source==="review"?"Your advisor will confirm the updated time.":job.estimated_completion_at &&
                         new Date(job.estimated_completion_at) < new Date()
                           ? "This estimate has passed. Please check with the workshop."
                           : "Timing may change. Wait for the pickup notification before collecting your vehicle."}
@@ -423,6 +447,23 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 12,
     marginTop: 12,
+  },
+  receiptBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: SF_COLORS.successSoft,
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    borderRadius: 10,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    marginTop: 12,
+  },
+  receiptBtnText: {
+    ...SF_TYPE.buttonSmall,
+    color: SF_COLORS.success,
   },
   label: {
     ...SF_TYPE.kicker,
