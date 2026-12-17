@@ -482,6 +482,7 @@ export interface ServicePayload {
 }
 
 export interface WalkInCustomerResponse {
+  activationSent?:boolean;
   customer?: Customer;
   vehicle?: Vehicle;
 }
