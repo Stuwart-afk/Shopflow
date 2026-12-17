@@ -11,7 +11,10 @@ import { LoginDto } from './dto/login.dto.js';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Role } from './enums/role.enum.js';
-import { RequestPasswordResetDto, ResetPasswordDto } from './dto/password-reset.dto.js';
+import {
+  RequestPasswordResetDto,
+  ResetPasswordDto,
+} from './dto/password-reset.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -102,11 +105,14 @@ export class AuthService {
       where: { email: dto.email.toLowerCase().trim() },
     });
     const response: { message: string; reset_token?: string } = {
-      message: 'If an account exists for this email, a password reset token has been created.',
+      message:
+        'If the email is registered, check your inbox for a code. It expires in 30 minutes.',
     };
     if (!user || !user.is_active) return response;
 
-    await this.prisma.passwordResetToken.deleteMany({ where: { user_id: user.id } });
+    await this.prisma.passwordResetToken.deleteMany({
+      where: { user_id: user.id },
+    });
     const rawToken = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
     await this.prisma.passwordResetToken.create({
@@ -125,24 +131,81 @@ export class AuthService {
         })
       : false;
 
-    // Never expose raw reset tokens in production or when SMTP delivery succeeded.
-    if (process.env.NODE_ENV !== 'production' && !mailSent) {
-      return { ...response, reset_token: rawToken };
-    }
+    if (!mailSent)
+      await this.prisma.passwordResetToken.deleteMany({
+        where: { token_hash: tokenHash },
+      });
     return response;
   }
 
+  async sendActivation(email: string) {
+    if (!this.mailService?.isConfigured()) return false;
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      include: { customer: true },
+    });
+    if (
+      !user?.customer?.activation_pending ||
+      !user.is_active ||
+      user.customer.archived_at
+    )
+      return false;
+    const token = randomBytes(32).toString('hex');
+    const token_hash = createHash('sha256').update(token).digest('hex');
+    await this.prisma.$transaction([
+      this.prisma.passwordResetToken.deleteMany({
+        where: { user_id: user.id },
+      }),
+      this.prisma.passwordResetToken.create({
+        data: {
+          user_id: user.id,
+          token_hash,
+          expires_at: new Date(Date.now() + 1800000),
+        },
+      }),
+    ]);
+    const sent = await this.mailService
+      .sendMail({
+        to: email,
+        subject: 'Activate your ShopFlow account',
+        text:
+          'Your service advisor registered your visit. Open ShopFlow, choose Activate walk-in account, and enter this code within 30 minutes to set your password.\n\n' +
+          token +
+          '\n\nIf you did not request this, ignore this email.',
+      })
+      .catch(() => false);
+    if (!sent)
+      await this.prisma.passwordResetToken.deleteMany({
+        where: { token_hash },
+      });
+    return sent;
+  }
+
   async resetPassword(dto: ResetPasswordDto) {
-    const tokenHash = createHash('sha256').update(dto.token.trim()).digest('hex');
-    const token = await this.prisma.passwordResetToken.findUnique({ where: { token_hash: tokenHash } });
+    const tokenHash = createHash('sha256')
+      .update(dto.token.trim())
+      .digest('hex');
+    const token = await this.prisma.passwordResetToken.findUnique({
+      where: { token_hash: tokenHash },
+    });
     if (!token || token.expires_at <= new Date()) {
       throw new UnauthorizedException('Reset token is invalid or expired');
     }
 
     const password_hash = await bcrypt.hash(dto.password, 10);
     await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: token.user_id }, data: { password_hash } }),
+      this.prisma.user.update({
+        where: { id: token.user_id },
+        data: { password_hash },
+      }),
       this.prisma.passwordResetToken.delete({ where: { id: token.id } }),
+      this.prisma.passwordResetToken.deleteMany({
+        where: { user_id: token.user_id },
+      }),
+      this.prisma.customer.updateMany({
+        where: { user_id: token.user_id, activation_pending: true },
+        data: { activation_pending: false },
+      }),
     ]);
     return { message: 'Password reset successfully. You can now sign in.' };
   }
@@ -152,7 +215,10 @@ export class AuthService {
     if (!user || !user.is_active) {
       throw new UnauthorizedException('User account not found');
     }
-    const matches = await bcrypt.compare(dto.current_password, user.password_hash);
+    const matches = await bcrypt.compare(
+      dto.current_password,
+      user.password_hash,
+    );
     if (!matches) {
       throw new UnauthorizedException('Current password is incorrect');
     }
