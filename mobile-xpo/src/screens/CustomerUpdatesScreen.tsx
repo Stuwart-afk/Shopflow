@@ -1,10 +1,8 @@
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   RefreshControl,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -35,7 +33,6 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [receiptSearch, setReceiptSearch] = useState("");
-  const [receiptModalJob, setReceiptModalJob] = useState<any>(null);
 
   useFocusEffect(useCallback(() => {
     const paramVehicleId = route?.params?.vehicleId;
@@ -118,7 +115,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
       list.find((j: any) => !["delivered", "cancelled"].includes(j.status)) ||
       list[0];
     if (matched) {
-      if (type.includes("estimate") && matched.status === "awaiting_approval") {
+      if (type.includes("estimate") && (matched.status === "awaiting_approval" || matched.estimate?.status === "sent")) {
         navigation.navigate("EstimateReview", { jobId: matched.id });
         return;
       }
@@ -376,7 +373,12 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
                         </TouchableOpacity>
                         <TouchableOpacity
                           style={styles.compactPrimaryBtn}
-                          onPress={() => setReceiptModalJob(repair)}
+                          onPress={() =>
+                            navigation.navigate("ServiceReceipt", {
+                              jobId: repair.id,
+                              job: repair,
+                            })
+                          }
                         >
                           <Ionicons name="receipt-outline" size={14} color="#fff" />
                           <Text style={styles.compactPrimaryText}>View receipt</Text>
@@ -470,209 +472,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
           ) : null}
         </>
       )}
-      <Modal
-        visible={Boolean(receiptModalJob)}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setReceiptModalJob(null)}
-      >
-        <View style={styles.receiptModalBackdrop}>
-          <View style={styles.receiptModalSheet}>
-            <View style={styles.receiptModalHeader}>
-              <Text style={styles.receiptModalTitle}>Service Receipt</Text>
-              <TouchableOpacity
-                onPress={() => setReceiptModalJob(null)}
-                style={styles.receiptModalClose}
-              >
-                <Text style={styles.receiptModalCloseText}>Close</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {receiptModalJob ? (
-                <CompletedReceiptCard repair={receiptModalJob} />
-              ) : null}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
     </ScrollView>
-  );
-}
-
-function CompletedReceiptCard({ repair }: { repair: any }) {
-  const recommendations = repair.recommendations ?? {
-    approved: [],
-    rejected: [],
-    deferred: [],
-  };
-  const approved = recommendations.approved ?? [];
-  const rejected = recommendations.rejected ?? [];
-  const deferred = recommendations.deferred ?? [];
-  const laborTotal = approved
-    .filter((item: any) => item.item_type === "labor")
-    .reduce(
-      (sum: number, item: any) =>
-        sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
-      0,
-    );
-  const partsTotal = approved
-    .filter((item: any) => item.item_type !== "labor")
-    .reduce(
-      (sum: number, item: any) =>
-        sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
-      0,
-    );
-  const total = laborTotal + partsTotal;
-
-  return (
-    <View style={styles.receiptCard}>
-      <View style={styles.row}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.jobCode}>{repair.job_number}</Text>
-          <Text style={styles.cardHeading}>
-            {repair.appointment?.service?.name || "Completed service"}
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.badge,
-            { backgroundColor: SF_COLORS.successSoft },
-          ]}
-        >
-          <Text style={[styles.badgeText, { color: SF_COLORS.success }]}>
-            Delivered
-          </Text>
-        </View>
-      </View>
-      <Text style={styles.muted}>
-        {repair.vehicle?.make} {repair.vehicle?.model} ·{" "}
-        {repair.vehicle?.plate_number || "Vehicle"}
-      </Text>
-      <Text style={styles.date}>
-        Handed over: {formatDate(repair.delivery?.delivered_at)}
-      </Text>
-
-      <View style={styles.costBox}>
-        <View style={styles.costRow}>
-          <Text style={styles.muted}>Approved labor</Text>
-          <Text style={styles.costVal}>{formatPeso(laborTotal)}</Text>
-        </View>
-        <View style={styles.costRow}>
-          <Text style={styles.muted}>Approved parts</Text>
-          <Text style={styles.costVal}>{formatPeso(partsTotal)}</Text>
-        </View>
-        <View style={styles.costTotalRow}>
-          <Text style={styles.costTotalLabel}>Approved repair summary</Text>
-          <Text style={styles.costTotalVal}>{formatPeso(total)}</Text>
-        </View>
-        <Text style={styles.disclaimer}>
-          Estimate summary only; not an invoice or payment record.
-        </Text>
-      </View>
-
-      <ReceiptSection title="Approved work performed">
-        <Text style={styles.detailText}>
-          {repair.completed_work || "No work summary recorded."}
-        </Text>
-        {approved.map((item: any) => (
-          <Text key={item.id} style={styles.bullet}>
-            ✓ {item.statement_number ? `[#${item.statement_number}] ` : ""}{item.description} × {item.quantity} ({formatPeso(Number(item.quantity || 0) * Number(item.unit_price || 0))})
-          </Text>
-        ))}
-        {repair.parts_used?.length > 0 ? (
-          <Text style={styles.subLabel}>
-            Parts used:{" "}
-            {repair.parts_used
-              .map((p: any) => `${p.quantity}× ${p.part_name}`)
-              .join(", ")}
-          </Text>
-        ) : null}
-        {repair.labor_performed?.length > 0 ? (
-          <Text style={styles.subLabel}>
-            Labor:{" "}
-            {repair.labor_performed
-              .map((l: any) => `${l.description} (${l.minutes_worked}m)`)
-              .join(", ")}
-          </Text>
-        ) : null}
-      </ReceiptSection>
-
-      <ReceiptSection title="Quality inspection & delivery">
-        <Text style={styles.detailText}>
-          Mechanic: {repair.assigned_mechanic?.name || repair.mechanic?.name || "Not recorded"} · Advisor: {repair.delivery?.advisor?.name || "Service Advisor"}
-        </Text>
-        <Text style={styles.detailText}>
-          Final QC: {repair.final_quality_result || "Not recorded"} · Recipient: {repair.delivery?.recipient_name || "Not recorded"} (
-          {repair.delivery?.recipient_type?.replaceAll("_", " ") || "—"})
-        </Text>
-      </ReceiptSection>
-
-      {rejected.length > 0 ? (
-        <ReceiptSection title="Rejected items (not performed)">
-          {rejected.map((item: any) => (
-            <Text key={item.id} style={styles.excludedLine}>
-              ✕ {item.description}
-            </Text>
-          ))}
-        </ReceiptSection>
-      ) : null}
-
-      {deferred.length > 0 ? (
-        <ReceiptSection title="Deferred recommendations (future visits)">
-          {deferred.map((item: any) => (
-            <Text key={item.id} style={styles.deferredLine}>
-              • {item.description}
-            </Text>
-          ))}
-        </ReceiptSection>
-      ) : null}
-
-      {repair.initial_inspection?.findings?.length > 0 ? (
-        <ReceiptSection title="Initial inspection findings (read-only)">
-          {repair.initial_inspection.findings.map((f: any) => (
-            <Text key={f.id} style={styles.detailText}>
-              • {f.component} ({f.severity}): {f.result}
-            </Text>
-          ))}
-        </ReceiptSection>
-      ) : null}
-
-      <TouchableOpacity
-        style={styles.shareBtn}
-        onPress={() => {
-          const lines = [
-            `ShopFlow Service Summary — ${repair.job_number}`,
-            `Vehicle: ${repair.vehicle?.make || ""} ${repair.vehicle?.model || ""} (${repair.vehicle?.plate_number || ""})`,
-            `Delivered: ${formatDate(repair.delivery?.delivered_at)}`,
-            `Approved Labor: ${formatPeso(laborTotal)}`,
-            `Approved Parts: ${formatPeso(partsTotal)}`,
-            `Total Approved Summary: ${formatPeso(total)}`,
-            "",
-            `Work Performed: ${repair.completed_work || "Recorded in workshop"}`,
-            "(Estimate summary only; not a tax invoice.)",
-          ];
-          void Share.share({ message: lines.join("\n") });
-        }}
-      >
-        <Ionicons name="share-outline" size={16} color={SF_COLORS.blue} />
-        <Text style={styles.shareBtnText}>Share service summary</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
-function ReceiptSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <View style={styles.detailBlock}>
-      <Text style={styles.detailTitle}>{title}</Text>
-      {children}
-    </View>
   );
 }
 
