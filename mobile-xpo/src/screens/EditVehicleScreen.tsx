@@ -53,7 +53,7 @@ export default function EditVehicleScreen({ navigation, route }: any) {
   };
 
   return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.header}><TouchableOpacity onPress={() => navigation.goBack()}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.title}>Edit Vehicle</Text><View style={{ width: 24 }} /></View>
       <VehiclePhotoEditor vehicle={vehicle} photo={photo} change={setPhoto} disabled={loading}/>
       <Field label="Plate number">
