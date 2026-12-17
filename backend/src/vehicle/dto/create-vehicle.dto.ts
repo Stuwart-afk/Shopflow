@@ -1,5 +1,14 @@
-import { Transform } from 'class-transformer';
-import { IsString, IsInt, Min, Max, Matches } from 'class-validator';
+import { Type, Transform } from 'class-transformer';
+import {
+  IsOptional,
+  IsIn,
+  IsNumber,
+  IsString,
+  IsInt,
+  Min,
+  Max,
+  Matches,
+} from 'class-validator';
 import {
   normalizePhPlate,
   PH_PLATE_ERROR_MESSAGE,
@@ -16,15 +25,17 @@ export class CreateVehicleDto {
   })
   plate_number: string;
 
-    @IsString()
-    make: string;
+  @IsString()
+  make: string;
 
+  @IsString()
+  model: string;
 
-    @IsString()
-    model: string;
-
-    @IsInt()
-    @Min(1900)
-    @Max(2030)
-    year: number;
+  @IsOptional() @IsIn(['true', 'false']) remove_photo?: string;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) odometer?: number;
+  @Type(() => Number)
+  @IsInt()
+  @Min(1900)
+  @Max(2030)
+  year: number;
 }
