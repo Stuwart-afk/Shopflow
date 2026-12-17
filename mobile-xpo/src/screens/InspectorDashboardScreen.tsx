@@ -20,6 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { authStorage } from "../lib/authStorage";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
+import { useDialog } from "../components/DialogProvider";
 import VehicleHistoryModal from "../components/VehicleHistoryModal";
 
 type InspectorMainTab = "today" | "queue" | "lookup";
@@ -41,11 +42,11 @@ const statusLabels: Record<string, string> = {
 };
 
 export default function InspectorDashboardScreen({ navigation }: any) {
+  const dialog = useDialog();
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, 8);
   const topPad = Math.max(insets.top + 8, 24);
   const [jobs, setJobs] = useState<any[]>([]);
-  const [notifications, setNotifications] = useState<any[]>([]);
   const [userName, setUserName] = useState("Inspector");
   const [tab, setTab] = useState<InspectorMainTab>("today");
   const [queueFilter, setQueueFilter] = useState<QueueFilterTab>("initial");
@@ -55,6 +56,7 @@ export default function InspectorDashboardScreen({ navigation }: any) {
 
   const [lookupQuery, setLookupQuery] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState("");
   const [lookupResults, setLookupResults] = useState<any[]>([]);
   const [lookupSearched, setLookupSearched] = useState(false);
 
@@ -69,13 +71,11 @@ export default function InspectorDashboardScreen({ navigation }: any) {
 
   const load = useCallback(async (silent = false) => {
     try {
-      const [assigned, notifs, storedName] = await Promise.all([
+      const [assigned, storedName] = await Promise.all([
         api.getAssignedInspectionJobs(),
-        api.getNotifications().catch(() => []),
         AsyncStorage.getItem("user_name"),
       ]);
       setJobs(Array.isArray(assigned) ? assigned : []);
-      setNotifications(Array.isArray(notifs) ? notifs : []);
       if (storedName) setUserName(storedName);
       setError("");
     } catch {
@@ -104,21 +104,31 @@ export default function InspectorDashboardScreen({ navigation }: any) {
     }, [load]),
   );
 
-  const logout = async () => {
-    await authStorage.clearSession();
-    navigation.replace("Login");
+  const logout = () => {
+    dialog.confirm({
+      title: "Sign out?",
+      message: "You will be signed out of the Inspector desk on this device.",
+      confirmLabel: "Sign out",
+      tone: "danger",
+      onConfirm: async () => {
+        await api.registerPushToken("").catch(() => {});
+        await authStorage.clearSession();
+        navigation.replace("Login");
+      },
+    });
   };
 
   const runLookup = async () => {
     const q = lookupQuery.trim();
     if (!q) return;
     setLookupLoading(true);
+    setLookupError("");
     try {
       const res = await api.getVehicleHistory({ q });
       setLookupResults(res?.vehicles || []);
       setLookupSearched(true);
     } catch {
-      setError("Unable to search vehicle history.");
+      setLookupError("Unable to search vehicle history. Please check your connection and try again.");
     } finally {
       setLookupLoading(false);
     }
@@ -129,7 +139,14 @@ export default function InspectorDashboardScreen({ navigation }: any) {
       jobs.filter(
         (job) =>
           ["received", "inspection"].includes(job.status) ||
-          job.inspection_report?.status !== "submitted",
+          (job.inspection_report?.status === "draft" &&
+            ![
+              "completed_for_quality_check",
+              "quality_check",
+              "ready_for_pickup",
+              "delivered",
+              "cancelled",
+            ].includes(job.status)),
       ),
     [jobs],
   );
@@ -143,10 +160,17 @@ export default function InspectorDashboardScreen({ navigation }: any) {
       ),
     [jobs],
   );
-  const historyJobs = useMemo(
+  const historyJobs = useMemo(() => {
+    const initialIds = new Set(initialJobs.map((j) => j.id));
+    const qualityIds = new Set(qualityJobs.map((j) => j.id));
+    return jobs.filter((job) => !initialIds.has(job.id) && !qualityIds.has(job.id));
+  }, [jobs, initialJobs, qualityJobs]);
+  const safetyChecksPending = useMemo(
     () =>
-      jobs.filter((job) =>
-        ["ready_for_pickup", "delivered"].includes(job.status),
+      jobs.flatMap((job) =>
+        (job.additional_findings ?? [])
+          .filter((f: Finding) => f.status === "inspection_required")
+          .map((f: Finding) => ({ job, finding: f })),
       ),
     [jobs],
   );
@@ -196,7 +220,6 @@ export default function InspectorDashboardScreen({ navigation }: any) {
     safePage * PAGE_SIZE,
   );
 
-  const unreadNotifs = notifications.filter((n) => !n.read_at).length;
   const firstName = userName.trim().split(" ")[0] || "Inspector";
   const todayFormatted = new Date().toLocaleDateString("en-US", {
     weekday: "short",
@@ -229,7 +252,7 @@ export default function InspectorDashboardScreen({ navigation }: any) {
           </View>
           <TouchableOpacity
             accessibilityLabel="Sign out"
-            onPress={() => void logout()}
+            onPress={logout}
             style={styles.logoutBtn}
           >
             <Ionicons
@@ -255,7 +278,32 @@ export default function InspectorDashboardScreen({ navigation }: any) {
             />
           }
         >
-          {jobs.flatMap(job=>(job.additional_findings??[]).filter((f:Finding)=>f.status==="inspection_required").map((f:Finding)=><SafetyCheck key={f.id} job={job} finding={f} refresh={()=>load(true)}/>))}
+          {tab === "today"
+            ? safetyChecksPending.map(({ job, finding }) => (
+                <SafetyCheck
+                  key={finding.id}
+                  job={job}
+                  finding={finding}
+                  refresh={() => load(true)}
+                />
+              ))
+            : null}
+          {tab === "queue" && safetyChecksPending.length > 0 ? (
+            <TouchableOpacity
+              onPress={() => setTab("today")}
+              style={styles.safetyBanner}
+            >
+              <Ionicons name="shield-half-outline" size={18} color="#991B1B" />
+              <Text style={styles.safetyBannerText}>
+                {safetyChecksPending.length}{" "}
+                {safetyChecksPending.length === 1
+                  ? "safety verification needs"
+                  : "safety verifications need"}{" "}
+                your clearance on Today
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color="#991B1B" />
+            </TouchableOpacity>
+          ) : null}
           {error ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{error}</Text>
@@ -333,15 +381,19 @@ export default function InspectorDashboardScreen({ navigation }: any) {
                       </Text>
                     </View>
                   </View>
-                  <VehiclePhoto vehicle={priorityJob.vehicle}/>
-                  <Text style={styles.heroVehicle}>
-                    {priorityJob.vehicle?.year ? `${priorityJob.vehicle.year} ` : ""}
-                    {priorityJob.vehicle?.make} {priorityJob.vehicle?.model}
-                  </Text>
-                  <Text style={styles.heroPlate}>
-                    {priorityJob.job_number} ·{" "}
-                    {priorityJob.vehicle?.plate_number || "No plate"}
-                  </Text>
+                  <View style={styles.vehicleRow}>
+                    <VehiclePhoto vehicle={priorityJob.vehicle} size={52} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.heroVehicle} numberOfLines={1}>
+                        {priorityJob.vehicle?.year ? `${priorityJob.vehicle.year} ` : ""}
+                        {priorityJob.vehicle?.make} {priorityJob.vehicle?.model}
+                      </Text>
+                      <Text style={styles.heroPlate}>
+                        {priorityJob.job_number} ·{" "}
+                        {priorityJob.vehicle?.plate_number || "No plate"}
+                      </Text>
+                    </View>
+                  </View>
                   <Text style={styles.heroComplaint} numberOfLines={2}>
                     {priorityJob.complaint || "No customer concern recorded."}
                   </Text>
@@ -560,14 +612,18 @@ export default function InspectorDashboardScreen({ navigation }: any) {
                             </Text>
                           </View>
                         </View>
-                        <VehiclePhoto vehicle={item.vehicle}/>
-                        <Text style={styles.jobVehicle}>
-                          {item.vehicle?.year ? `${item.vehicle.year} ` : ""}
-                          {item.vehicle?.make} {item.vehicle?.model}
-                        </Text>
-                        <Text style={styles.jobPlate}>
-                          {item.vehicle?.plate_number || "No plate"}
-                        </Text>
+                        <View style={styles.vehicleRow}>
+                          <VehiclePhoto vehicle={item.vehicle} size={46} />
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.jobVehicle} numberOfLines={1}>
+                              {item.vehicle?.year ? `${item.vehicle.year} ` : ""}
+                              {item.vehicle?.make} {item.vehicle?.model}
+                            </Text>
+                            <Text style={styles.jobPlate}>
+                              {item.vehicle?.plate_number || "No plate"}
+                            </Text>
+                          </View>
+                        </View>
                         <Text style={styles.jobComplaint} numberOfLines={2}>
                           {item.complaint || "No customer concern recorded."}
                         </Text>
@@ -650,6 +706,24 @@ export default function InspectorDashboardScreen({ navigation }: any) {
                                 : "Start Final QC →"}
                             </Text>
                           </TouchableOpacity>
+                        ) : (item.quality_inspections?.length ?? 0) > 0 ? (
+                          <TouchableOpacity
+                            style={[styles.outlineBtn, { marginTop: 10, justifyContent: "center" }]}
+                            onPress={() =>
+                              navigation.navigate("QualityInspection", {
+                                jobId: item.id,
+                              })
+                            }
+                          >
+                            <Ionicons
+                              name="shield-checkmark-outline"
+                              size={15}
+                              color={SF_COLORS.blue}
+                            />
+                            <Text style={styles.outlineBtnText}>
+                              View QC Report →
+                            </Text>
+                          </TouchableOpacity>
                         ) : null}
                       </View>
                     );
@@ -691,14 +765,28 @@ export default function InspectorDashboardScreen({ navigation }: any) {
                 Search by plate number, job number, or vehicle make/model.
               </Text>
               <View style={styles.lookupBar}>
-                <TextInput
-                  value={lookupQuery}
-                  onChangeText={setLookupQuery}
-                  placeholder="Plate # (e.g. ABC-1234) or job #..."
-                  placeholderTextColor="#94A3B8"
-                  style={styles.lookupInput}
-                  onSubmitEditing={() => void runLookup()}
-                />
+                <View style={styles.lookupInputWrap}>
+                  <TextInput
+                    value={lookupQuery}
+                    onChangeText={setLookupQuery}
+                    placeholder="Plate # (e.g. ABC-1234) or job #..."
+                    placeholderTextColor="#94A3B8"
+                    style={styles.lookupInput}
+                    onSubmitEditing={() => void runLookup()}
+                  />
+                  {lookupQuery ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setLookupQuery("");
+                        setLookupResults([]);
+                        setLookupSearched(false);
+                        setLookupError("");
+                      }}
+                    >
+                      <Ionicons name="close-circle" size={18} color={SF_COLORS.muted} />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
                 <TouchableOpacity
                   style={[
                     styles.lookupBtn,
@@ -707,13 +795,24 @@ export default function InspectorDashboardScreen({ navigation }: any) {
                   disabled={!lookupQuery.trim() || lookupLoading}
                   onPress={() => void runLookup()}
                 >
-                  <Text style={styles.lookupBtnText}>
-                    {lookupLoading ? "..." : "Search"}
-                  </Text>
+                  {lookupLoading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.lookupBtnText}>Search</Text>
+                  )}
                 </TouchableOpacity>
               </View>
 
-              {lookupSearched && lookupResults.length === 0 && !lookupLoading ? (
+              {lookupError ? (
+                <View style={styles.errorBox}>
+                  <Text style={styles.errorText}>{lookupError}</Text>
+                  <TouchableOpacity onPress={() => void runLookup()}>
+                    <Text style={styles.retryText}>Retry</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
+              {lookupSearched && lookupResults.length === 0 && !lookupLoading && !lookupError ? (
                 <View style={styles.emptyCard}>
                   <Ionicons name="car-outline" size={38} color="#94A3B8" />
                   <Text style={styles.emptyTitle}>No matching vehicles</Text>
@@ -781,16 +880,19 @@ export default function InspectorDashboardScreen({ navigation }: any) {
               style={styles.bottomTab}
               onPress={() => setTab(key)}
             >
-              <View>
+              <View style={styles.iconWrap}>
                 <Ionicons
                   name={(active ? activeIcon : idleIcon) as any}
                   size={22}
                   color={active ? SF_COLORS.blue : SF_COLORS.muted}
                 />
-                {key === "lookup" && unreadNotifs > 0 ? (
-                  <View style={styles.tabDot} />
+                {key === "queue" && badgeCount > 0 ? (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>
+                      {badgeCount > 99 ? "99+" : badgeCount}
+                    </Text>
+                  </View>
                 ) : null}
-                {badgeCount > 0 && key === "queue" ? null : null}
               </View>
               <Text
                 style={[styles.bottomLabel, active && styles.bottomLabelActive]}
@@ -931,15 +1033,20 @@ const styles = StyleSheet.create({
   },
   heroVehicle: {
     fontFamily: SF_FONTS.extrabold,
-    fontSize: 20,
+    fontSize: 19,
     color: "#FFFFFF",
-    marginTop: 12,
   },
   heroPlate: {
     fontFamily: SF_FONTS.mono,
     fontSize: 12,
     color: "#94A3B8",
-    marginTop: 4,
+    marginTop: 3,
+  },
+  vehicleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 10,
   },
   heroComplaint: {
     ...SF_TYPE.secondary,
@@ -1085,9 +1192,26 @@ const styles = StyleSheet.create({
     fontFamily: SF_FONTS.bold,
     fontSize: 16,
     color: SF_COLORS.text,
-    marginTop: 8,
   },
   jobPlate: { fontFamily: SF_FONTS.mono, fontSize: 12, color: SF_COLORS.muted, marginTop: 2 },
+  safetyBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 12,
+  },
+  safetyBannerText: {
+    flex: 1,
+    fontFamily: SF_FONTS.bold,
+    fontSize: 12,
+    color: "#991B1B",
+  },
   jobComplaint: {
     ...SF_TYPE.secondary,
     color: "#475569",
@@ -1163,13 +1287,19 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   lookupBar: { flexDirection: "row", gap: 8, marginBottom: 14 },
-  lookupInput: {
+  lookupInputWrap: {
     flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
     borderColor: SF_COLORS.border,
     borderRadius: 12,
     paddingHorizontal: 12,
+    gap: 6,
+  },
+  lookupInput: {
+    flex: 1,
     paddingVertical: 10,
     ...SF_TYPE.secondary,
     color: SF_COLORS.text,
@@ -1205,26 +1335,50 @@ const styles = StyleSheet.create({
   bottomTab: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3 },
   bottomLabel: { ...SF_TYPE.caption, fontSize: 12, color: SF_COLORS.muted },
   bottomLabelActive: { color: SF_COLORS.blue, fontFamily: SF_FONTS.bold },
-  tabDot: {
+  iconWrap: { position: "relative" },
+  tabBadge: {
     position: "absolute",
-    top: -2,
-    right: -4,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: SF_COLORS.danger,
+    top: -5,
+    right: -12,
+    minWidth: 18,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: SF_COLORS.blue,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  tabBadgeText: {
+    color: "#FFFFFF",
+    fontFamily: SF_FONTS.bold,
+    fontSize: 10,
   },
 });
 
 function SafetyCheck({job,finding,refresh}:{job:any;finding:Finding;refresh:()=>Promise<void>}){
+ const dialog = useDialog();
  const [note,setNote]=useState("");
  const [busy,setBusy]=useState(false);
  const [failed,setFailed]=useState(false);
- const decide=async(action:string)=>{
+ const submitDecision=async(action:string)=>{
    setBusy(true);
+   setFailed(false);
    try{await api.verifyFinding(job.id,finding.id,action,note);await refresh()}
    catch{setFailed(true)}
    finally{setBusy(false)}
+ };
+ const decide=(action:string)=>{
+   if (action === "return") {
+     dialog.confirm({
+       title: "Keep job on hold?",
+       message: "This will keep the repair on hold and return the finding to the Service Advisor for customer follow-up.",
+       confirmLabel: "Return to advisor",
+       tone: "danger",
+       onConfirm: () => submitDecision("return"),
+     });
+     return;
+   }
+   void submitDecision(action);
  };
  return <View style={{backgroundColor:"white",padding:16,borderRadius:16,gap:10,marginBottom:12}}>
   <Text style={{fontWeight:"700",color:"#962524"}}>Safety verification / {job.job_number} / {job.vehicle?.plate_number}</Text>
