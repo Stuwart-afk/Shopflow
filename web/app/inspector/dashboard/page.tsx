@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import FindingReview from "@/components/FindingReview";
+import VehiclePhoto from "@/components/VehiclePhoto";
 import StaffFrame from "@/components/StaffFrame";
 import api, { staffApi } from "@/lib/api";
 import { getErrorMessage, type RepairJob } from "@/lib/types";
@@ -276,6 +278,11 @@ export default function InspectorDashboard() {
               {loading ? "Refreshing..." : "Refresh"}
             </button>
           </header>
+          {jobs.filter(job=>job.additional_findings?.some(f=>f.status==="inspection_required")).map(job=>
+            <section className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4" key={job.id}>
+              <VehiclePhoto vehicle={job.vehicle}/><strong>{job.job_number} / {job.vehicle?.plate_number}</strong>
+              <FindingReview job={job} technical basePath="/inspector" refresh={()=>load(true)}/>
+            </section>)}
 
           {error && (
             <div className="mt-6 flex items-center justify-between rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
@@ -491,7 +498,7 @@ export default function InspectorDashboard() {
                                 </span>
                               </div>
                               <h3 className="mt-2.5 text-lg font-bold text-slate-900">
-                                {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
+                                <VehiclePhoto vehicle={job.vehicle}/>{job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
                               </h3>
                               <p className="mt-0.5 font-mono text-xs text-slate-500">
                                 {job.vehicle?.plate_number}
@@ -596,8 +603,12 @@ export default function InspectorDashboard() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
           role="dialog"
           aria-modal="true"
+          onClick={() => setHistoryModalVehicle(null)}
         >
-          <div className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+          <div
+            className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="sf-kicker">Vehicle repair history</div>
