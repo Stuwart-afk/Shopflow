@@ -48,7 +48,7 @@ export class VehicleService {
 
   async getVehicleByCustomer(customerId: string) {
     const vehicle = await this.prisma.vehicle.findMany({
-      where: { customer_id: customerId },
+      where: { customer_id: customerId, archived_at:null,customer:{archived_at:null} },
       orderBy: { created_at: 'desc' },
     });
 
@@ -60,7 +60,7 @@ export class VehicleService {
       where: { id: vehicleId },
     });
 
-    if (!vehicle) {
+    if (!vehicle||vehicle.archived_at) {
       throw new NotFoundException('Vehicle not Found');
     }
 
@@ -115,6 +115,8 @@ export class VehicleService {
   async deleteVehicle(vehicleId: string, customerId: string) {
     await this.getVehicleById(vehicleId, customerId);
 
+    if(await this.prisma.appointment.findFirst({where:{vehicle_id:vehicleId},select:{id:true}}))
+       throw new ConflictException('This vehicle has service records. Contact the advisor about archiving it.');
     await this.prisma.vehicle.delete({
       where: { id: vehicleId },
     });
