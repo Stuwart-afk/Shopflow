@@ -22,6 +22,11 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      ["expo-image-picker", {
+        "cameraPermission": "Take a vehicle photo or document additional repair findings.",
+        "photosPermission": "Select a vehicle photo or repair evidence.",
+        "microphonePermission": false
+      }],
       "expo-font",
       "expo-secure-store",
       "expo-notifications"
