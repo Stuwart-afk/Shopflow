@@ -1,3 +1,5 @@
+import {AuthService} from '../src/auth/auth.service.js';
+import {MailService} from '../src/notification/mail.service.js';
 import sharp from "sharp";
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -222,6 +224,90 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     }
     await app?.close();
   });
+
+  it('registers and activates a walk-in, isolates roles, guards history and restores records',async()=>{
+    const http=request(app.getHttpServer());
+    const auth=(role:string)=>'Bearer '+tokens[role];
+    const contact={name:'Walk In',email:'walkin-'+runId+'@shopflow.test',phone:'09171234567'};
+    const details={make:'Toyota',model:'Corolla',year:2024,plate_number:'SFT-1111'};
+    const mail=app.get(MailService);
+    const configured=vi.spyOn(mail,'isConfigured').mockReturnValue(true);
+    const send=vi.spyOn(mail,'sendMail').mockResolvedValue(true);
+    const uid:string[]=[];
+    try{
+      await http.get('/directory').set('Authorization',auth('mechanic')).expect(403);
+      await http.get('/directory').set('Authorization',auth('customer')).expect(403);
+      await http.post('/customers/walk-in').set('Authorization',auth('advisor')).send({...contact,...details,phone:''}).expect(400);
+      const result=await http.post('/customers/walk-in').set('Authorization',auth('advisor')).send({...contact,...details}).expect(201);
+      const {customer,vehicle}=result.body;
+      uid.push(customer.user_id);userIds.push(customer.user_id);
+      expect(result.body.activationSent).toBe(true);
+      expect(customer.activation_pending).toBe(true);
+      const token=send.mock.calls[0][0].text.match(/[a-f0-9]{64}/)?.[0];
+      expect(token).toBeTruthy();
+      expect(JSON.stringify(result.body)).not.toContain(token!);
+      await http.post('/auth/reset-password').send({token,password}).expect(200);
+      await http.post('/auth/reset-password').send({token,password}).expect(401);
+      const walkIn=(await app.get(AuthService).login({email:contact.email,password})).access_token;
+      await http.post('/directory/customers').set('Authorization',auth('admin')).send(contact).expect(409);
+      const profile='/directory/customers/'+customer.id;
+      await http.post(profile+'/invite').set('Authorization',auth('advisor')).expect(400);
+      await http.patch(profile).set('Authorization',auth('advisor')).send({name:'Updated Walk In',phone:'09175555555'}).expect(200);
+      await http.post(profile+'/vehicles').set('Authorization',auth('advisor')).send(details).expect(409);
+      const second=await http.post(profile+'/vehicles').set('Authorization',auth('admin')).send({...details,plate_number:'SFT-2222'}).expect(201);
+      await http.patch('/directory/vehicles/'+second.body.id).set('Authorization',auth('advisor')).send({...details,model:'Vios',plate_number:'SFT-2222'}).expect(200);
+      const directory=await http.get('/directory').set('Authorization',auth('admin')).expect(200);
+      const owner=directory.body.find((c:any)=>c.id===customer.id);
+      expect(owner.activation_pending).toBe(false);
+      expect(owner.vehicles).toHaveLength(2);
+      expect(owner.user.password_hash).toBeUndefined();
+      const car='/directory/vehicles/'+vehicle.id;
+      const action=(path:string,action:string,role='admin')=>http.post(path+'/archive').set('Authorization',auth(role)).send({action,reason:'Documented test reason'});
+      await action(car,'archive','advisor').expect(403);
+      await action(car,'request','advisor').expect(201);
+      await action(car,'decline').expect(201);
+      await action(car,'request','advisor').expect(201);
+      await action(car,'archive').expect(201);
+      const booking={customer_id:customer.id,vehicle_id:vehicle.id,service_id:serviceId,start_at:nextWeekdayAt(10,10).toISOString()};
+      const book=()=>http.post('/appointments/staff').set('Authorization',auth('advisor')).send(booking);
+      await book().expect(400);
+      await http.post('/appointments').set('Authorization','Bearer '+walkIn).send({service_id:serviceId,vehicle_id:vehicle.id,start_at:booking.start_at}).expect(400);
+      await action(car,'restore','advisor').expect(403);
+      await action(car,'restore').expect(201);
+      await action(profile,'archive').expect(201);
+      await book().expect(400);
+      await action(profile,'restore').expect(201);
+      const appointment=await book().expect(201);
+      await action(car,'archive').expect(409);
+      await action(profile,'archive').expect(409);
+      await prisma.vehicle.update({where:{id:vehicle.id},data:{odometer:15000}});
+      const createJob=(reason?:string)=>http.post('/repair-jobs').set('Authorization',auth('advisor')).send({appointment_id:appointment.body.id,complaint:'Rattle',odometer_reading:12400,odometer_reason:reason});
+      const low=await createJob().expect(400);
+      expect(low.body.message).toContain('below the previous 15000');
+      const job=(await createJob('Instrument cluster replaced').expect(201)).body;
+      expect(job.odometer_reading).toBe(12400);
+      await prisma.appointment.update({where:{id:appointment.body.id},data:{status:'completed'}});
+      await prisma.repairJob.update({where:{id:job.id},data:{status:'in_progress'}});
+      await action(profile,'archive').expect(409);
+      await prisma.repairJob.update({where:{id:job.id},data:{status:'delivered'}});
+      await action(profile,'archive').expect(201);
+      await action(profile,'restore').expect(201);
+      const history=await http.get('/repair-jobs?customer='+customer.id).set('Authorization',auth('advisor')).expect(200);
+      expect(history.body.map((j:any)=>j.id)).toEqual([job.id]);
+      const visits=await http.get(profile+'/visits').set('Authorization',auth('admin')).expect(200);
+      expect(visits.body[0].repair_job.id).toBe(job.id);
+      expect(await prisma.auditLog.count({where:{entity_id:customer.id,action:'customers_restore'}})).toBe(2);
+    }finally{
+      send.mockRestore();configured.mockRestore();
+      const filter={customer:{user_id:{in:uid}}};
+      const jobs=await prisma.repairJob.findMany({where:{vehicle:filter},select:{id:true}});
+      await prisma.jobStatusHistory.deleteMany({where:{repair_job_id:{in:jobs.map(j=>j.id)}}});
+      await prisma.repairJob.deleteMany({where:{vehicle:filter}});
+      await prisma.appointmentService.deleteMany({where:{appointment:filter}});
+      await prisma.appointment.deleteMany({where:filter});
+      await prisma.vehicle.deleteMany({where:filter});
+    }
+  },30000);
 
   it('Scenario 1 & 4: Happy path + blocks active-job vehicle rebooking + inspection gate', async () => {
     const startAt = nextWeekdayAt(4, 9, 0);
