@@ -249,6 +249,7 @@ export default function BookingsScreen({ navigation }: any) {
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -484,7 +485,7 @@ export default function BookingsScreen({ navigation }: any) {
             ) : slotError ? (
               <ErrorBanner message={slotError} onRetry={retrySlots} />
             ) : rescheduleSlots.length ? (
-              <ScrollView style={{ maxHeight: 190, marginTop: 10 }}>
+              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 190, marginTop: 10 }}>
                 <View style={styles.rGrid}>
                   {rescheduleSlots.map((slot) => {
                     const selected =
