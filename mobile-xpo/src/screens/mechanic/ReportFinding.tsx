@@ -161,6 +161,7 @@ export default function ReportFinding({
             </TouchableOpacity>
           </View>
           <ScrollView
+            showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               padding: 18,
