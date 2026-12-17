@@ -65,7 +65,17 @@ model Customer {
   @@map("customers")
 }
 
+model VehiclePhoto {
+  vehicle_id String @id
+  vehicle Vehicle @relation(fields:[vehicle_id],references:[id],onDelete:Cascade)
+  image Bytes
+  @@map("vehicle_photos")
+}
+
 model Vehicle {
+  photo VehiclePhoto?
+  photo_version String?
+  odometer Float?
   id           String   @id @default(uuid())
   customer_id  String   @map("customer_id")
   plate_number String   @unique @map("plate_number")
@@ -209,6 +219,10 @@ model AppointmentService {
 }
 
 model RepairJob {
+  eta_review String @default("none")
+  eta_minutes Int @default(0)
+  previous_eta DateTime?
+  additional_findings AdditionalFinding[]
   chat_claims ChatClaim[]
   chat_epoch String @default("initial")
   messages ChatMessage[]
@@ -458,7 +472,42 @@ model EstimateItem {
   @@map("estimate_items")
 }
 
+model AdditionalFinding {
+  number Int
+  request_key String?
+  photo2 Bytes?
+  photo3 Bytes?
+  photo_count Int @default(0)
+  verification_note String?
+  @@unique([repair_job_id, number])
+  @@unique([repair_job_id, request_key])
+  id String @id @default(uuid())
+  repair_job_id String
+  job RepairJob @relation(fields: [repair_job_id], references: [id], onDelete: Cascade)
+  author_id String
+  title String
+  description String
+  recommendation String
+  minutes Int
+  severity String
+  blocking Boolean
+  photo Bytes?
+  has_photo Boolean
+  status String @default("pending_review")
+  reviewer_id String?
+  review_note String?
+  revision_id String?
+  @@index([revision_id])
+  revision EstimateRevision? @relation(fields: [revision_id], references: [id], onDelete: SetNull)
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  @@index([repair_job_id, status])
+  @@map("additional_findings")
+}
+
 model EstimateRevision {
+  findings AdditionalFinding[]
   id                   String   @id @default(uuid())
   estimate_id          String   @map("estimate_id")
   revision_number      Int      @map("revision_number")
