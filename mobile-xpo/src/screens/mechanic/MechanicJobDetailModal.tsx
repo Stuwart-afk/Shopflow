@@ -209,6 +209,7 @@ export default function MechanicJobDetailModal({
         <View style={{ flex: 1 }}>
           <ScrollView
             ref={scroll}
+            showsVerticalScrollIndicator={false}
             automaticallyAdjustKeyboardInsets
             scrollEventThrottle={100}
             onScroll={({
