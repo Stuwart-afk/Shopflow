@@ -1,3 +1,5 @@
+import VehiclePhoto from "../components/VehiclePhoto";
+import {RepairFinding,type Finding} from "../components/RepairFinding";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -18,10 +20,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { api } from "../api";
 import { authStorage } from "../lib/authStorage";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
-import ProfileScreen from "./ProfileScreen";
 import VehicleHistoryModal from "../components/VehicleHistoryModal";
 
-type InspectorMainTab = "today" | "queue" | "lookup" | "profile";
+type InspectorMainTab = "today" | "queue" | "lookup";
 type QueueFilterTab = "initial" | "quality" | "history";
 
 const PAGE_SIZE = 6;
@@ -214,40 +215,33 @@ export default function InspectorDashboardScreen({ navigation }: any) {
 
   return (
     <View style={styles.shell}>
-      {tab !== "profile" ? (
-        <View style={[styles.appBar, { paddingTop: topPad }]}>
-          <View style={styles.appBarLeft}>
-            <Image
-              source={require("../../assets/icon.png")}
-              style={{ width: 26, height: 26, borderRadius: 7 }}
+      <View style={[styles.appBar, { paddingTop: topPad }]}>
+        <View style={styles.appBarLeft}>
+          <Image
+            source={require("../../assets/icon.png")}
+            style={{ width: 26, height: 26, borderRadius: 7 }}
+          />
+          <Text style={styles.appBarTitle}>ShopFlow</Text>
+        </View>
+        <View style={styles.appBarRight}>
+          <View style={styles.roleBadge}>
+            <Text style={styles.roleBadgeText}>INSPECTOR</Text>
+          </View>
+          <TouchableOpacity
+            accessibilityLabel="Sign out"
+            onPress={() => void logout()}
+            style={styles.logoutBtn}
+          >
+            <Ionicons
+              name="log-out-outline"
+              size={22}
+              color={SF_COLORS.text}
             />
-            <Text style={styles.appBarTitle}>ShopFlow</Text>
-          </View>
-          <View style={styles.appBarRight}>
-            <View style={styles.roleBadge}>
-              <Text style={styles.roleBadgeText}>INSPECTOR</Text>
-            </View>
-            <TouchableOpacity
-              accessibilityLabel="Sign out"
-              onPress={() => void logout()}
-              style={styles.logoutBtn}
-            >
-              <Ionicons
-                name="log-out-outline"
-                size={22}
-                color={SF_COLORS.text}
-              />
-            </TouchableOpacity>
-          </View>
+          </TouchableOpacity>
         </View>
-      ) : null}
+      </View>
 
-      {tab === "profile" ? (
-        <View style={{ flex: 1 }}>
-          <ProfileScreen navigation={navigation} />
-        </View>
-      ) : (
-        <ScrollView
+      <ScrollView
           style={styles.screen}
           contentContainerStyle={styles.content}
           refreshControl={
@@ -261,6 +255,7 @@ export default function InspectorDashboardScreen({ navigation }: any) {
             />
           }
         >
+          {jobs.flatMap(job=>(job.additional_findings??[]).filter((f:Finding)=>f.status==="inspection_required").map((f:Finding)=><SafetyCheck key={f.id} job={job} finding={f} refresh={()=>load(true)}/>))}
           {error ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{error}</Text>
@@ -338,6 +333,7 @@ export default function InspectorDashboardScreen({ navigation }: any) {
                       </Text>
                     </View>
                   </View>
+                  <VehiclePhoto vehicle={priorityJob.vehicle}/>
                   <Text style={styles.heroVehicle}>
                     {priorityJob.vehicle?.year ? `${priorityJob.vehicle.year} ` : ""}
                     {priorityJob.vehicle?.make} {priorityJob.vehicle?.model}
@@ -564,6 +560,7 @@ export default function InspectorDashboardScreen({ navigation }: any) {
                             </Text>
                           </View>
                         </View>
+                        <VehiclePhoto vehicle={item.vehicle}/>
                         <Text style={styles.jobVehicle}>
                           {item.vehicle?.year ? `${item.vehicle.year} ` : ""}
                           {item.vehicle?.make} {item.vehicle?.model}
@@ -759,8 +756,7 @@ export default function InspectorDashboardScreen({ navigation }: any) {
               ))}
             </>
           ) : null}
-        </ScrollView>
-      )}
+      </ScrollView>
 
       {/* Bottom Tab Bar (matching MechanicDashboardScreen) */}
       <View
@@ -774,7 +770,6 @@ export default function InspectorDashboardScreen({ navigation }: any) {
             ["today", "Today", "today", "today-outline"],
             ["queue", "Queue", "clipboard", "clipboard-outline"],
             ["lookup", "Lookup", "search", "search-outline"],
-            ["profile", "Profile", "person", "person-outline"],
           ] as const
         ).map(([key, label, activeIcon, idleIcon]) => {
           const active = tab === key;
@@ -1220,3 +1215,23 @@ const styles = StyleSheet.create({
     backgroundColor: SF_COLORS.danger,
   },
 });
+
+function SafetyCheck({job,finding,refresh}:{job:any;finding:Finding;refresh:()=>Promise<void>}){
+ const [note,setNote]=useState("");
+ const [busy,setBusy]=useState(false);
+ const [failed,setFailed]=useState(false);
+ const decide=async(action:string)=>{
+   setBusy(true);
+   try{await api.verifyFinding(job.id,finding.id,action,note);await refresh()}
+   catch{setFailed(true)}
+   finally{setBusy(false)}
+ };
+ return <View style={{backgroundColor:"white",padding:16,borderRadius:16,gap:10,marginBottom:12}}>
+  <Text style={{fontWeight:"700",color:"#962524"}}>Safety verification / {job.job_number} / {job.vehicle?.plate_number}</Text>
+  <RepairFinding jobId={job.id} finding={finding}/>
+  <Text>Inspect the vehicle and document whether approved work can safely proceed. This does not authorize declined work.</Text>
+  <TextInput multiline value={note} maxLength={600} onChangeText={setNote} placeholder="Inspection evidence and conclusion" style={{padding:12,borderWidth:1,borderRadius:8,borderColor:"#CBD5E1",minHeight:72}}/>
+  {failed&&<Text>Verification failed. Refresh the job and try again.</Text>}
+  {["verify","return"].map(a=><TouchableOpacity key={a} disabled={busy||!note.trim()} onPress={()=>decide(a)} style={{opacity:busy||!note.trim()?0.5:1,backgroundColor:a==="verify"?"#1954C5":"#812820",padding:14,borderRadius:10}}><Text style={{color:"white",fontWeight:"700"}}>{a==="verify"?"Verified safe for approved work":"Keep on hold and return to advisor"}</Text></TouchableOpacity>)}
+ </View>
+}
