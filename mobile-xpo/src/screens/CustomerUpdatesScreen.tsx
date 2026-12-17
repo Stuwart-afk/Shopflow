@@ -170,6 +170,7 @@ export default function CustomerUpdatesScreen({ route, navigation }: any) {
     <ScrollView
       style={styles.page}
       contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
