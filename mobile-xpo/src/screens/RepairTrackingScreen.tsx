@@ -142,6 +142,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
       <Header code="REPAIR TRACKING" />
       <ScrollView
         style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
           {
