@@ -33,6 +33,7 @@ import PickTimeScreen from "./src/screens/PickTimeScreen";
 import BookingConfirmationScreen from "./src/screens/BookingConfirmationScreen";
 import { ChatNotificationScreen } from "./src/components/JobChat";
 import RepairDetailsScreen from "./src/screens/RepairDetailsScreen";
+import ServiceReceiptScreen from "./src/screens/ServiceReceiptScreen";
 import RepairTrackingScreen from "./src/screens/RepairTrackingScreen";
 import EstimateReviewScreen from "./src/screens/EstimateReviewScreen";
 import MechanicDashboardScreen from "./src/screens/MechanicDashboardScreen";
@@ -100,6 +101,7 @@ export default function App() {
         />
         <Stack.Screen name="ChatNotification" component={ChatNotificationScreen} />
         <Stack.Screen name="RepairDetails" component={RepairDetailsScreen} />
+        <Stack.Screen name="ServiceReceipt" component={ServiceReceiptScreen} />
         <Stack.Screen name="RepairTracking" component={RepairTrackingScreen} />
         <Stack.Screen name="EstimateReview" component={EstimateReviewScreen} />
         <Stack.Screen
