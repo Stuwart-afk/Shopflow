@@ -1,5 +1,7 @@
+import { Identity } from '../../profile-fields.js';
 import { Transform } from 'class-transformer';
 import {
+  IsOptional,
   IsEmail,
   IsInt,
   IsString,
@@ -14,10 +16,10 @@ import {
   PH_PLATE_REGEX,
 } from '../../vehicle/plate-number.js';
 
-export class ContactDto {
+export class ContactDto extends Identity {
   @IsString()
   @Matches(/\S/)
-  @MaxLength(120)
+  @MaxLength(243)
   name: string;
 
   @IsString()
@@ -32,6 +34,15 @@ export class RegisterContactDto extends ContactDto {
   @IsEmail() email: string;
 }
 export class CreateWalkInDto extends RegisterContactDto {
+  @IsOptional() @IsString() @MaxLength(60) color?: string;
+  @IsOptional() @IsString() @MaxLength(60) vehicle_type?: string;
+  @IsOptional() @IsString() @MaxLength(60) fuel_type?: string;
+  @IsOptional() @IsString() @MaxLength(60) transmission?: string;
+  @IsOptional() @IsString() @MaxLength(60) variant?: string;
+  @IsOptional() @IsString() @MaxLength(60) displacement?: string;
+  @IsOptional() @IsString() @MaxLength(60) chassis_number?: string;
+  @IsOptional() @IsString() @MaxLength(60) engine_number?: string;
+
   @IsString()
   @Matches(/\S/)
   @MaxLength(32)
