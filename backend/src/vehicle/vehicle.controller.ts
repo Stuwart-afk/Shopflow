@@ -37,7 +37,7 @@ export class VehicleController {
       where: { user_id: userId },
     });
 
-    if (!customer) {
+    if (!customer||customer.archived_at) {
       throw new ForbiddenException(
         'You must have a customer profile to manage vehicles',
       );
