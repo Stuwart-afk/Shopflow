@@ -22,7 +22,7 @@ export default function BookingConfirmationScreen({ route, navigation }: any) {
   return (
     <View style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}>
       <Header code="BOOKING STATUS" />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <Text style={styles.title}>
           {isConfirmed ? "Appointment confirmed." : "Booking request sent."}
         </Text>
