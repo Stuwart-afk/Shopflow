@@ -302,6 +302,7 @@ export default function InspectionReportScreen({ route, navigation }: any) {
     >
       <ScrollView
         style={styles.screen}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
           { paddingBottom: Math.max(insets.bottom + 64, 80) },
