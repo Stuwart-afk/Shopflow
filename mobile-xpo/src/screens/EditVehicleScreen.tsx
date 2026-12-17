@@ -1,3 +1,4 @@
+import {VehiclePhotoEditor} from "../components/VehiclePhoto";
 import React, { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +20,7 @@ export default function EditVehicleScreen({ navigation, route }: any) {
   const [make, setMake] = useState(vehicle?.make || '');
   const [model, setModel] = useState(vehicle?.model || '');
   const [year, setYear] = useState(vehicle?.year ? String(vehicle.year) : '');
+  const [photo,setPhoto]=useState<string|null|undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const plateInfo = describePhPlate(plate);
 
@@ -39,7 +41,7 @@ export default function EditVehicleScreen({ navigation, route }: any) {
     }
     setLoading(true);
     try {
-      await api.updateVehicle(vehicle.id, { plate_number: normalizedPlate, make: make.trim(), model: model.trim(), year: yearNumber });
+      await api.updateVehicle(vehicle.id, { plate_number: normalizedPlate, make: make.trim(), model: model.trim(), year: yearNumber },photo);
       dialog.alert({ title: 'Vehicle updated', message: 'Your vehicle details were saved.', tone: 'success', onDismiss: () => navigation.goBack() });
     } catch (error: any) {
       const message = error?.response?.data?.message || 'Could not update vehicle.';
@@ -52,6 +54,7 @@ export default function EditVehicleScreen({ navigation, route }: any) {
   return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.header}><TouchableOpacity onPress={() => navigation.goBack()}><Ionicons name="arrow-back" size={24} color="#0F172A" /></TouchableOpacity><Text style={styles.title}>Edit Vehicle</Text><View style={{ width: 24 }} /></View>
+      <VehiclePhotoEditor vehicle={vehicle} photo={photo} change={setPhoto} disabled={loading}/>
       <Field label="Plate number">
         <TextInput
           style={styles.input}
