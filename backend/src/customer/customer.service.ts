@@ -1,3 +1,4 @@
+import {specs,identity,displayName} from '../profile-fields.js';
 import {
   BadRequestException,
   ConflictException,
@@ -108,16 +109,16 @@ export class CustomerService {
       const user = await tx.user.update({
         where: { id: userId },
         data: {
-          ...(dto.name === undefined ? {} : { name: dto.name }),
+          ...(dto.name === undefined ? {} : { name: displayName(dto) }),
           ...(dto.email === undefined ? {} : { email: dto.email }),
         },
         select: { id: true, name: true, email: true, role: true },
       });
       const profile = await tx.customer.update({
         where: { user_id: userId },
-        data: dto.phone === undefined ? {} : { phone: dto.phone },
+        data: {...identity(dto),phone:dto.phone},
       });
-      return { ...user, phone: profile.phone };
+      return { ...user,...identity(dto), phone: profile.phone };
     });
   }
 
@@ -130,7 +131,7 @@ export class CustomerService {
       'plate_number' in dto
         ? {
             plate_number: normalizePhPlate(dto.plate_number),
-            make: dto.make.trim(),
+            ...specs(dto),make: dto.make.trim(),
             model: dto.model.trim(),
             year: dto.year,
           }
@@ -161,10 +162,10 @@ export class CustomerService {
         data: {
           walk_in: true,
           activation_pending: true,
-          phone: dto.phone.trim(),
+          ...identity(dto),phone: dto.phone.trim(),
           user: {
             create: {
-              name: dto.name.trim(),
+              name: displayName(dto)!,
               email,
               password_hash: hash,
               role: 'customer',
