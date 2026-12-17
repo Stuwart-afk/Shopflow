@@ -1,3 +1,4 @@
+import VehiclePhoto from "../components/VehiclePhoto";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
@@ -152,9 +153,7 @@ export default function BookServiceScreen({ navigation }: any) {
               activeOpacity={0.75}
               onPress={() => setVehiclePickerOpen(true)}
             >
-              <View style={styles.iconBox}>
-                <Ionicons name="car" size={24} color={SF_COLORS.blue} />
-              </View>
+              <VehiclePhoto vehicle={vehicle}/>
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>
                   {vehicle.make} {vehicle.model}
@@ -464,13 +463,7 @@ export default function BookServiceScreen({ navigation }: any) {
                       setVehiclePickerOpen(false);
                     }}
                   >
-                    <View style={styles.modalIconBox}>
-                      <Ionicons
-                        name="car-sport"
-                        size={20}
-                        color={SF_COLORS.blue}
-                      />
-                    </View>
+                    <VehiclePhoto vehicle={item} size={40}/>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.name}>
                         {item.make} {item.model}
