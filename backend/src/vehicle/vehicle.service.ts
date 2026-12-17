@@ -1,3 +1,4 @@
+import {specs} from '../profile-fields.js';
 import { randomUUID } from 'node:crypto';
 import {
   ConflictException,
@@ -33,8 +34,8 @@ export class VehicleService {
       data: {
         customer_id: customerId,
         plate_number: plateNumber,
-        make: dto.make,
-        model: dto.model,
+        ...specs(dto),make: dto.make.trim(),
+        model: dto.model.trim(),
         year: dto.year,
         ...(dto.odometer !== undefined ? { odometer: dto.odometer } : {}),
         ...(image
@@ -95,8 +96,8 @@ export class VehicleService {
       where: { id: vehicleId },
       data: {
         plate_number: plateNumber,
-        make: dto.make,
-        model: dto.model,
+        ...specs(dto),make: dto.make.trim(),
+        model: dto.model.trim(),
         year: dto.year,
         ...(image
           ? {
