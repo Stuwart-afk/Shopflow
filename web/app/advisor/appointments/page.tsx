@@ -78,6 +78,7 @@ export default function AdvisorAppointments() {
   const [date, setDate] = useState("");
   const [reason, setReason] = useState("");
   const [complaint, setComplaint] = useState("");
+  const [readingNote,setReadingNote]=useState("");
   const [odometer, setOdometer] = useState("");
   const [checkInOnCreate, setCheckInOnCreate] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -197,7 +198,7 @@ export default function AdvisorAppointments() {
   const openJob = () => {
     if (!selected) return;
     setComplaint(selected.notes || selected.service?.name || "");
-    setOdometer("");
+    setOdometer("");setReadingNote("");
     setCheckInOnCreate(true);
     setModal("job");
   };
@@ -249,7 +250,7 @@ export default function AdvisorAppointments() {
         const created = await staffApi.createRepairJob({
           appointment_id: selected.id,
           complaint: complaint.trim(),
-          odometer_reading: reading,
+          odometer_reading: reading,odometer_reason:readingNote.trim()||undefined,
         });
         if (checkInOnCreate && created?.id) {
           await staffApi.checkInRepairJob(created.id);
@@ -879,6 +880,7 @@ export default function AdvisorAppointments() {
                       className="sf-input mt-2 w-full p-3 text-sm"
                       placeholder="e.g. 48620"
                     />
+                    {!!odometer&&<input className="mt-2 w-full rounded-lg border border-slate-200 p-2" aria-label="Mileage correction reason" value={readingNote} onChange={e=>setReadingNote(e.target.value)} maxLength={300} placeholder="If lower than before, explain why"/>}
                   </label>
                   <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-900">
                     <input
