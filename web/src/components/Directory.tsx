@@ -24,7 +24,12 @@ import { formatPhPlateInput } from "@/lib/plateNumber";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import "./directory.css";
 
-type Archive = { archived_at?: string | null; archive_request?: string | null };
+import { ProfileFields } from "./ProfileFields";
+import { full, basics, extra, type Fields } from "./catalog";
+type Archive = Fields & {
+  archived_at?: string | null;
+  archive_request?: string | null;
+};
 type Car = Vehicle &
   Archive & {
     odometer?: number | null;
@@ -95,6 +100,7 @@ export default function Directory({ role, kind, id }: Props) {
     [filter, setFilter] = useState("Active"),
     [page, paginate] = useState(0),
     [tab, setTab] = useState("Overview");
+  const [viewing, view] = useState(false);
   const [mode, show] = useState<Mode | null>(null),
     [booking, book] = useState(false),
     [services, setServices] = useState<Service[]>([]);
@@ -331,15 +337,15 @@ export default function Directory({ role, kind, id }: Props) {
                 </button>
               </div>
             )}
-            {customer && !frozen && (
+            {customer && (
               <div className="dr-actions">
-                <button onClick={() => show(car ? "edit" : "contact")}>
-                  Edit {car ? "vehicle" : "customer"}
+                <button onClick={() => view(true)}>
+                  View {car ? "vehicle" : "customer"} information
                 </button>
-                {!car && (
+                {!frozen && !car && (
                   <button onClick={() => show("add")}>＋ Add vehicle</button>
                 )}
-                {activeCars(customer).length > 0 && (
+                {!frozen && activeCars(customer).length > 0 && (
                   <button className="dr-primary" onClick={schedule}>
                     Book appointment
                   </button>
@@ -503,6 +509,18 @@ export default function Directory({ role, kind, id }: Props) {
                         <>
                           <code>{car.plate_number}</code>
                           <small>
+                            {[
+                              car.color,
+                              car.vehicle_type,
+                              car.fuel_type,
+                              car.transmission,
+                              car.variant,
+                              car.displacement,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </small>
+                          <small>
                             Owner ·{" "}
                             <Link href={base + "customers/" + customer.id}>
                               {name(customer)}
@@ -512,6 +530,7 @@ export default function Directory({ role, kind, id }: Props) {
                       ) : (
                         <>
                           <b>{customer.user?.email}</b>
+                          <small>{customer.address}</small>
                           <small>
                             {customer.phone || "No phone"} ·{" "}
                             {customer.walk_in
@@ -739,6 +758,21 @@ export default function Directory({ role, kind, id }: Props) {
               </>
             )
           )}
+          {viewing && customer && (
+            <Information
+              customer={customer}
+              car={car}
+              close={() => view(false)}
+              edit={
+                frozen
+                  ? undefined
+                  : () => {
+                      view(false);
+                      show(car ? "edit" : "contact");
+                    }
+              }
+            />
+          )}
           {mode && (
             <Editor
               {...{ mode, car, customer, people, kind, id }}
@@ -805,6 +839,129 @@ function Mileage({ jobs, car }: { jobs: RepairJob[]; car: Car }) {
   );
 }
 
+function Information({
+  customer,
+  car,
+  close,
+  edit,
+}: {
+  customer: Person;
+  car?: Car;
+  close: () => void;
+  edit?: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    el?.showModal();
+    return () => el?.close();
+  }, []);
+  const kind = car ? "vehicle" : "customer";
+  const sections = car
+    ? ([
+        [
+          "Vehicle details",
+          {
+            "Plate number": car.plate_number,
+            Owner: name(customer),
+            Make: car.make,
+            Model: car.model,
+            Year: car.year,
+            Color: car.color,
+            "Vehicle type": car.vehicle_type,
+            "Fuel type": car.fuel_type,
+            Transmission: car.transmission,
+            "Initial odometer":
+              car.odometer == null
+                ? null
+                : car.odometer.toLocaleString() + " km",
+          },
+        ],
+        [
+          "Specifications",
+          {
+            Variant: car.variant,
+            "Engine displacement": car.displacement,
+            "VIN / chassis number": car.chassis_number,
+            "Engine number": car.engine_number,
+          },
+        ],
+      ] as const)
+    : ([
+        [
+          "Personal details",
+          {
+            "First name": customer.first_name,
+            "Middle name": customer.middle_name,
+            "Last name": customer.last_name,
+            Suffix: customer.suffix,
+          },
+        ],
+        [
+          "Contact details",
+          {
+            Email: customer.user?.email,
+            Phone: customer.phone,
+            Address: customer.address,
+          },
+        ],
+        [
+          "Account",
+          {
+            Registration: customer.walk_in ? "Walk-in" : "Online",
+            Status: customer.archived_at
+              ? "Archived"
+              : customer.activation_pending
+                ? "Pending activation"
+                : "Active",
+            Vehicles: customer.vehicles.length,
+          },
+        ],
+      ] as const);
+  return (
+    <dialog
+      ref={ref}
+      className="dr-editor dr-information"
+      onCancel={close}
+      aria-labelledby="information-title"
+    >
+      <div className="dr-head">
+        <h2 id="information-title">
+          {car ? "Vehicle" : "Customer"} information
+        </h2>
+        <button aria-label="Close" onClick={close}>
+          ×
+        </button>
+      </div>
+      <div className="dr-identity">
+        {car && <VehiclePhoto vehicle={car} size={64} />}
+        <strong>{car ? label(car) : name(customer)}</strong>
+      </div>
+      {sections.map(([title, fields]) => (
+        <section key={title}>
+          <h3>{title}</h3>
+          <dl>
+            {Object.entries(fields).map(([key, value]) => (
+              <div key={key}>
+                <dt>{key}</dt>
+                <dd>{value === 0 ? 0 : value || "Not provided"}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+      <div className="dr-actions">
+        <button onClick={close}>Done</button>
+        {edit && (
+          <button className="dr-primary" onClick={edit}>
+            Edit {kind}
+          </button>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
 function Editor({
   mode,
   car,
@@ -843,8 +1000,19 @@ function Editor({
       string,
       string
     >;
-    const contact = { name: data.name?.trim(), phone: data.phone?.trim() };
+    const contact = {
+      first_name: data.first_name,
+      middle_name: data.middle_name,
+      last_name: data.last_name,
+      suffix: data.suffix,
+      address: data.address,
+      name: full(data),
+      phone: data.phone?.trim(),
+    };
     const details = {
+      ...Object.fromEntries(
+        Object.keys({ ...basics, ...extra }).map((k) => [k, data[k]]),
+      ),
       make: data.make?.trim(),
       model: data.model?.trim(),
       year: Number(data.year),
@@ -929,15 +1097,7 @@ function Editor({
         )}
         {mode === "register" || mode === "contact" ? (
           <>
-            <label>
-              Full name
-              <input
-                required
-                maxLength={120}
-                name="name"
-                defaultValue={customer?.user?.name}
-              />
-            </label>
+            <ProfileFields initial={customer} legacy={customer?.user?.name} />
             {mode === "register" && (
               <label>
                 Email address
@@ -1007,26 +1167,7 @@ function Editor({
                 placeholder="ABC-1234"
               />
             </label>
-            <div className="dr-columns">
-              <label>
-                Make
-                <input
-                  required
-                  name="make"
-                  maxLength={80}
-                  defaultValue={car?.make}
-                />
-              </label>
-              <label>
-                Model
-                <input
-                  required
-                  name="model"
-                  maxLength={80}
-                  defaultValue={car?.model}
-                />
-              </label>
-            </div>
+            <ProfileFields car initial={car} />
             <label>
               Year
               <input
