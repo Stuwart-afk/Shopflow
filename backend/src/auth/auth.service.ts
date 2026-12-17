@@ -1,3 +1,4 @@
+import {identity,displayName} from '../profile-fields.js';
 import {
   Injectable,
   ConflictException,
@@ -41,12 +42,12 @@ export class AuthService {
 
     const user = await this.prisma.user.create({
       data: {
-        name: dto.name.trim(),
+        name: displayName(dto)!,
         email,
         password_hash,
         role: Role.CUSTOMER,
         customer: {
-          create: {},
+          create: {...identity(dto),phone:dto.phone},
         },
       },
     });
