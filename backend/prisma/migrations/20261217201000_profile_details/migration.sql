@@ -1,0 +1,2 @@
+ALTER TABLE "customers" ADD COLUMN "first_name" TEXT, ADD COLUMN "middle_name" TEXT, ADD COLUMN "last_name" TEXT, ADD COLUMN "suffix" TEXT, ADD COLUMN "address" TEXT;
+ALTER TABLE "vehicles" ADD COLUMN "color" TEXT, ADD COLUMN "vehicle_type" TEXT, ADD COLUMN "fuel_type" TEXT, ADD COLUMN "transmission" TEXT, ADD COLUMN "variant" TEXT, ADD COLUMN "displacement" TEXT, ADD COLUMN "chassis_number" TEXT, ADD COLUMN "engine_number" TEXT;
