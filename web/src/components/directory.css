@@ -396,3 +396,11 @@
  .dr-tools .dr-tabs {gap:2px}
  .dr-tabs button {font-size:12px}
 }
+
+.dr-information {width:min(560px,94vw);overflow-wrap:anywhere}
+.dr-information .dr-identity{display:flex;align-items:center;background:#eff5ff;border-radius:14px;padding:14px;margin:16px 0;font-size:18px}
+.dr-information h3{color:#2459cb;font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:18px 0 10px}
+.dr-information dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:12px 18px;padding-bottom:16px;border-bottom:1px solid #e2e8f0}
+.dr-information dt{font-size:13px;color:#52637a}
+.dr-information dd{font-size:15px;font-weight:600}
+.dr-information .dr-actions{justify-content:flex-end;position:sticky;bottom:-24px;background:white;padding:14px 0}
