@@ -84,7 +84,7 @@ export default function LoginScreen({ navigation, route }: any) {
       const result = await api.requestPasswordReset(resetEmail.trim());
       setResetToken(result.reset_token ?? '');
       setResetMessage(result.reset_token ? 'Demo reset token created. Enter it below with your new password.' : result.message);
-      if (result.reset_token) setResetStep('password');
+      setResetStep('password');
     } catch (error: any) {
       const msg = error.response?.data?.message || 'Unable to create a reset request.';
       setResetMessage(Array.isArray(msg) ? msg.join(', ') : msg);
@@ -195,6 +195,7 @@ export default function LoginScreen({ navigation, route }: any) {
           <TouchableOpacity style={styles.forgotButton} onPress={() => { setForgotMode(true); setResetEmail(email); setResetMessage(''); }}>
             <Text style={styles.forgotText}>Forgot password?</Text>
           </TouchableOpacity>
+          {!forgotMode&&<TouchableOpacity style={{alignSelf:'center',paddingVertical:10}} onPress={()=>{setForgotMode(true);setResetMessage('');setResetToken('');setResetStep('password')}}><Text style={styles.forgotText}>Activate walk-in account</Text></TouchableOpacity>}
 
           {forgotMode && (
             <View style={styles.resetCard}>
@@ -212,14 +213,15 @@ export default function LoginScreen({ navigation, route }: any) {
                 </>
               ) : (
                 <>
-                  <Text style={styles.resetHint}>Paste the token shown by the defense/demo environment, then choose a password with at least 8 characters.</Text>
-                  <TextInput style={styles.input} value={resetToken} onChangeText={setResetToken} placeholder="Reset token" placeholderTextColor="#94A3B8" autoCapitalize="none" />
+                  <Text style={styles.resetHint}>Paste your emailed code and choose a password with at least 8 characters.</Text>
+                  <TextInput style={styles.input} value={resetToken} onChangeText={setResetToken} placeholder="Email code" placeholderTextColor="#94A3B8" autoCapitalize="none" />
                   <TextInput style={[styles.input, { marginTop: 10 }]} value={newPassword} onChangeText={setNewPassword} placeholder="New password" placeholderTextColor="#94A3B8" secureTextEntry />
                   <TouchableOpacity style={styles.resetButton} onPress={handleResetPassword} disabled={resetLoading}>
-                    {resetLoading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.signInText}>Reset password</Text>}
+                    {resetLoading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.signInText}>Save password</Text>}
                   </TouchableOpacity>
                 </>
               )}
+              {resetStep==='password'&&<TouchableOpacity onPress={()=>{setResetStep('email');setResetMessage('');}}><Text style={styles.forgotText}>Request another email code</Text></TouchableOpacity>}
               {resetMessage !== '' && <Text style={styles.resetMessage}>{resetMessage}</Text>}
             </View>
           )}
