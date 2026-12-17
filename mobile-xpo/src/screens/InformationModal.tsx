@@ -59,7 +59,7 @@ export function InformationModal({
           <Text style={s.title}>
             {vehicle ? "Vehicle" : "Customer"} information
           </Text>
-          <ScrollView style={{ flexShrink: 1 }}>
+          <ScrollView showsVerticalScrollIndicator={false} style={{ flexShrink: 1 }}>
             <Text style={s.hero}>
               {vehicle
                 ? [data.year, data.make, data.model].join(" ")
