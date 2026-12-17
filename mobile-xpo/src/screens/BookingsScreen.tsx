@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -439,6 +440,12 @@ export default function BookingsScreen({ navigation }: any) {
         }}
       >
         <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!rescheduling) setRescheduleTarget(null);
+            }}
+          />
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Reschedule booking</Text>
             <Text style={styles.modalSub}>
