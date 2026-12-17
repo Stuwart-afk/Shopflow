@@ -129,6 +129,7 @@ export default function BookServiceScreen({ navigation }: any) {
       <Header code="BOOK SERVICE" />
       <ScrollView
         ref={scrollRef}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
@@ -448,7 +449,7 @@ export default function BookServiceScreen({ navigation }: any) {
               Choose which registered vehicle this booking is for.
             </Text>
 
-            <ScrollView style={styles.modalList}>
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalList}>
               {vehicles.map((item) => {
                 const isSelected = vehicle?.id === item.id;
                 return (
