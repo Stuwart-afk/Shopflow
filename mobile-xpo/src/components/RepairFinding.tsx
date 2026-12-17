@@ -30,7 +30,9 @@ export function RepairFinding({
   const [uri, setUri] = useState("");
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [lastIndex, setLastIndex] = useState(0);
   async function photo(index: number) {
+    setLastIndex(index);
     setLoading(true);
     try {
       setUri(await api.findingPhoto(jobId, f.id, index));
@@ -82,7 +84,17 @@ export function RepairFinding({
           </TouchableOpacity>
         ))}
       </View>
-      {failed && <Text>Photo unavailable. Tap to retry.</Text>}
+      {failed && (
+        <TouchableOpacity
+          onPress={() => void photo(lastIndex)}
+          disabled={loading}
+          style={{ paddingVertical: 6 }}
+        >
+          <Text style={{ color: "#B91C1C", fontWeight: "600" }}>
+            Photo unavailable. Tap to retry.
+          </Text>
+        </TouchableOpacity>
+      )}
       {!!uri && (
         <Image
           source={{ uri }}
