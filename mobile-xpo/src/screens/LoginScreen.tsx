@@ -113,6 +113,7 @@ export default function LoginScreen({ navigation, route }: any) {
         style={styles.flex}
       >
         <ScrollView
+          showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
