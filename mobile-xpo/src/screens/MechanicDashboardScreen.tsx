@@ -286,6 +286,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
       <ScrollView
           key={tab}
           style={styles.screen}
+          showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
           refreshControl={
             <RefreshControl
