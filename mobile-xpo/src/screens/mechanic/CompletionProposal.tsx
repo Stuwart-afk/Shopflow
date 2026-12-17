@@ -236,6 +236,24 @@ export default function CompletionProposal({
       {p?.state === "clarification" && (
         <Text style={s.body}>Advisor feedback: {p.feedback}</Text>
       )}
+      {job.eta_review === "required" && (
+        <View style={s.group}>
+          <Text style={s.body}>
+            Additional work approved. Review the remaining work and any delays.
+            The suggestion uses the full reported duration ({job.eta_minutes}{" "}
+            min). Adjust it for partial approvals.
+          </Text>
+          {!!job.estimated_completion_at &&
+            Date.parse(job.estimated_completion_at) > now && (
+              <TouchableOpacity
+                style={s.option}
+                onPress={() => choose(Date.parse(job.estimated_completion_at!))}
+              >
+                <Text style={s.bold}>Keep current finish time</Text>
+              </TouchableOpacity>
+            )}
+        </View>
+      )}
       {editing || !p || p.state === "clarification" || expired ? (
         <View style={s.group}>
           {available && (
