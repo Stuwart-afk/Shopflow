@@ -1,3 +1,5 @@
+import {ProfileFields,pickFields} from './ProfileFields';
+import {full} from './catalog';
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -19,7 +21,8 @@ import { useDialog } from "../components/DialogProvider";
 
 export default function RegisterScreen({ navigation }: any) {
   const dialog = useDialog();
-  const [name, setName] = useState("");
+  const [details,setDetails]=useState(()=>pickFields({}));
+  const name=full(details);
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -27,12 +30,13 @@ export default function RegisterScreen({ navigation }: any) {
   const [loading, setLoading] = useState(false);
 
   const submit = async () => {
-    if (!name.trim() || !email.trim() || !password)
+    if (!details.first_name?.trim() || !details.last_name?.trim() || !phone.trim() || !email.trim() || !password)
       return dialog.alert({
         title: "Missing details",
         message: "Please complete the required fields.",
         tone: "warning",
       });
+    if(!/^09[0-9]{9}$/.test(phone.trim()))return dialog.alert({title:"Check mobile number",message:"Enter 11 digits starting with 09.",tone:"warning"});
     if (
       password.length < 8 ||
       !/[A-Za-z]/.test(password) ||
@@ -52,7 +56,7 @@ export default function RegisterScreen({ navigation }: any) {
     setLoading(true);
     try {
       await axios.post(`${API_URL}/auth/register`, {
-        name: name.trim(),
+        ...details,phone:phone.trim(),name: name.trim(),
         email: email.trim(),
         password,
       });
@@ -81,6 +85,7 @@ export default function RegisterScreen({ navigation }: any) {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
@@ -96,14 +101,9 @@ export default function RegisterScreen({ navigation }: any) {
         <Text style={styles.subtitle}>
           Create your customer account in a few details.
         </Text>
+        <ProfileFields data={details} set={setDetails}/>
         <Field
-          label="Full name"
-          value={name}
-          onChangeText={setName}
-          placeholder="Maria Santos"
-        />
-        <Field
-          label="Mobile number"
+          label="Mobile number *"
           value={phone}
           onChangeText={setPhone}
           placeholder="0917 482 6103"

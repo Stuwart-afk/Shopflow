@@ -124,7 +124,7 @@ export default function PickTimeScreen({ route, navigation }: any) {
   return (
     <View style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}>
       <Header code="SCHEDULE SLOT" />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <Text style={styles.title}>Pick a drop-off time.</Text>
         <Text style={styles.step}>BOOK A SERVICE / 02 OF 03</Text>
         {error ? (

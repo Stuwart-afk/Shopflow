@@ -211,6 +211,7 @@ export default function MechanicWorkModal({
         </View>
 
         <ScrollView
+          showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets

@@ -1,3 +1,5 @@
+import {ProfileFields,pickFields} from './ProfileFields';
+import {VehiclePhotoEditor} from "../components/VehiclePhoto";
 import React, { useState } from 'react';
 import {
   View,
@@ -31,10 +33,11 @@ export default function AddVehicleScreen({ navigation }: any) {
   // This is different from Flutter where you'd use
   // TextEditingController for each field.
   const [plate, setPlate] = useState('');
-  const [make, setMake] = useState('');
-  const [model, setModel] = useState('');
+  const [details,setDetails]=useState(()=>pickFields({},true));
+  const {make="",model=""}=details;
   const [year, setYear] = useState('');
   const [odometer, setOdometer] = useState('');
+  const [photo,setPhoto]=useState<string|null|undefined>(undefined);
   const [loading, setLoading] = useState(false);
 
   const plateInfo = describePhPlate(plate);
@@ -52,10 +55,10 @@ export default function AddVehicleScreen({ navigation }: any) {
       return false;
     }
 
-    if (!make.trim() || !model.trim()) {
+    if (!make.trim() || !model.trim() || !details.color?.trim() || !details.vehicle_type || !details.fuel_type || !details.transmission) {
       dialog.alert({
         title: 'Missing info',
-        message: 'Please fill in vehicle make and model.',
+        message: 'Complete the required vehicle fields. Choose Unknown if unsure about fuel or transmission.',
         tone: 'warning',
       });
       return false;
@@ -91,7 +94,7 @@ export default function AddVehicleScreen({ navigation }: any) {
       // The backend expects: plate_number, make, model, year, odometer
       const vehicleData: any = {
         plate_number: formatPhPlateInput(plate),
-        make: make.trim(),
+        ...details,make: make.trim(),
         model: model.trim(),
         year: parseInt(year),
       };
@@ -101,7 +104,7 @@ export default function AddVehicleScreen({ navigation }: any) {
         vehicleData.odometer = parseFloat(odometer);
       }
 
-      await api.createVehicle(vehicleData);
+      await api.createVehicle(vehicleData,photo);
 
       // Success! Go back to the Vehicles tab.
       // useFocusEffect in VehiclesScreen will automatically
@@ -144,6 +147,7 @@ export default function AddVehicleScreen({ navigation }: any) {
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
         {/* ── Header ── */}
@@ -157,6 +161,7 @@ export default function AddVehicleScreen({ navigation }: any) {
         </View>
 
         {/* ── Plate Number ── */}
+        <VehiclePhotoEditor photo={photo} change={setPhoto} disabled={loading}/>
         <Text style={styles.label}>Plate Number *</Text>
         <TextInput
           style={styles.input}
@@ -171,28 +176,7 @@ export default function AddVehicleScreen({ navigation }: any) {
           {plateInfo.isValid ? `✓ ${plateInfo.label}` : PH_PLATE_HINT}
         </Text>
 
-        {/* ── Make ── */}
-        <Text style={styles.label}>Make *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g., Toyota"
-          placeholderTextColor="#94A3B8"
-          value={make}
-          onChangeText={setMake}
-          autoCapitalize="words"
-        />
-
-        {/* ── Model ── */}
-        <Text style={styles.label}>Model *</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g., Vios"
-          placeholderTextColor="#94A3B8"
-          value={model}
-          onChangeText={setModel}
-          autoCapitalize="words"
-        />
-
+      <ProfileFields car data={details} set={setDetails}/>
         {/* ── Year ── */}
         <Text style={styles.label}>Year *</Text>
         <TextInput

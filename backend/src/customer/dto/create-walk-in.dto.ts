@@ -1,9 +1,9 @@
+import { Identity } from '../../profile-fields.js';
 import { Transform } from 'class-transformer';
 import {
+  IsOptional,
   IsEmail,
   IsInt,
-  IsNotEmpty,
-  IsOptional,
   IsString,
   Matches,
   Max,
@@ -16,22 +16,35 @@ import {
   PH_PLATE_REGEX,
 } from '../../vehicle/plate-number.js';
 
-export class CreateWalkInDto {
+export class ContactDto extends Identity {
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(120)
+  @Matches(/\S/)
+  @MaxLength(243)
   name: string;
 
-  @IsEmail()
-  email: string;
-
-  @IsOptional()
   @IsString()
   @MaxLength(40)
-  phone?: string;
+  @Matches(/^(?=(?:\D*\d){7,15}\D*$)\+?[0-9 ()-]+$/, {
+    message: 'Enter a phone number with 7 to 15 digits.',
+  })
+  phone: string;
+}
+
+export class RegisterContactDto extends ContactDto {
+  @IsEmail() email: string;
+}
+export class CreateWalkInDto extends RegisterContactDto {
+  @IsOptional() @IsString() @MaxLength(60) color?: string;
+  @IsOptional() @IsString() @MaxLength(60) vehicle_type?: string;
+  @IsOptional() @IsString() @MaxLength(60) fuel_type?: string;
+  @IsOptional() @IsString() @MaxLength(60) transmission?: string;
+  @IsOptional() @IsString() @MaxLength(60) variant?: string;
+  @IsOptional() @IsString() @MaxLength(60) displacement?: string;
+  @IsOptional() @IsString() @MaxLength(60) chassis_number?: string;
+  @IsOptional() @IsString() @MaxLength(60) engine_number?: string;
 
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(32)
   @Transform(({ value }) =>
     typeof value === 'string' ? normalizePhPlate(value) : value,
@@ -40,17 +53,17 @@ export class CreateWalkInDto {
   plate_number: string;
 
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(80)
   make: string;
 
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(80)
   model: string;
 
   @IsInt()
-  @Min(1950)
-  @Max(2035)
+  @Min(1900)
+  @Max(2030)
   year: number;
 }

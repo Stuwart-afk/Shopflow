@@ -127,12 +127,12 @@ export default function CatalogEstimateBuilder({
     setLoading(true);
     setError("");
     try {
-      const [workspace, activeServices, activeParts] = await Promise.all([
-        staffApi.staffWorkspace(),
+      const [jobs, activeServices, activeParts] = await Promise.all([
+        staffApi.repairJobs(),
         staffApi.servicesActive(),
         staffApi.partsActive(),
       ]);
-      const foundJob = (workspace.jobs || []).find((entry) => entry.id === jobId);
+      const foundJob = jobs.find((entry) => entry.id === jobId);
       if (!foundJob) {
         setError("Repair job not found.");
         setLoading(false);
@@ -142,7 +142,7 @@ export default function CatalogEstimateBuilder({
       setCatalogServices(activeServices);
       setCatalogParts(activeParts);
       const isSupplemental =
-        foundJob.status === "on_hold" && Boolean(foundJob.estimate);
+        ["in_progress","on_hold"].includes(foundJob.status) && Boolean(foundJob.estimate);
       setDescription(
         isSupplemental
           ? `New Proposed Findings — ${foundJob.job_number}`
@@ -262,10 +262,14 @@ export default function CatalogEstimateBuilder({
         ) || null
     );
   }, [job?.notes, latestRevision]);
+  const reviewed=job?.additional_findings?.filter(f=>f.mine&&f.status==="under_review")??[];
+  const finding=reviewed[0];
+  const [links,setLinks]=useState<Record<string,string>>({});
+  const linked=(item:EstimateDraftItem)=>links[item.key]||finding?.id;
   const isEditable =
     inspectionSubmitted &&
     (job?.status === "inspection" ||
-      (job?.status === "on_hold" && Boolean(mechanicProposalNote)));
+      (Boolean(finding) && job?.estimate?.status!=="sent") || (job?.status === "on_hold" && Boolean(mechanicProposalNote)));
 
   const addItem = (itemType: "labor" | "part", finding?: InspectionFinding) => {
     if (!job || !isEditable) return;
@@ -330,6 +334,7 @@ export default function CatalogEstimateBuilder({
     setError("");
     try {
       await staffApi.createEstimate(job.id, {
+        finding_ids:finding?[...new Set(items.map(linked))]:undefined,
         description: description.trim(),
         labor_amount: 0,
         parts_amount: 0,
@@ -338,9 +343,9 @@ export default function CatalogEstimateBuilder({
           quantity: Number(item.quantity),
           unit_price: Number(item.unit_price),
           item_type: item.item_type,
-          source_type: item.source_type,
-          source_id: item.source_id || undefined,
-          source_label: item.source_label.trim(),
+          source_type: finding?"documented_requirement":item.source_type,
+          source_id: finding?linked(item):item.source_id || undefined,
+          source_label: finding?finding.title:item.source_label.trim(),
           catalog_service_id: item.catalog_service_id || undefined,
           catalog_part_id: item.catalog_part_id || undefined,
         })),
@@ -523,17 +528,26 @@ export default function CatalogEstimateBuilder({
               <div className="border-b border-slate-100 pb-4">
                 <div className="sf-kicker">Catalog-backed quote</div>
                 <h2 className="mt-1 text-lg font-bold text-slate-900">
-                  {job.status === "on_hold" && job.estimate
+                  {(finding || job.status === "on_hold") && job.estimate
                     ? `New proposed findings (Statement #${(job.estimate.revisions?.length || 1) + 1})`
                     : "Build customer estimate"}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  {job.status === "on_hold" && job.estimate
+                  {(finding || job.status === "on_hold") && job.estimate
                     ? "Add only the newly proposed labor and parts from the mechanic proposal. Statement #1 decisions remain untouched."
                     : "Catalog prices are fixed by Admin. Select labor and parts below, then send to the customer."}
                 </p>
               </div>
 
+              {finding && <div className="space-y-3 rounded-xl bg-blue-50 p-4 text-sm text-blue-950">
+                <strong>Group additional findings</strong>
+                {reviewed.map(f=><p key={f.id}>#{f.number} {f.title} / {f.severity} / +{f.minutes} min<br/>{f.description} &middot; {f.recommendation}</p>)}
+                <p>Assign each line to a finding. Only linked findings and their photos go to the customer. Unlinked findings stay under review.</p>
+                {items.map((item,i)=><label key={item.key} className="block">{item.description||"Item "+(i+1)}
+                  <select className="mt-1 block w-full rounded-lg border bg-white p-2" value={linked(item)} onChange={e=>setLinks({...links,[item.key]:e.target.value})}>
+                    {reviewed.map(f=><option key={f.id} value={f.id}>#{f.number} {f.title}</option>)}
+                  </select></label>)}
+              </div>}
               {mechanicProposalNote && (
                 <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-950">
                   <div className="font-bold text-sm">Mechanic Additional-Work Proposal</div>

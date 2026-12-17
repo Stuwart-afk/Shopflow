@@ -1,5 +1,17 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 
 export const ESTIMATE_SOURCE_TYPES = [
   'requested_service',
@@ -46,6 +58,12 @@ export class EstimateItemDto {
 }
 
 export class CreateEstimateDto {
+  @IsOptional() @IsUUID() finding_id?: string;
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('all', { each: true })
+  finding_ids?: string[];
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)
@@ -69,7 +87,11 @@ export class DecideEstimateDto {
   decision: 'approved' | 'rejected';
 }
 
-export const ESTIMATE_ITEM_DECISIONS = ['approved', 'rejected', 'deferred'] as const;
+export const ESTIMATE_ITEM_DECISIONS = [
+  'approved',
+  'rejected',
+  'deferred',
+] as const;
 
 export class DecideEstimateItemDto {
   @IsUUID()

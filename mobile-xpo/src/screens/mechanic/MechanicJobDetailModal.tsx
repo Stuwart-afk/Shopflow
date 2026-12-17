@@ -1,3 +1,6 @@
+import VehiclePhoto from "../../components/VehiclePhoto";
+import ReportFinding from "./ReportFinding";
+import { RepairFinding, type Finding } from "../../components/RepairFinding";
 import JobChat from "../../components/JobChat";
 import CompletionProposal from "./CompletionProposal";
 import React, { useEffect, useState } from "react";
@@ -10,7 +13,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -36,7 +38,6 @@ import VehicleHistoryModal from "../../components/VehicleHistoryModal";
 
 const HOLD_PRESETS = [
   "Waiting for parts",
-  "Awaiting extra estimate approval",
   "Bay / lift needed",
   "Complex tear-down / diagnostics",
 ] as const;
@@ -63,8 +64,6 @@ export default function MechanicJobDetailModal({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [holdModalOpen, setHoldModalOpen] = useState(false);
   const [holdReason, setHoldReason] = useState<string>(HOLD_PRESETS[0]);
-  const [proposalFinding, setProposalFinding] = useState("");
-  const [proposalItems, setProposalItems] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [workOpen, setWorkOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -95,7 +94,26 @@ export default function MechanicJobDetailModal({
   const advisorReason = advisorReturnReason(job);
   const findings = job.inspection_report?.findings ?? [];
   const history = job.status_history ?? [];
-  const qcNeeded = qcRequirement(job);
+  const additional: Finding[] = job.additional_findings ?? [];
+  const unresolved = additional.filter((f) =>
+    [
+      "inspection_required",
+      "pending_review",
+      "under_review",
+      "awaiting_customer",
+      "clearance_required",
+    ].includes(f.status ?? ""),
+  );
+  const blocked =
+    unresolved.some((f) => f.blocking) || job.eta_review === "required";
+  const qcNeeded =
+    job.eta_review === "pending"
+      ? "Waiting for advisor confirmation of the revised finish."
+      : job.eta_review === "required"
+        ? "Review the estimated finish before quality check."
+        : unresolved.length
+          ? "Resolve additional findings before quality check."
+          : qcRequirement(job);
   const elapsedMinutes = job.work_started_at
     ? Math.max(
         0,
@@ -129,27 +147,17 @@ export default function MechanicJobDetailModal({
     transitionStatus("in_progress", "Unable to start work");
   const pauseWork = () => {
     setHoldReason(HOLD_PRESETS[0]);
-    setProposalFinding("");
-    setProposalItems("");
     setHoldModalOpen(true);
   };
   const confirmPauseWork = async () => {
-    const isProposal = holdReason === "Awaiting extra estimate approval";
-    if (isProposal && !proposalFinding.trim()) {
-      dialog.alert({
-        title: "Finding required",
-        message: "Describe the new finding or delay reason for the advisor.",
-        tone: "danger",
-      });
-      return;
-    }
     setHoldModalOpen(false);
     try {
       setStarting(true);
-      const noteText = isProposal
-        ? `[MECHANIC_PROPOSAL] Finding/Delay: ${proposalFinding.trim()}${proposalItems.trim() ? ` | Proposed service/parts: ${proposalItems.trim()}` : ""}`
-        : `Job paused (On hold): ${holdReason}`;
-      await api.addRepairNote(job.id, noteText, "internal");
+      await api.addRepairNote(
+        job.id,
+        `Job paused (On hold): ${holdReason}`,
+        "internal",
+      );
       await transitionStatus("on_hold", "Unable to put job on hold");
     } catch (e: any) {
       dialog.alert({
@@ -198,330 +206,381 @@ export default function MechanicJobDetailModal({
           </View>
         </View>
 
-        <View style={{flex:1}}>
-        <ScrollView
-          ref={scroll}
-          automaticallyAdjustKeyboardInsets
-          scrollEventThrottle={100}
-          onScroll={({ nativeEvent: { contentOffset, layoutMeasurement } }) => {
-            if (estimateY.current > 0)
-              setAtEstimate(
-                contentOffset.y + layoutMeasurement.height >
-                  estimateY.current + 160,
-              );
-          }}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.content, {paddingBottom: 82 + bottomInset}]}
-        >
-          {/* Vehicle card */}
-          <View style={styles.card}>
-            <View style={styles.vehicleRow}>
-              <View style={styles.vehicleIcon}>
-                <Ionicons name="car-sport" size={24} color={SF_COLORS.blue} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.vehicleName}>
-                  {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
-                </Text>
-                <Text style={styles.plateText}>
-                  {job.vehicle?.plate_number || "No plate recorded"}
-                </Text>
-              </View>
-            </View>
-            {job.appointment?.customer?.user?.name ? (
-              <Text style={styles.metaLine}>
-                Customer:{" "}
-                <Text style={styles.metaStrong}>
-                  {job.appointment.customer.user.name}
-                </Text>
-              </Text>
-            ) : null}
-            {job.appointment?.service?.name ? (
-              <Text style={styles.metaLine}>
-                Booked service:{" "}
-                <Text style={styles.metaStrong}>
-                  {job.appointment.service.name}
-                </Text>
-              </Text>
-            ) : null}
-            {elapsedLabel &&
-            (job.status === "in_progress" || job.status === "on_hold") ? (
-              <Text style={styles.metaLine}>
-                Since start:{" "}
-                <Text style={styles.metaStrong}>{elapsedLabel}</Text>
-              </Text>
-            ) : null}
-          </View>
-
-          {/* Returned for correction alert */}
-          {qcReturned ? (
-            <View style={styles.failBox}>
-              <View style={styles.failHeader}>
-                <Ionicons
-                  name="alert-circle"
-                  size={20}
-                  color={SF_COLORS.danger}
-                />
-                <Text style={styles.failTitle}>
-                  Returned for correction · Attempt{" "}
-                  {job.quality_inspections[0].attempt_number}
-                </Text>
-              </View>
-              <Text style={styles.failDesc}>
-                Fix these failed checks, update your work documentation, and
-                resubmit for quality inspection.
-              </Text>
-              {job.quality_inspections[0].checklist_items
-                ?.filter((check: any) => check.result === "fail")
-                .map((check: any) => (
-                  <View style={styles.failItem} key={check.id}>
-                    <Text style={styles.failItemLabel}>{check.label}</Text>
-                    <Text style={styles.failItemReason}>
-                      {check.failure_reason}
-                    </Text>
-                  </View>
-                ))}
-            </View>
-          ) : advisorReturned ? (
-            <View style={styles.failBox}>
-              <View style={styles.failHeader}>
-                <Ionicons
-                  name="arrow-undo-circle"
-                  size={20}
-                  color={SF_COLORS.danger}
-                />
-                <Text style={styles.failTitle}>
-                  Returned by Service Advisor
-                </Text>
-              </View>
-              <Text style={styles.failDesc}>
-                {advisorReason
-                  ? `Advisor reason: ${advisorReason}`
-                  : "Returned for mechanic review. Check workshop notes and resubmit for QC once ready."}
-              </Text>
-            </View>
-          ) : null}
-
-          {/* Complaint & findings */}
-          <View style={styles.card}>
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                marginBottom: 8,
-              }}
-            >
-              <Text
-                style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}
-              >
-                Customer concern
-              </Text>
-              {job.vehicle_id ? (
-                <TouchableOpacity
-                  onPress={() => setHistoryOpen(true)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 4,
-                    backgroundColor: "#EFF6FF",
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                  }}
-                >
-                  <Ionicons
-                    name="time-outline"
-                    size={14}
-                    color={SF_COLORS.blue}
-                  />
-                  <Text
-                    style={{
-                      fontFamily: SF_FONTS.bold,
-                      fontSize: 12,
-                      color: SF_COLORS.blue,
-                    }}
-                  >
-                    Vehicle history
+        <View style={{ flex: 1 }}>
+          <ScrollView
+            ref={scroll}
+            showsVerticalScrollIndicator={false}
+            automaticallyAdjustKeyboardInsets
+            scrollEventThrottle={100}
+            onScroll={({
+              nativeEvent: { contentOffset, layoutMeasurement },
+            }) => {
+              if (estimateY.current > 0)
+                setAtEstimate(
+                  contentOffset.y + layoutMeasurement.height >
+                    estimateY.current + 160,
+                );
+            }}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: 82 + bottomInset },
+            ]}
+          >
+            {/* Vehicle card */}
+            <View style={styles.card}>
+              <View style={styles.vehicleRow}>
+                <VehiclePhoto vehicle={job.vehicle} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.vehicleName}>
+                    {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
                   </Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-            <Text style={styles.body}>
-              {job.complaint || "No customer concern recorded."}
-            </Text>
-
-            {job.inspection_report?.status === "submitted" &&
-            findings.length > 0 ? (
-              <View style={styles.collapseBlock}>
-                <TouchableOpacity
-                  style={styles.collapseHeader}
-                  onPress={() => setShowFindings((v) => !v)}
-                >
-                  <Text style={styles.collapseTitle}>
-                    Initial inspection findings ({findings.length})
-                  </Text>
-                  <Ionicons
-                    name={showFindings ? "chevron-up" : "chevron-down"}
-                    size={18}
-                    color={SF_COLORS.blue}
-                  />
-                </TouchableOpacity>
-                {showFindings ? (
-                  <View style={styles.collapseBody}>
-                    <Text style={styles.contextHint}>
-                      Context only · findings do not authorize extra repairs.
-                    </Text>
-                    {findings.map((finding: any) => (
-                      <View style={styles.subItem} key={finding.id}>
-                        <Text style={styles.subItemTitle}>
-                          {finding.component} · {finding.severity}
-                        </Text>
-                        <Text style={styles.muted}>{finding.description}</Text>
-                        {finding.recommendation ? (
-                          <Text style={styles.muted}>
-                            Recommendation: {finding.recommendation}
-                          </Text>
-                        ) : null}
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-
-          {/* Approved work */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>
-              Approved work ({approved.length})
-            </Text>
-            <Text style={styles.contextHint}>
-              Only the items below are approved for repair.
-            </Text>
-            {approved.length === 0 ? (
-              <Text style={styles.muted}>
-                No approved work items in the current estimate revision.
-              </Text>
-            ) : (
-              approved.map((item: any) => (
-                <View style={styles.approvedItem} key={item.id}>
-                  <View style={styles.approvedTop}>
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={18}
-                      color={SF_COLORS.success}
-                    />
-                    <Text style={styles.approvedName}>{item.description}</Text>
-                  </View>
-                  <Text style={styles.approvedMeta}>
-                    {item.item_type} · Qty {item.quantity}
+                  <Text style={styles.plateText}>
+                    {job.vehicle?.plate_number || "No plate recorded"}
                   </Text>
                 </View>
-              ))
-            )}
-
-            {excluded.length > 0 ? (
-              <View style={styles.collapseBlock}>
-                <TouchableOpacity
-                  style={styles.collapseHeader}
-                  onPress={() => setShowExcluded((v) => !v)}
-                >
-                  <Text style={styles.collapseTitleMuted}>
-                    Excluded / not authorized ({excluded.length})
+              </View>
+              {job.appointment?.customer?.user?.name ? (
+                <Text style={styles.metaLine}>
+                  Customer:{" "}
+                  <Text style={styles.metaStrong}>
+                    {job.appointment.customer.user.name}
                   </Text>
+                </Text>
+              ) : null}
+              {job.appointment?.service?.name ? (
+                <Text style={styles.metaLine}>
+                  Booked service:{" "}
+                  <Text style={styles.metaStrong}>
+                    {job.appointment.service.name}
+                  </Text>
+                </Text>
+              ) : null}
+              {elapsedLabel &&
+              (job.status === "in_progress" || job.status === "on_hold") ? (
+                <Text style={styles.metaLine}>
+                  Since start:{" "}
+                  <Text style={styles.metaStrong}>{elapsedLabel}</Text>
+                </Text>
+              ) : null}
+            </View>
+
+            {/* Returned for correction alert */}
+            {qcReturned ? (
+              <View style={styles.failBox}>
+                <View style={styles.failHeader}>
                   <Ionicons
-                    name={showExcluded ? "chevron-up" : "chevron-down"}
-                    size={18}
-                    color={SF_COLORS.muted}
+                    name="alert-circle"
+                    size={20}
+                    color={SF_COLORS.danger}
                   />
-                </TouchableOpacity>
-                {showExcluded ? (
-                  <View style={styles.collapseBody}>
-                    {excluded.map((item: any) => (
-                      <View style={styles.subItem} key={item.id}>
-                        <Text style={styles.subItemTitle}>
-                          {item.description} · {item.item_type}
-                        </Text>
-                        <Text style={styles.warningText}>
-                          {decisionLabel(item.decision)}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
+                  <Text style={styles.failTitle}>
+                    Returned for correction · Attempt{" "}
+                    {job.quality_inspections[0].attempt_number}
+                  </Text>
+                </View>
+                <Text style={styles.failDesc}>
+                  Fix these failed checks, update your work documentation, and
+                  resubmit for quality inspection.
+                </Text>
+                {job.quality_inspections[0].checklist_items
+                  ?.filter((check: any) => check.result === "fail")
+                  .map((check: any) => (
+                    <View style={styles.failItem} key={check.id}>
+                      <Text style={styles.failItemLabel}>{check.label}</Text>
+                      <Text style={styles.failItemReason}>
+                        {check.failure_reason}
+                      </Text>
+                    </View>
+                  ))}
+              </View>
+            ) : advisorReturned ? (
+              <View style={styles.failBox}>
+                <View style={styles.failHeader}>
+                  <Ionicons
+                    name="arrow-undo-circle"
+                    size={20}
+                    color={SF_COLORS.danger}
+                  />
+                  <Text style={styles.failTitle}>
+                    Returned by Service Advisor
+                  </Text>
+                </View>
+                <Text style={styles.failDesc}>
+                  {advisorReason
+                    ? `Advisor reason: ${advisorReason}`
+                    : "Returned for mechanic review. Check workshop notes and resubmit for QC once ready."}
+                </Text>
               </View>
             ) : null}
-          </View>
 
-          {["scheduled", "in_progress", "on_hold"].includes(job.status) && (
-            <View
-              onLayout={(event) => {
-                estimateY.current = event.nativeEvent.layout.y;
-              }}
-            >
-              <CompletionProposal
-                key={job.id + (job.completion_proposal?.id ?? "")}
-                job={job}
-                now={now}
-                refresh={onRefresh}
-              />
-            </View>
-          )}
-          {/* Work status summary */}
-          {job.status === "in_progress" || job.status === "on_hold" ? (
+            {/* Complaint & findings */}
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Work summary & records</Text>
-              <Text style={styles.body}>
-                {job.work_performed?.trim()
-                  ? job.work_performed
-                  : "No work summary saved yet."}
-              </Text>
-              <Text style={styles.metaLine}>
-                Parts: {job.parts_used?.length ?? 0} · Labor entries: {job.labor_entries?.length ?? 0} · Notes: {job.notes?.length ?? 0}
-              </Text>
-            </View>
-          ) : null}
-
-          {/* Collapsible progress history */}
-          {history.length > 0 ? (
-            <View style={styles.card}>
-              <TouchableOpacity
-                style={styles.collapseHeader}
-                onPress={() => setShowHistory((v) => !v)}
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  marginBottom: 8,
+                }}
               >
                 <Text
                   style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}
                 >
-                  Progress history ({history.length})
+                  Customer concern
                 </Text>
-                <Ionicons
-                  name={showHistory ? "chevron-up" : "chevron-down"}
-                  size={18}
-                  color={SF_COLORS.muted}
-                />
-              </TouchableOpacity>
-              {showHistory ? (
-                <View style={styles.collapseBody}>
-                  {history.map((item: any) => (
-                    <Text style={styles.historyLine} key={item.id}>
-                      •{" "}
-                      {MECHANIC_STATUS_LABELS[item.new_status] ??
-                        item.new_status}{" "}
-                      · {new Date(item.changed_at).toLocaleString()}
+                {job.vehicle_id ? (
+                  <TouchableOpacity
+                    onPress={() => setHistoryOpen(true)}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      backgroundColor: "#EFF6FF",
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                    }}
+                  >
+                    <Ionicons
+                      name="time-outline"
+                      size={14}
+                      color={SF_COLORS.blue}
+                    />
+                    <Text
+                      style={{
+                        fontFamily: SF_FONTS.bold,
+                        fontSize: 12,
+                        color: SF_COLORS.blue,
+                      }}
+                    >
+                      Vehicle history
                     </Text>
-                  ))}
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+              <Text style={styles.body}>
+                {job.complaint || "No customer concern recorded."}
+              </Text>
+
+              {job.inspection_report?.status === "submitted" &&
+              findings.length > 0 ? (
+                <View style={styles.collapseBlock}>
+                  <TouchableOpacity
+                    style={styles.collapseHeader}
+                    onPress={() => setShowFindings((v) => !v)}
+                  >
+                    <Text style={styles.collapseTitle}>
+                      Initial inspection findings ({findings.length})
+                    </Text>
+                    <Ionicons
+                      name={showFindings ? "chevron-up" : "chevron-down"}
+                      size={18}
+                      color={SF_COLORS.blue}
+                    />
+                  </TouchableOpacity>
+                  {showFindings ? (
+                    <View style={styles.collapseBody}>
+                      <Text style={styles.contextHint}>
+                        Context only · findings do not authorize extra repairs.
+                      </Text>
+                      {findings.map((finding: any) => (
+                        <View style={styles.subItem} key={finding.id}>
+                          <Text style={styles.subItemTitle}>
+                            {finding.component} · {finding.severity}
+                          </Text>
+                          <Text style={styles.muted}>
+                            {finding.description}
+                          </Text>
+                          {finding.recommendation ? (
+                            <Text style={styles.muted}>
+                              Recommendation: {finding.recommendation}
+                            </Text>
+                          ) : null}
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
             </View>
-          ) : null}
-        </ScrollView>
 
-        {visible && (
-          <JobChat mechanicJob={job} bottomInset={bottomInset} jobIds={[job.id]} />
-        )}
+            {/* Approved work */}
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>
+                Approved work ({approved.length})
+              </Text>
+              <Text style={styles.contextHint}>
+                Only the items below are approved for repair.
+              </Text>
+              {approved.length === 0 ? (
+                <Text style={styles.muted}>
+                  No approved work items in the current estimate revision.
+                </Text>
+              ) : (
+                approved.map((item: any) => (
+                  <View style={styles.approvedItem} key={item.id}>
+                    <View style={styles.approvedTop}>
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={18}
+                        color={SF_COLORS.success}
+                      />
+                      <Text style={styles.approvedName}>
+                        {item.description}
+                      </Text>
+                    </View>
+                    <Text style={styles.approvedMeta}>
+                      {item.item_type} · Qty {item.quantity}
+                    </Text>
+                  </View>
+                ))
+              )}
+
+              {excluded.length > 0 ? (
+                <View style={styles.collapseBlock}>
+                  <TouchableOpacity
+                    style={styles.collapseHeader}
+                    onPress={() => setShowExcluded((v) => !v)}
+                  >
+                    <Text style={styles.collapseTitleMuted}>
+                      Excluded / not authorized ({excluded.length})
+                    </Text>
+                    <Ionicons
+                      name={showExcluded ? "chevron-up" : "chevron-down"}
+                      size={18}
+                      color={SF_COLORS.muted}
+                    />
+                  </TouchableOpacity>
+                  {showExcluded ? (
+                    <View style={styles.collapseBody}>
+                      {excluded.map((item: any) => (
+                        <View style={styles.subItem} key={item.id}>
+                          <Text style={styles.subItemTitle}>
+                            {item.description} · {item.item_type}
+                          </Text>
+                          <Text style={styles.warningText}>
+                            {decisionLabel(item.decision)}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+
+            {["scheduled", "in_progress", "on_hold"].includes(job.status) && (
+              <View
+                onLayout={(event) => {
+                  estimateY.current = event.nativeEvent.layout.y;
+                }}
+              >
+                <CompletionProposal
+                  key={job.id + (job.completion_proposal?.id ?? "")}
+                  job={job}
+                  now={now}
+                  refresh={onRefresh}
+                />
+              </View>
+            )}
+            {(additional.length > 0 ||
+              job.status === "in_progress" ||
+              job.status === "on_hold") && (
+              <View style={[styles.card, { gap: 12 }]}>
+                <Text style={styles.cardTitle}>Additional findings</Text>
+                {additional.map((f) => (
+                  <View key={f.id}>
+                    <RepairFinding jobId={job.id} finding={f} />
+                    {f.status === "pending_review" && (
+                      <ReportFinding
+                        jobId={job.id}
+                        existing={f}
+                        refresh={onRefresh}
+                      />
+                    )}
+                  </View>
+                ))}
+                {blocked && (
+                  <Text style={styles.warningText}>
+                    {job.eta_review === "required"
+                      ? "Submit a completion time to the advisor."
+                      : "Work paused until the blocking finding is resolved."}
+                  </Text>
+                )}
+                {job.work_started_at &&
+                  ["in_progress", "on_hold"].includes(job.status) && (
+                    <ReportFinding
+                      key={job.id}
+                      jobId={job.id}
+                      refresh={onRefresh}
+                    />
+                  )}
+              </View>
+            )}
+            {/* Work status summary */}
+            {job.status === "in_progress" || job.status === "on_hold" ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Work summary & records</Text>
+                <Text style={styles.body}>
+                  {job.work_performed?.trim()
+                    ? job.work_performed
+                    : "No work summary saved yet."}
+                </Text>
+                <Text style={styles.metaLine}>
+                  Parts: {job.parts_used?.length ?? 0} · Labor entries:{" "}
+                  {job.labor_entries?.length ?? 0} · Notes:{" "}
+                  {job.notes?.length ?? 0}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Collapsible progress history */}
+            {history.length > 0 ? (
+              <View style={styles.card}>
+                <TouchableOpacity
+                  style={styles.collapseHeader}
+                  onPress={() => setShowHistory((v) => !v)}
+                >
+                  <Text
+                    style={[
+                      styles.cardTitle,
+                      { marginBottom: 0, flexShrink: 1 },
+                    ]}
+                  >
+                    Progress history ({history.length})
+                  </Text>
+                  <Ionicons
+                    name={showHistory ? "chevron-up" : "chevron-down"}
+                    size={18}
+                    color={SF_COLORS.muted}
+                  />
+                </TouchableOpacity>
+                {showHistory ? (
+                  <View style={styles.collapseBody}>
+                    {history.map((item: any) => (
+                      <Text style={styles.historyLine} key={item.id}>
+                        •{" "}
+                        {MECHANIC_STATUS_LABELS[item.new_status] ??
+                          item.new_status}{" "}
+                        · {new Date(item.changed_at).toLocaleString()}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </ScrollView>
+
+          {visible && (
+            <JobChat
+              mechanicJob={job}
+              bottomInset={bottomInset}
+              jobIds={[job.id]}
+            />
+          )}
         </View>
         {/* Bottom action bar */}
         <View
@@ -561,7 +620,7 @@ export default function MechanicJobDetailModal({
                   style={
                     qcNeeded
                       ? styles.primaryBtn
-                      : [styles.secondaryBtn, { flex: 0,flexBasis:"auto" }]
+                      : [styles.secondaryBtn, { flex: 0, flexBasis: "auto" }]
                   }
                   onPress={() => setWorkOpen(true)}
                 >
@@ -604,10 +663,12 @@ export default function MechanicJobDetailModal({
                 ) : (
                   <TouchableOpacity
                     style={[styles.primaryBtn, { flex: 1 }]}
-                    disabled={starting}
+                    disabled={starting || blocked}
                     onPress={startWork}
                   >
-                    <Text style={styles.primaryBtnText}>Resume</Text>
+                    <Text style={styles.primaryBtnText}>
+                      {blocked ? "On hold" : "Resume"}
+                    </Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -777,69 +838,6 @@ export default function MechanicJobDetailModal({
                   </TouchableOpacity>
                 );
               })}
-
-              {holdReason === "Awaiting extra estimate approval" ? (
-                <View style={{ gap: 8, marginTop: 6 }}>
-                  <Text
-                    style={{
-                      fontFamily: SF_FONTS.bold,
-                      fontSize: 12,
-                      color: SF_COLORS.text,
-                    }}
-                  >
-                    New finding / delay reason *
-                  </Text>
-                  <TextInput
-                    value={proposalFinding}
-                    onChangeText={setProposalFinding}
-                    placeholder="e.g. Cracked lower arm bushing found"
-                    placeholderTextColor="#94A3B8"
-                    multiline
-                    textAlignVertical="top"
-                    style={{
-                      borderRadius: 10,
-                      borderWidth: 1,
-                      borderColor: SF_COLORS.border,
-                      backgroundColor: "#F8FAFC",
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      fontSize: 13,
-                      color: SF_COLORS.text,
-                      minHeight: 68,
-                      maxHeight: 120,
-                    }}
-                  />
-                  <Text
-                    style={{
-                      fontFamily: SF_FONTS.bold,
-                      fontSize: 12,
-                      color: SF_COLORS.text,
-                    }}
-                  >
-                    Proposed service(s) & parts needed (optional)
-                  </Text>
-                  <TextInput
-                    value={proposalItems}
-                    onChangeText={setProposalItems}
-                    placeholder="e.g. Lower arm bushing replacement + alignment"
-                    placeholderTextColor="#94A3B8"
-                    multiline
-                    textAlignVertical="top"
-                    style={{
-                      borderRadius: 10,
-                      borderWidth: 1,
-                      borderColor: SF_COLORS.border,
-                      backgroundColor: "#F8FAFC",
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      fontSize: 13,
-                      color: SF_COLORS.text,
-                      minHeight: 60,
-                      maxHeight: 110,
-                    }}
-                  />
-                </View>
-              ) : null}
             </ScrollView>
 
             <View

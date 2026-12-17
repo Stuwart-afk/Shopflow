@@ -49,7 +49,16 @@ export async function authHeaders() {
   return { Authorization: `Bearer ${token ?? ""}` };
 }
 
+function vehiclePayload(fields:Record<string,unknown>,photo?:string|null){
+ if(photo===undefined)return fields;
+ if(photo===null)return {...fields,remove_photo:"true"};
+ const data=new FormData();
+ for(const [key,value] of Object.entries(fields))if(value!==undefined)data.append(key,String(value));
+ data.append("photo",{uri:photo,name:"vehicle.jpg",type:"image/jpeg"} as unknown as Blob);
+ return data;
+}
 export const api = {
+  async vehiclePhoto(id:string):Promise<string>{return (await client.get("/vehicle/"+id+"/photo")).data.uri},
   async getVehicles() {
     const response = await client.get("/vehicle", {
       headers: await authHeaders(),
@@ -62,9 +71,9 @@ export const api = {
     model: string;
     year: number;
     odometer?: number;
-  }) {
-    const response = await client.post("/vehicle", payload, {
-      headers: await authHeaders(),
+  },photo?:string|null) {
+    const response = await client.post("/vehicle",vehiclePayload(payload,photo), {
+      headers:photo?{"Content-Type":"multipart/form-data"}:await authHeaders(),timeout:30000,
     });
     return response.data?.data ?? response.data;
   },
@@ -75,10 +84,10 @@ export const api = {
       make: string;
       model: string;
       year: number;
-    },
+    },photo?:string|null
   ) {
-    const response = await client.put(`/vehicle/${id}`, payload, {
-      headers: await authHeaders(),
+    const response = await client.put(`/vehicle/${id}`, vehiclePayload(payload,photo), {
+      headers:photo?{"Content-Type":"multipart/form-data"}:await authHeaders(),timeout:30000,
     });
     return response.data?.data ?? response.data;
   },
@@ -93,7 +102,7 @@ export const api = {
       headers: await authHeaders(),
     });
     const profile = response.data?.data ?? response.data;
-    return { ...profile.user, phone: profile.phone, customer_id: profile.id };
+    return { ...profile.user,first_name:profile.first_name,middle_name:profile.middle_name,last_name:profile.last_name,suffix:profile.suffix,address:profile.address, phone: profile.phone, customer_id: profile.id };
   },
   async updateProfile(payload: {
     name: string;
@@ -379,6 +388,15 @@ export const api = {
       { headers: await authHeaders() },
     );
     return response.data;
+  },
+  async verifyFinding(job:string,id:string,action:string,note:string){
+    await client.patch(`/repair-jobs/${job}/findings/${id}`,{action,note});
+  },
+  async reportFinding(id:string, data:FormData){
+    return (await client.post(`/repair-jobs/${id}/findings`,data,{headers:{"Content-Type":"multipart/form-data"},timeout:30000})).data;
+  },
+  async findingPhoto(job:string,id:string,index=0):Promise<string>{
+    return (await client.get(`/repair-jobs/${job}/findings/${id}/photo?index=${index}`)).data.uri;
   },
   async addRepairNote(
     id: string,

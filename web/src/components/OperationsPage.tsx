@@ -1,5 +1,6 @@
 "use client";
 
+import VehiclePhoto from "./VehiclePhoto";
 import MechanicWorkloadDialog from "./MechanicWorkloadDialog";
 import CustomerHistoryDialog from "./CustomerHistoryDialog";
 import Link from "next/link";
@@ -634,27 +635,42 @@ export default function OperationsPage({
                                   onClick={() => setBoardDetailJob(j)}
                                   className="w-full cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-blue-400 hover:shadow-sm"
                                 >
-                                  <div className="flex flex-col items-start gap-1.5">
-                                    <span className={statusBadgeClass(j.status)}>
-                                      {statusLabel(j.status)}
-                                    </span>
+                                  <div className="flex items-center justify-between gap-2">
                                     <span
                                       title={j.job_number}
-                                      className="w-full truncate font-mono text-xs font-extrabold text-blue-600"
+                                      className="truncate font-mono text-xs font-extrabold text-blue-600"
                                     >
                                       {j.job_number}
                                     </span>
+                                    <span
+                                      className={`${statusBadgeClass(j.status)} shrink-0`}
+                                    >
+                                      {statusLabel(j.status)}
+                                    </span>
                                   </div>
-                                  <div className="mt-2 truncate text-xs font-bold text-slate-900">
-                                    {j.appointment?.customer?.user?.name ||
-                                      "Walk-in customer"}
-                                  </div>
-                                  <div className="mt-0.5 truncate text-xs text-slate-500">
-                                    {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
-                                    {j.vehicle?.make} {j.vehicle?.model}
-                                    {j.vehicle?.plate_number
-                                      ? ` · ${j.vehicle.plate_number}`
-                                      : ""}
+                                  <div className="mt-2.5 flex items-center gap-2.5">
+                                    <VehiclePhoto
+                                      vehicle={j.vehicle}
+                                      size={44}
+                                      className="shrink-0"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate text-xs font-bold text-slate-900">
+                                        {j.appointment?.customer?.user?.name ||
+                                          "Walk-in customer"}
+                                      </div>
+                                      <div className="mt-0.5 truncate text-xs text-slate-500">
+                                        {j.vehicle?.year
+                                          ? `${j.vehicle.year} `
+                                          : ""}
+                                        {j.vehicle?.make} {j.vehicle?.model}
+                                      </div>
+                                      {j.vehicle?.plate_number && (
+                                        <span className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                          {j.vehicle.plate_number}
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
                                 </button>
                               ))}
@@ -1052,16 +1068,23 @@ export default function OperationsPage({
                               {j.job_number}
                             </Link>
                           </div>
-                          <div>
-                            <b className="text-slate-900">
-                              {j.vehicle?.make} {j.vehicle?.model}
-                            </b>
-                            <small className="block text-slate-500">
-                              {j.appointment?.customer?.user?.name} ·{" "}
-                              <span className="font-mono">
-                                {j.vehicle?.plate_number}
-                              </span>
-                            </small>
+                          <div className="flex items-center gap-3">
+                            <VehiclePhoto
+                              vehicle={j.vehicle}
+                              size={40}
+                              className="shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <b className="block truncate text-slate-900">
+                                {j.vehicle?.make} {j.vehicle?.model}
+                              </b>
+                              <small className="block truncate text-slate-500">
+                                {j.appointment?.customer?.user?.name} ·{" "}
+                                <span className="font-mono">
+                                  {j.vehicle?.plate_number}
+                                </span>
+                              </small>
+                            </div>
                           </div>
 
                           <div>
@@ -1607,8 +1630,14 @@ export default function OperationsPage({
             role="dialog"
             aria-modal="true"
             aria-labelledby="assignment-title"
+            onClick={() => {
+              if (!assignmentSaving) setAssignmentJob(null);
+            }}
           >
-            <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl lg:p-7">
+            <div
+              className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl lg:p-7"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <div className="sf-kicker">Mechanic assignment</div>
@@ -1850,25 +1879,32 @@ export default function OperationsPage({
                         onClick={() => setBoardDetailJob(j)}
                         className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-blue-400 hover:bg-blue-50/30"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-extrabold text-blue-600">
-                              {j.job_number}
-                            </span>
-                            <span className={statusBadgeClass(j.status)}>
-                              {statusLabel(j.status)}
-                            </span>
-                          </div>
-                          <div className="mt-1.5 truncate text-sm font-bold text-slate-900">
-                            {j.appointment?.customer?.user?.name ||
-                              "Walk-in customer"}
-                          </div>
-                          <div className="mt-0.5 truncate text-xs text-slate-500">
-                            {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
-                            {j.vehicle?.make} {j.vehicle?.model}
-                            {j.vehicle?.plate_number
-                              ? ` · ${j.vehicle.plate_number}`
-                              : ""}
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <VehiclePhoto
+                            vehicle={j.vehicle}
+                            size={44}
+                            className="shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs font-extrabold text-blue-600">
+                                {j.job_number}
+                              </span>
+                              <span className={statusBadgeClass(j.status)}>
+                                {statusLabel(j.status)}
+                              </span>
+                            </div>
+                            <div className="mt-1 truncate text-sm font-bold text-slate-900">
+                              {j.appointment?.customer?.user?.name ||
+                                "Walk-in customer"}
+                            </div>
+                            <div className="mt-0.5 truncate text-xs text-slate-500">
+                              {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
+                              {j.vehicle?.make} {j.vehicle?.model}
+                              {j.vehicle?.plate_number
+                                ? ` · ${j.vehicle.plate_number}`
+                                : ""}
+                            </div>
                           </div>
                         </div>
                         <span className="shrink-0 text-xs font-bold text-blue-600">
@@ -1946,8 +1982,16 @@ export default function OperationsPage({
             (data.jobs || []).find((j) => j.id === boardDetailJob.id) ||
             boardDetailJob;
           return (
-            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4">
-              <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div
+              className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4"
+              role="dialog"
+              aria-modal="true"
+              onClick={() => setBoardDetailJob(null)}
+            >
+              <div
+                className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+                onClick={(e) => e.stopPropagation()}
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
@@ -2076,12 +2120,8 @@ export default function OperationsPage({
           className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => setReturnJob(null)}
         >
-          <div
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <span className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-800">
               Return to mechanic
             </span>

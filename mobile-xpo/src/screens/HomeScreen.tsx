@@ -1,3 +1,4 @@
+import VehiclePhoto from "../components/VehiclePhoto";
 import React, { useCallback, useState } from 'react';
 import {
   AppState,
@@ -220,9 +221,7 @@ export default function HomeScreen({ navigation }: any) {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Your vehicle</Text>
           <View style={styles.vehicleRow}>
-            <View style={styles.vehicleIconBox}>
-              <Ionicons name="car" size={28} color="#245FF2" />
-            </View>
+            <VehiclePhoto vehicle={vehicles[0]}/>
             <View style={styles.vehicleInfo}>
               <Text style={styles.vehicleName}>
                 {vehicles.length > 0
@@ -252,28 +251,29 @@ export default function HomeScreen({ navigation }: any) {
             </View>
           </View>
           <Text style={styles.darkCardTitle}>
-            {activeJob.estimate && activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent'
+            {activeJob.estimate && ["awaiting_approval","on_hold","in_progress"].includes(activeJob.status) && activeJob.estimate.status === 'sent'
               ? 'Your estimate is ready.'
               : 'Follow your active repair.'}
           </Text>
           <Text style={styles.darkCardDesc}>
             {activeJob.estimate
-              ? `${activeJob.estimate.description} · ${formatPeso(activeJob.estimate.total_amount)}. ${activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent' ? 'Review the scope before repair work starts.' : 'Follow live progress and messages from the workshop.'}`
+              ? `${activeJob.estimate.description} · ${formatPeso(activeJob.estimate.total_amount)}. ${["awaiting_approval","on_hold","in_progress"].includes(activeJob.status) && activeJob.estimate.status === 'sent' ? 'Review the proposed work and costs.' : 'Follow live progress and messages from the workshop.'}`
               : 'Follow the latest inspection, work performed, and customer updates from your repair record.'}
           </Text>
+          {activeJob.completion_source==="review" && <Text style={styles.darkCardDesc}>Completion time under review</Text>}
           {activeJob.estimated_completion_at && (
             <Text style={styles.darkCardDesc}>Estimated completion (subject to change): {new Date(activeJob.estimated_completion_at).toLocaleString("en-PH",{timeZone:"Asia/Manila",dateStyle:"medium",timeStyle:"short"})} Manila time</Text>
           )}
           <TouchableOpacity
             style={styles.blueButton}
             onPress={() =>
-              activeJob.estimate && activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent'
+              activeJob.estimate && ["awaiting_approval","on_hold","in_progress"].includes(activeJob.status) && activeJob.estimate.status === 'sent'
                 ? navigation.navigate('EstimateReview', { jobId: activeJob.id })
                 : navigation.navigate('RepairTracking')
             }
           >
             <Text style={styles.blueButtonText}>
-              {activeJob.estimate && activeJob.status === 'awaiting_approval' && activeJob.estimate.status === 'sent'
+              {activeJob.estimate && ["awaiting_approval","on_hold","in_progress"].includes(activeJob.status) && activeJob.estimate.status === 'sent'
                 ? 'Review & approve estimate →'
                 : 'Track repair →'}
             </Text>
@@ -283,7 +283,7 @@ export default function HomeScreen({ navigation }: any) {
           </Text>
         </View> : <View style={styles.darkCard}><Text style={styles.darkCardTitle}>No active repair</Text><Text style={styles.darkCardDesc}>When the workshop creates a repair job, its live status and estimate will appear here.</Text><TouchableOpacity style={styles.blueButton} onPress={() => navigation.navigate('BookService')}><Text style={styles.blueButtonText}>Book a service →</Text></TouchableOpacity></View>}
 
-        {(!activeJob || (activeJob.status==='awaiting_approval' && activeJob.estimate?.status==='sent')) && (
+        {(!activeJob || (["awaiting_approval","on_hold","in_progress"].includes(activeJob.status) && activeJob.estimate?.status==='sent')) && (
           <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={()=>navigation.navigate('RepairTracking')}>
             <Text style={styles.linkText}>Track repairs and view history</Text>
           </TouchableOpacity>

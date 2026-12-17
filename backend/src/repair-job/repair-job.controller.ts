@@ -1,4 +1,8 @@
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { ReportFindingDto, ReviewFindingDto } from './findings.js';
 import {
+  UploadedFiles,
+  UseInterceptors,
   Body,
   Controller,
   Get,
@@ -44,9 +48,70 @@ export class RepairJobController {
   }
   @Get()
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
-  listForStaff() {
-    return this.jobs.listForStaff();
+  listForStaff(@Req() req: any,@Query('customer') customer?:string) {
+    return this.jobs.listForStaff(req.user.userId,customer);
   }
+  @Post(':id/findings')
+  @Roles(Role.MECHANIC)
+  @UseInterceptors(
+    FilesInterceptor('photo', 3, {
+      limits: { fileSize: 3 * 1024 * 1024, files: 3, fields: 8 },
+    }),
+  )
+  reportFinding(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: ReportFindingDto,
+    @UploadedFiles() files?: { buffer: Buffer }[],
+  ) {
+    return this.jobs.reportFinding(
+      req.user.userId,
+      id,
+      dto,
+      files?.map((f) => f.buffer) ?? [],
+    );
+  }
+
+  @Patch(':id/findings/:fid')
+  @Roles(Role.ADMIN, Role.SERVICE_ADVISOR, Role.VEHICLE_INSPECTOR)
+  reviewFinding(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Param('fid') fid: string,
+    @Body() dto: ReviewFindingDto,
+  ) {
+    return this.jobs.reviewFinding(
+      req.user.userId,
+      id,
+      fid,
+      dto,
+      req.user.role,
+    );
+  }
+
+  @Get(':id/findings/:fid/photo')
+  @Roles(
+    Role.ADMIN,
+    Role.SERVICE_ADVISOR,
+    Role.CUSTOMER,
+    Role.MECHANIC,
+    Role.VEHICLE_INSPECTOR,
+  )
+  photo(
+    @Query('index') index: string,
+    @Req() req: any,
+    @Param('id') id: string,
+    @Param('fid') fid: string,
+  ) {
+    return this.jobs.findingPhoto(
+      req.user.userId,
+      req.user.role,
+      id,
+      fid,
+      Number(index || 0),
+    );
+  }
+
   @Post(':id/completion-proposals')
   @Roles(Role.MECHANIC)
   proposeCompletion(

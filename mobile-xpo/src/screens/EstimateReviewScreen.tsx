@@ -1,3 +1,4 @@
+import {RepairFinding, type Finding} from "../components/RepairFinding";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, { useCallback, useMemo, useState } from "react";
 import {
@@ -286,13 +287,14 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
 
   const estimateMeta = statusMeta(estimate.status);
   const canDecide =
-    job.status === "awaiting_approval" && estimate.status === "sent";
+    ["awaiting_approval","on_hold","in_progress"].includes(job.status) && estimate.status === "sent";
   const proposedTotal = currentRevision?.total_amount ?? estimate.total_amount;
 
   return (
     <View style={[styles.screen, {paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right}]}>
       <Header code="ESTIMATE REVIEW" />
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -399,6 +401,7 @@ export default function EstimateReviewScreen({ route, navigation }: any) {
                 </View>
               </TouchableOpacity>
 
+              {isOpen && job.additional_findings?.filter((f:Finding)=>f.revision_id===rev.id).map((f:Finding)=><RepairFinding key={f.id} finding={f} jobId={job.id}/>)}
               {isOpen ? revItems.map((item: any) => {
                 const lineTotal =
                   Number(item.quantity || 0) * Number(item.unit_price || 0);

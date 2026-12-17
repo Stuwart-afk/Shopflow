@@ -30,6 +30,7 @@ export const REPAIR_STATUSES = [
 export class CreateRepairJobDto {
   @IsUUID() appointment_id: string;
   @IsString() @IsNotEmpty() @MaxLength(2000) complaint: string;
+  @IsOptional() @IsString() @MaxLength(300) odometer_reason?:string;
   @IsOptional() @IsInt() @Min(0) odometer_reading?: number;
   @IsOptional() @IsUUID() assigned_mechanic_id?: string;
 }

@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -248,6 +249,7 @@ export default function BookingsScreen({ navigation }: any) {
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -439,6 +441,12 @@ export default function BookingsScreen({ navigation }: any) {
         }}
       >
         <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!rescheduling) setRescheduleTarget(null);
+            }}
+          />
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Reschedule booking</Text>
             <Text style={styles.modalSub}>
@@ -477,7 +485,7 @@ export default function BookingsScreen({ navigation }: any) {
             ) : slotError ? (
               <ErrorBanner message={slotError} onRetry={retrySlots} />
             ) : rescheduleSlots.length ? (
-              <ScrollView style={{ maxHeight: 190, marginTop: 10 }}>
+              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 190, marginTop: 10 }}>
                 <View style={styles.rGrid}>
                   {rescheduleSlots.map((slot) => {
                     const selected =

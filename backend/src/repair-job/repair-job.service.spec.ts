@@ -32,6 +32,7 @@ function makePhase13WorkflowHarness(options: any = {}) {
   };
   const checkedInJob = { ...job, status: 'inspection', checked_in_at: new Date() };
   const tx: any = {
+    $queryRaw: vi.fn(),
     repairJob: {
       findUnique: vi.fn()
         .mockResolvedValueOnce(job)
@@ -523,6 +524,8 @@ function makeStatusHarness(options: any = {}) {
     items: [{ id: 'approved-labor', item_type: 'labor', decision: 'approved' }],
   };
   const tx: any = {
+    $queryRaw: vi.fn(),
+    additionalFinding: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     $executeRaw: vi.fn(),
     repairJob: {
       findUnique: vi
@@ -1312,6 +1315,7 @@ describe('Phase 11 vehicle delivery recording', () => {
 describe('RepairJobService partial estimate approval totals', () => {
   it('recalculates repairEstimate totals from only approved items', async () => {
     const tx: any = {
+      $queryRaw:vi.fn(), additionalFinding:{findMany:vi.fn().mockResolvedValue([])},
       estimateRevision: {
         findFirst: vi.fn().mockResolvedValue({
           id: 'rev-1',
@@ -1400,4 +1404,80 @@ describe('RepairJobService partial estimate approval totals', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('RepairJobService updateInspectionReport', () => {
+  it('deletes removed findings, updates kept findings, and creates new findings in one transaction', async () => {
+    const tx: any = {
+      inspectionFinding: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'finding-1', inspection_report_id: 'report-1' }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+        update: vi.fn().mockResolvedValue({ id: 'finding-1' }),
+        create: vi.fn().mockResolvedValue({ id: 'finding-2' }),
+      },
+      inspectionReport: {
+        update: vi.fn().mockResolvedValue({ id: 'report-1', status: 'draft', findings: [] }),
+      },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) },
+    };
+    const prisma: any = {
+      repairJob: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'job-1',
+          job_number: 'SF-2026-0010',
+          assigned_inspector_id: 'inspector-1',
+          checked_in_at: new Date(),
+          inspection_report: {
+            id: 'report-1',
+            status: 'draft',
+            findings: [{ id: 'finding-1' }, { id: 'finding-removed' }],
+          },
+        }),
+      },
+      $transaction: vi.fn((callback: any) => callback(tx)),
+    };
+    const service = new RepairJobService(prisma);
+
+    await service.updateInspectionReport('inspector-1', 'job-1', {
+      findings: [
+        {
+          id: 'finding-1',
+          component: 'Front brakes',
+          description: 'Pads worn',
+          result: 'attention_needed',
+          severity: 'high',
+          recommendation: 'Replace front pads',
+          source: 'discovered_issue',
+        },
+        {
+          component: 'Battery',
+          description: 'Low cranking voltage',
+          result: 'attention_needed',
+          severity: 'medium',
+          recommendation: 'Replace battery',
+          source: 'discovered_issue',
+        },
+      ],
+    });
+
+    expect(tx.inspectionFinding.findFirst).toHaveBeenCalledWith({
+      where: { id: 'finding-1', inspection_report_id: 'report-1' },
+    });
+    expect(tx.inspectionFinding.deleteMany).toHaveBeenCalledWith({
+      where: {
+        inspection_report_id: 'report-1',
+        id: { notIn: ['finding-1'] },
+      },
+    });
+    expect(tx.inspectionFinding.update).toHaveBeenCalledWith({
+      where: { id: 'finding-1' },
+      data: expect.objectContaining({ component: 'Front brakes' }),
+    });
+    expect(tx.inspectionFinding.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        component: 'Battery',
+        inspection_report_id: 'report-1',
+      }),
+    });
+  });
 });

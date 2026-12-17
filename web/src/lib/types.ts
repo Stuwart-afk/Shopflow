@@ -62,6 +62,7 @@ export interface Customer {
 }
 
 export interface Vehicle {
+  photo_version?:string|null;
   id: string;
   customer_id?: string;
   plate_number: string;
@@ -334,7 +335,14 @@ export interface VehicleDelivery {
   advisor?: UserRef | null;
 }
 
+export interface AdditionalFinding {
+ number:number; photo_count:number; reviewer_id?:string; mine?:boolean; verification_note?:string;
+  id: string; title: string; description: string; recommendation: string;
+  minutes: number; severity: string; status: string; blocking: boolean;
+  has_photo: boolean; review_note?: string; revision_id?: string;
+}
 export interface RepairJob {
+  additional_findings?: AdditionalFinding[];
   estimated_completion_at?: string | null;
   suggested_completion_at?: string | null;
   completion_proposal?: {
@@ -344,7 +352,9 @@ export interface RepairJob {
     note: string;
     feedback?: string;
   } | null;
+  eta_review?:string; eta_minutes?:number;
   completion_source?:
+    | "review"
     | "pending"
     | "advisor"
     | "appointment"
@@ -472,6 +482,7 @@ export interface ServicePayload {
 }
 
 export interface WalkInCustomerResponse {
+  activationSent?:boolean;
   customer?: Customer;
   vehicle?: Vehicle;
 }

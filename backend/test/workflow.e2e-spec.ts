@@ -1,3 +1,6 @@
+import {AuthService} from '../src/auth/auth.service.js';
+import {MailService} from '../src/notification/mail.service.js';
+import sharp from "sharp";
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
@@ -221,6 +224,97 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     }
     await app?.close();
   });
+
+  it('registers and activates a walk-in, isolates roles, guards history and restores records',async()=>{
+    const http=request(app.getHttpServer());
+    const auth=(role:string)=>'Bearer '+tokens[role];
+    const contact={name:'Walk In',email:'walkin-'+runId+'@shopflow.test',phone:'09171234567'};
+    const details={make:'Toyota',model:'Corolla',year:2024,plate_number:'SFT-1111'};
+    const mail=app.get(MailService);
+    const configured=vi.spyOn(mail,'isConfigured').mockReturnValue(true);
+    const send=vi.spyOn(mail,'sendMail').mockResolvedValue(true);
+    const uid:string[]=[];
+    try{
+      await http.get('/directory').set('Authorization',auth('mechanic')).expect(403);
+      await http.get('/directory').set('Authorization',auth('customer')).expect(403);
+      await http.post('/customers/walk-in').set('Authorization',auth('advisor')).send({...contact,...details,phone:''}).expect(400);
+      const result=await http.post('/customers/walk-in').set('Authorization',auth('advisor')).send({...contact,...details,first_name:'Ana',middle_name:'Mae',last_name:'De Leon',suffix:'III',address:'Cebu City',color:'White',fuel_type:'Gasoline',transmission:'CVT',vehicle_type:'Sedan',variant:'G'}).expect(201);
+      const {customer,vehicle}=result.body;
+      uid.push(customer.user_id);userIds.push(customer.user_id);
+      expect(customer).toMatchObject({first_name:'Ana',last_name:'De Leon',address:'Cebu City',user:{name:'Ana Mae De Leon III'}});
+      expect(vehicle).toMatchObject({color:'White',transmission:'CVT',variant:'G'});
+      expect(result.body.activationSent).toBe(true);
+      expect(customer.activation_pending).toBe(true);
+      const token=send.mock.calls[0][0].text.match(/[a-f0-9]{64}/)?.[0];
+      expect(token).toBeTruthy();
+      expect(JSON.stringify(result.body)).not.toContain(token!);
+      await http.post('/auth/reset-password').send({token,password}).expect(200);
+      await http.post('/auth/reset-password').send({token,password}).expect(401);
+      const walkIn=(await app.get(AuthService).login({email:contact.email,password})).access_token;
+      await http.post('/directory/customers').set('Authorization',auth('admin')).send(contact).expect(409);
+      const self=()=>http.get('/customers/me').set('Authorization','Bearer '+walkIn).expect(200);
+      expect((await self()).body.data).toMatchObject({last_name:'De Leon',address:'Cebu City',vehicles:[{variant:'G'}]});
+      await http.put('/customers/me').set('Authorization','Bearer '+walkIn).send({first_name:'Ana',last_name:'',name:'Ana'}).expect(400);
+      await http.put('/customers/me').set('Authorization','Bearer '+walkIn).send({first_name:'Ana',last_name:'De Leon',name:'Ana De Leon',address:'Manila'}).expect(200);
+      expect((await self()).body.data).toMatchObject({address:'Manila',user:{name:'Ana De Leon'}});
+      const profile='/directory/customers/'+customer.id;
+      await http.post(profile+'/invite').set('Authorization',auth('advisor')).expect(400);
+      await http.patch(profile).set('Authorization',auth('advisor')).send({name:'Updated Walk In',phone:'09175555555'}).expect(200);
+      await http.post(profile+'/vehicles').set('Authorization',auth('advisor')).send(details).expect(409);
+      const second=await http.post(profile+'/vehicles').set('Authorization',auth('admin')).send({...details,plate_number:'SFT-2222'}).expect(201);
+      await http.patch('/directory/vehicles/'+second.body.id).set('Authorization',auth('advisor')).send({...details,model:'Vios',plate_number:'SFT-2222'}).expect(200);
+      const directory=await http.get('/directory').set('Authorization',auth('admin')).expect(200);
+      const owner=directory.body.find((c:any)=>c.id===customer.id);
+      expect(owner.activation_pending).toBe(false);
+      expect(owner.vehicles).toHaveLength(2);
+      expect(owner.user.password_hash).toBeUndefined();
+      const car='/directory/vehicles/'+vehicle.id;
+      const action=(path:string,action:string,role='admin')=>http.post(path+'/archive').set('Authorization',auth(role)).send({action,reason:'Documented test reason'});
+      await action(car,'archive','advisor').expect(403);
+      await action(car,'request','advisor').expect(201);
+      await action(car,'decline').expect(201);
+      await action(car,'request','advisor').expect(201);
+      await action(car,'archive').expect(201);
+      const booking={customer_id:customer.id,vehicle_id:vehicle.id,service_id:serviceId,start_at:nextWeekdayAt(10,10).toISOString()};
+      const book=()=>http.post('/appointments/staff').set('Authorization',auth('advisor')).send(booking);
+      await book().expect(400);
+      await http.post('/appointments').set('Authorization','Bearer '+walkIn).send({service_id:serviceId,vehicle_id:vehicle.id,start_at:booking.start_at}).expect(400);
+      await action(car,'restore','advisor').expect(403);
+      await action(car,'restore').expect(201);
+      await action(profile,'archive').expect(201);
+      await book().expect(400);
+      await action(profile,'restore').expect(201);
+      const appointment=await book().expect(201);
+      await action(car,'archive').expect(409);
+      await action(profile,'archive').expect(409);
+      await prisma.vehicle.update({where:{id:vehicle.id},data:{odometer:15000}});
+      const createJob=(reason?:string)=>http.post('/repair-jobs').set('Authorization',auth('advisor')).send({appointment_id:appointment.body.id,complaint:'Rattle',odometer_reading:12400,odometer_reason:reason});
+      const low=await createJob().expect(400);
+      expect(low.body.message).toContain('below the previous 15000');
+      const job=(await createJob('Instrument cluster replaced').expect(201)).body;
+      expect(job.odometer_reading).toBe(12400);
+      await prisma.appointment.update({where:{id:appointment.body.id},data:{status:'completed'}});
+      await prisma.repairJob.update({where:{id:job.id},data:{status:'in_progress'}});
+      await action(profile,'archive').expect(409);
+      await prisma.repairJob.update({where:{id:job.id},data:{status:'delivered'}});
+      await action(profile,'archive').expect(201);
+      await action(profile,'restore').expect(201);
+      const history=await http.get('/repair-jobs?customer='+customer.id).set('Authorization',auth('advisor')).expect(200);
+      expect(history.body.map((j:any)=>j.id)).toEqual([job.id]);
+      const visits=await http.get(profile+'/visits').set('Authorization',auth('admin')).expect(200);
+      expect(visits.body[0].repair_job.id).toBe(job.id);
+      expect(await prisma.auditLog.count({where:{entity_id:customer.id,action:'customers_restore'}})).toBe(2);
+    }finally{
+      send.mockRestore();configured.mockRestore();
+      const filter={customer:{user_id:{in:uid}}};
+      const jobs=await prisma.repairJob.findMany({where:{vehicle:filter},select:{id:true}});
+      await prisma.jobStatusHistory.deleteMany({where:{repair_job_id:{in:jobs.map(j=>j.id)}}});
+      await prisma.repairJob.deleteMany({where:{vehicle:filter}});
+      await prisma.appointmentService.deleteMany({where:{appointment:filter}});
+      await prisma.appointment.deleteMany({where:filter});
+      await prisma.vehicle.deleteMany({where:filter});
+    }
+  },30000);
 
   it('Scenario 1 & 4: Happy path + blocks active-job vehicle rebooking + inspection gate', async () => {
     const startAt = nextWeekdayAt(4, 9, 0);
@@ -632,6 +726,116 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ status: 'in_progress' })
       .expect(200);
 
+    // A report is private until quoted. Only approved items may be worked on.
+    const server=app.getHttpServer();
+    const url="/repair-jobs/"+jobId;
+    const auth=(key:string)=>"Bearer "+tokens[key];
+    const status=(value:string)=>request(server).patch(url+"/status").set("Authorization",auth("mechanic")).send({status:value});
+    const photo=await sharp({create:{width:12,height:12,channels:3,background:"blue"}}).jpeg().toBuffer();
+    const data={make:"Toyota",model:"Vios",plate_number:"ABC-1234",year:2023};
+    const created=await request(server).post("/vehicle").set("Authorization",auth("customer"))
+      .field({...data,odometer:2030}).attach("photo",photo,"car.jpg").expect(201);
+    const car="/vehicle/"+created.body.data.id;
+    expect(created.body.data.photo_version).toBeTruthy();
+    await request(server).get(car+"/photo").set("Authorization",auth("customer")).expect(200);
+    await request(server).get(car+"/photo").set("Authorization",auth("other")).expect(404);
+    await request(server).get(car+"/photo").set("Authorization",auth("mechanic")).expect(404);
+    await request(server).get(car+"/photo").set("Authorization",auth("advisor")).expect(200);
+    const replaced=await request(server).put(car).set("Authorization",auth("customer")).field(data).attach("photo",photo,"new.jpg").expect(200);
+    expect(replaced.body.data.photo_version).not.toBe(created.body.data.photo_version);
+    await request(server).put(car).set("Authorization",auth("customer")).send({...data,remove_photo:"true"}).expect(200);
+    await request(server).get(car+"/photo").set("Authorization",auth("customer")).expect(404);
+    await request(server).delete(car).set("Authorization",auth("customer")).expect(200);
+    const assignedCar="/vehicle/"+(await prisma.repairJob.findUniqueOrThrow({where:{id:jobId}})).vehicle_id;
+    await request(server).put(assignedCar).set("Authorization",auth("customer")).field(data).attach("photo",photo,"a.jpg").expect(200);
+    for(const role of ["inspector","mechanic","advisor"])await request(server).get(assignedCar+"/photo").set("Authorization",auth(role)).expect(200);
+    const finding=(severity:string,who="mechanic")=>request(server).post(url+"/findings").set("Authorization",auth(who))
+      .field({title:"Worn bracket",description:"Visible wear",recommendation:"Replace bracket",severity,minutes:"45",blocking:"false"});
+    await request(server).post(url+"/findings").set("Authorization",auth("mechanic"))
+      .field({title:"Bracket",description:"Wear",recommendation:"Inspect",severity:"minor",blocking:"false"}).expect(400);
+    await finding("major").expect(400);
+    await finding("major").attach("photo",Buffer.from("invalid"),"bad.jpg").expect(400);
+    await finding("minor","replacement").expect(403);
+    const jobView=()=>request(server).get("/repair-jobs/me/"+jobId).set("Authorization",auth("customer")).expect(200);
+    const retry=()=>finding("minor").field("request_key","retry-test-1000").attach("photo",photo,"a.jpg").attach("photo",photo,"b.jpg").attach("photo",photo,"c.jpg");
+    const noQuote=await retry().expect(201);
+    expect((await retry().expect(201)).body.id).toBe(noQuote.body.id);
+    expect(noQuote.body.photo_count).toBe(3);
+    await finding("minor").field("edit_id",noQuote.body.id).expect(201);
+    await request(server).get(url+"/findings/"+noQuote.body.id+"/photo?index=2").set("Authorization",auth("advisor")).expect(200);
+    await request(server).patch(url+"/findings/"+noQuote.body.id).set("Authorization",auth("advisor"))
+      .send({action:"dismiss",note:"Duplicate observation. Original repair can proceed."}).expect(200);
+    for(const decision of ["deferred","rejected","approved"]){
+      const severity=decision==="deferred"?"minor":"critical";
+      const critical=severity==="critical";
+      const submitted=await finding(severity).attach("photo",photo,"bracket.jpg").expect(201);
+      const fid=submitted.body.id;
+      const path=url+"/findings/"+fid;
+      const view=await jobView();
+      expect(view.body.status).toBe(critical?"on_hold":"in_progress");
+      expect(view.body.additional_findings.some((f:any)=>f.id===fid)).toBe(false);
+      await request(server).get(path+"/photo").set("Authorization",auth("customer")).expect(404);
+      await request(server).get(path+"/photo").set("Authorization",auth("advisor")).expect(200);
+      if(critical)await status("in_progress").expect(400);
+      else await status("completed_for_quality_check").expect(400);
+      const review=(action:string,note="")=>request(server).patch(path).set("Authorization",auth("advisor")).send({action,note});
+      await review("review").expect(200);
+      const quote=()=>request(server).post(url+"/estimate").set("Authorization",auth("advisor")).send({
+        finding_id:fid,description:"Bracket replacement",labor_amount:800,parts_amount:0,
+        items:[{description:"Bracket labor",quantity:1,unit_price:800,item_type:"labor",source_type:"documented_requirement",source_label:"Bracket"}]
+      });
+      const sent=await quote().expect(201);
+      await quote().expect(400);
+      expect((await jobView()).body.status).toBe(critical?"on_hold":"in_progress");
+      await request(server).get(path+"/photo").set("Authorization",auth("customer")).expect(200);
+      await request(server).get(path+"/photo").set("Authorization",auth("other")).expect(404);
+      const decided=await request(server).post(url+"/estimate/decisions").set("Authorization",auth("customer")).send({
+        decisions:[{revision_item_id:sent.body.revisions[0].items[0].id,decision}]
+      }).expect(201);
+      expect(Number(decided.body.total_amount)).toBe(decision==="approved"?1400:600);
+      if(decision==="rejected"){
+        await status("in_progress").expect(400);
+        await review("clear").expect(400);
+        await review("clear","Verified original work can proceed independently; bracket work excluded.").expect(200);
+        await status("in_progress").expect(400);
+        await review("verify","Advisor cannot sign off").expect(403);
+        await request(server).patch(path).set("Authorization",auth("inspector")).send({action:"verify",note:"Inspected original scope and documented safe continuation."}).expect(200);
+        await status("in_progress").expect(200);
+      }
+      if(decision==="approved"){
+        await status("in_progress").expect(400);
+        const revised=await request(server).post(url+"/completion-proposals").set("Authorization",auth("mechanic")).send({at:nextWeekdayAt(17,15).toISOString()}).expect(201);
+        await status("in_progress").expect(200);
+        expect((await jobView()).body.completion_source).toBe("review");
+        await request(server).patch(url+"/completion-estimate").set("Authorization",auth("advisor")).send({proposalId:revised.body.id,decision:"confirm"}).expect(200);
+        expect((await jobView()).body.estimated_completion_at).toBe(revised.body.at);
+        await request(server).patch(url+"/status").set("Authorization",auth("mechanic"))
+        .send({status:"completed_for_quality_check",work_performed:"All original repairs completed and verified."}).expect(400);
+      }
+      expect((await jobView()).body.assigned_mechanic_id).toBe(mechanicId);
+    }
+
+    const group:string[]=[];
+    for(const title of ["Bracket","Seal"]){
+      const f=await finding("minor").expect(201);
+      const path=url+"/findings/"+f.body.id;
+      group.push(f.body.id);
+      await request(server).patch(path).set("Authorization",auth("second")).send({action:"review",note:title}).expect(200);
+      await finding("minor").field("edit_id",f.body.id).expect(400);
+      await request(server).patch(path).set("Authorization",auth("advisor")).send({action:"dismiss",note:"Not mine"}).expect(403);
+      await request(server).patch(path).set("Authorization",auth("advisor")).send({action:"takeover",note:"Shift handoff"}).expect(200);
+    }
+    const grouped=await request(server).post(url+"/estimate").set("Authorization",auth("advisor")).send({
+      finding_ids:group,description:"Two related findings",labor_amount:200,parts_amount:0,
+      items:group.map((source_id,i)=>({description:"Work "+i,quantity:1,unit_price:100,item_type:"labor",source_type:"documented_requirement",source_label:"Additional work",source_id}))
+    }).expect(201);
+    const lines=grouped.body.revisions[0].items;
+    await request(server).post(url+"/estimate/decisions").set("Authorization",auth("customer")).send({decisions:lines.map((line:any)=>({revision_item_id:line.id,decision:line.source_id===group[0]?"approved":"rejected"}))}).expect(201);
+    const current=await prisma.repairJob.findUniqueOrThrow({where:{id:jobId},include:{additional_findings:true}});
+    expect(current.eta_minutes).toBe(45);
+    expect(group.map(id=>current.additional_findings.find(f=>f.id===id)?.status)).toEqual(["approved","rejected"]);
+    expect((await jobView()).body.previous_eta).toBeTruthy();
+
     // Mechanic pauses to on_hold WITHOUT proposal -> Advisor CANNOT revise estimate
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
@@ -690,7 +894,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       })
       .expect(201);
 
-    // Statement #2 contains ONLY the new proposed finding; Statement #1 keeps approved + deferred untouched
+    // The legacy supplemental statement contains ONLY the new proposed finding; Statement #1 keeps approved + deferred untouched
     const stmt2Items = stmt2Res.body.revisions?.[0]?.items || [];
     expect(stmt2Items).toHaveLength(1);
     expect(stmt2Items[0].description).toBe('Lower Control Arm Bushing Labor');
@@ -710,7 +914,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       )?.decision,
     ).toBe('deferred');
 
-    // Customer approves Statement #2 -> total rolls up across Statement #1 + #2 (600 + 800 = 1400)
+    // Customer approves a legacy supplemental statement (600 + 800 + 800)
     const decideStmt2Res = await request(app.getHttpServer())
       .post(`/repair-jobs/${jobId}/estimate/decisions`)
       .set('Authorization', `Bearer ${tokens.customer}`)
@@ -720,7 +924,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
         ],
       })
       .expect(201);
-    expect(Number(decideStmt2Res.body.total_amount)).toBe(1400);
+    expect(Number(decideStmt2Res.body.total_amount)).toBe(2300);
 
     // Scenario 5: Cancelling from awaiting_approval updates linked Appointment to cancelled
     await request(app.getHttpServer())

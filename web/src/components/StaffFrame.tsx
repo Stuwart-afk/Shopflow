@@ -13,6 +13,8 @@ import { useRealtimeSync } from "@/lib/useRealtimeSync";
 const adminItems = [
   ["Overview", "/admin/dashboard"],
   ["Live operations", "/admin/operations"],
+  ["Customers", "/admin/customers"],
+  ["Vehicles", "/admin/vehicles"],
   ["Catalog & pricing", "/admin/services"],
   ["Shop settings", "/admin/settings"],
   ["Users & roles", "/admin/users"],
@@ -28,6 +30,7 @@ const advisorItems = [
   ["Workshop dispatch", "/advisor/dispatch"],
   ["Quality & release", "/advisor/quality"],
   ["Customers", "/advisor/customers"],
+  ["Vehicles", "/advisor/vehicles"],
 ] as const;
 
 const ACTIVE_ALIASES: Record<string, string> = {
@@ -50,8 +53,16 @@ const ADMIN_ALIASES: Record<string, string> = {
   Reports: "Reports & revenue",
 };
 
+const INSPECTOR_ALIASES: Record<string, string> = {
+  "Assigned inspections": "Today",
+};
+
 const inspectorItems = [
-  ["Assigned inspections", "/inspector/dashboard"],
+  ["Today", "/inspector/dashboard"],
+  ["Initial inspections", "/inspector/dashboard?tab=initial"],
+  ["Final QC", "/inspector/dashboard?tab=quality"],
+  ["Completed & history", "/inspector/dashboard?tab=completed"],
+  ["Vehicle lookup", "/inspector/dashboard?tab=lookup"],
 ] as const;
 
 type StaffRole = "admin" | "advisor" | "inspector";
@@ -152,6 +163,7 @@ export default function StaffFrame({
           if (found) {
             if (
               type.includes("quality") ||
+              type.includes("qc") ||
               ["completed_for_quality_check", "quality_check"].includes(found.status)
             ) {
               router.push(`/inspector/quality/${found.id}`);
@@ -201,6 +213,19 @@ export default function StaffFrame({
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<SessionUser>;
           setUserName(parsed?.name || "");
+          if (
+            role === "inspector" &&
+            parsed?.role &&
+            parsed.role !== "vehicle_inspector" &&
+            parsed.role !== "admin"
+          ) {
+            router.replace(
+              parsed.role === "service_advisor"
+                ? "/advisor/dashboard"
+                : "/login",
+            );
+            return;
+          }
         }
       } catch {
         // Ignore malformed localStorage payload
@@ -210,7 +235,7 @@ export default function StaffFrame({
     return () => {
       cancelled = true;
     };
-  }, [loadNotifications]);
+  }, [loadNotifications, role, router]);
 
   const [chatVersion, setChatVersion] = useState(0);
   useRealtimeSync(() => {
@@ -276,7 +301,9 @@ export default function StaffFrame({
       ? (ADMIN_ALIASES[active] ?? active)
       : role === "advisor"
         ? (ACTIVE_ALIASES[active] ?? active)
-        : active;
+        : role === "inspector"
+          ? (INSPECTOR_ALIASES[active] ?? active)
+          : active;
   const label =
     role === "admin"
       ? "Owner operations"
@@ -531,7 +558,14 @@ export default function StaffFrame({
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => item.chat_thread ? void handleToastClick(item) : void markRead(item.id)}
+                            onClick={() => {
+                              if (item.chat_thread || role === "inspector") {
+                                setBellOpen(false);
+                                void handleToastClick(item);
+                              } else {
+                                void markRead(item.id);
+                              }
+                            }}
                             className={`block w-full px-4 py-3 text-left text-xs transition hover:bg-slate-50 ${
                               item.read_at ? "bg-white text-slate-600" : "bg-blue-50/50 text-slate-900"
                             }`}

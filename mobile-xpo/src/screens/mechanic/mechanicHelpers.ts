@@ -92,6 +92,7 @@ export function isReturnedJob(job: any): boolean {
 }
 
 export type TimingJob = {
+  eta_review?:string; eta_minutes?:number;
   id: string;
   status: string;
   estimated_completion_at?: string | null;
@@ -121,6 +122,7 @@ export function timingState(
   tone: "danger" | "warning" | "success" | "muted";
   at: string | null;
 } {
+  if(job.eta_review==="required")return {label:"Review finish time",tone:"warning",at:null};
   const p = job.completion_proposal;
   const published = job.estimated_completion_at;
   if (
@@ -149,6 +151,13 @@ export function summaryMinimum(hasRecords: boolean) {
 export function qcRequirement(job: any) {
   if (!approvedEstimateItems(job).length)
     return "No authorized work. Contact your advisor.";
+  const logged = new Set([...(job.parts_used ?? []), ...(job.labor_entries ?? [])]
+    .map(entry => entry.estimate_revision_item_id));
+  const supplemental = new Set(job.additional_findings?.map((f: {revision_id?: string}) => f.revision_id).filter(Boolean));
+  if (job.estimate?.revisions?.some((rev: any) => supplemental.has(rev.id) &&
+    rev.items?.some((item: any) => item.decision === "approved" && !logged.has(item.id)))) {
+    return "Record each approved additional part and labor item before QC.";
+  }
   const recorded = job.parts_used?.length || job.labor_entries?.length;
   const min = summaryMinimum(Boolean(recorded));
   if ((job.work_performed?.trim().length || 0) >= min) return null;

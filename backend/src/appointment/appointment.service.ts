@@ -203,6 +203,8 @@ export class AppointmentService {
           leadMinutes +
           ' minutes of notice. Contact the workshop for earlier times.',
       );
+    const record=await db.vehicle.findUnique({where:{id:vehicleId},select:{archived_at:true,customer:{select:{archived_at:true}}}});
+    if(record?.archived_at||record?.customer?.archived_at)throw new BadRequestException('Archived customers and vehicles cannot be booked.');
     const calendar = await calendarFrom(db);
     const parts = calendar.reserve(startAt, duration);
     const endAt = parts.at(-1)!.end_at;

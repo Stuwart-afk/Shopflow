@@ -1,6 +1,7 @@
+import {Identity} from '../../profile-fields.js';
 import { IsEmail, IsString, IsOptional, MinLength } from 'class-validator';
 
-export class CreateCustomerDto {
+export class CreateCustomerDto extends Identity {
     @IsOptional()
     @IsString()
     @MinLength(2)

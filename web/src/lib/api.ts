@@ -111,6 +111,13 @@ export const staffApi = {
       await api.get("/appointments/bookable-dates", { params: { days } })
     ).data;
   },
+  async reviewFinding(job:string,id:string,action:string,note:string){
+    await api.patch(`/repair-jobs/${job}/findings/${id}`,{action,note});
+  },
+  async vehiclePhoto(id:string):Promise<string>{return (await api.get("/vehicle/"+id+"/photo")).data.uri},
+  async findingPhoto(job:string,id:string,index=0):Promise<string>{
+    return (await api.get(`/repair-jobs/${job}/findings/${id}/photo?index=${index}`)).data.uri;
+  },
   async repairJobs(): Promise<RepairJob[]> {
     return (await api.get<RepairJob[]>("/repair-jobs")).data;
   },
@@ -300,7 +307,7 @@ export const staffApi = {
   async createRepairJob(payload: {
     appointment_id: string;
     complaint: string;
-    odometer_reading?: number;
+    odometer_reading?: number; odometer_reason?:string;
     assigned_mechanic_id?: string;
   }): Promise<RepairJob> {
     return (await api.post<RepairJob>("/repair-jobs", payload)).data;
@@ -432,6 +439,7 @@ export const staffApi = {
   async createEstimate(
     id: string,
     payload: {
+      finding_ids?:string[];
       description: string;
       labor_amount: number;
       parts_amount: number;

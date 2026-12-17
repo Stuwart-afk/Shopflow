@@ -223,7 +223,7 @@ export default function LiveNotificationBanner({
           list.find((j: any) => !["delivered", "cancelled"].includes(j.status)) ||
           list[0];
         if (matched) {
-          if (type.includes("estimate") && matched.status === "awaiting_approval") {
+          if (type.includes("estimate") && (matched.status === "awaiting_approval" || matched.estimate?.status === "sent")) {
             navigationRef.navigate("EstimateReview", { jobId: matched.id });
             return;
           }

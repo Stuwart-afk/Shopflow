@@ -724,10 +724,20 @@ export default function AdminAppointments() {
           />
         )}
         {modal && modal !== "create" && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => {
+              if (!saving && (modal === "timeline" || modal === "reschedule")) {
+                setModal(null);
+              }
+            }}
+          >
             <form
               onSubmit={submitModal}
               className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between">
                 <div>

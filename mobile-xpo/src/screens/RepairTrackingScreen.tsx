@@ -1,3 +1,4 @@
+import VehiclePhoto from "../components/VehiclePhoto";
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -141,6 +142,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
       <Header code="REPAIR TRACKING" />
       <ScrollView
         style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
           {
@@ -268,7 +270,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
           );
           const step = WORKFLOW_STEPS.findIndex((x) => x.key === job.status);
           const pending =
-            job.status === "awaiting_approval" &&
+            ["awaiting_approval","on_hold","in_progress"].includes(job.status) &&
             job.estimate?.status === "sent";
           const when = history
             ? job.delivered_at || job.delivery?.delivered_at || job.updated_at
@@ -284,6 +286,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
               }
             >
               <View style={styles.top}>
+                <VehiclePhoto vehicle={job.vehicle} size={40}/>
                 <Text style={styles.vehicle}>
                   {job.vehicle?.make} {job.vehicle?.model}
                 </Text>
@@ -354,6 +357,7 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
                   {service}
                 </Text>
               )}
+              {!history && job.completion_source==="review" && <Text>Completion time under review</Text>}
               {!!when && (
                 <Text style={styles.muted}>
                   {history ? meta.label : "Estimated finish"}{" "}
@@ -363,6 +367,28 @@ export default function RepairTrackingScreen({ navigation, route }: any) {
                     timeStyle: history ? undefined : "short",
                   })}
                 </Text>
+              )}
+              {job.status === "delivered" && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.receiptPillBtn}
+                  onPress={(e) => {
+                    e?.stopPropagation?.();
+                    navigation.navigate("ServiceReceipt", {
+                      jobId: job.id,
+                      job,
+                    });
+                  }}
+                >
+                  <Ionicons
+                    name="receipt-outline"
+                    size={15}
+                    color={SF_COLORS.success}
+                  />
+                  <Text style={styles.receiptPillText}>
+                    View Service Receipt
+                  </Text>
+                </TouchableOpacity>
               )}
             </TouchableOpacity>
           );
@@ -478,6 +504,24 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
   },
   progress: { flexDirection: "row", gap: 3, marginTop: 12 },
+  receiptPillBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    backgroundColor: SF_COLORS.successSoft,
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginTop: 12,
+  },
+  receiptPillText: {
+    ...SF_TYPE.buttonSmall,
+    fontSize: 13,
+    color: SF_COLORS.success,
+  },
   search: {
     ...SF_TYPE.input,
     color: SF_COLORS.text,

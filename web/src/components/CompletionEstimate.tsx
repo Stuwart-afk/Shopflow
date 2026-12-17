@@ -62,7 +62,19 @@ export default function CompletionEstimate({
       <h2 className="font-bold text-blue-900">
         Estimated completion &middot; Manila time
       </h2>
-      <p className="mt-2">Customer sees</p>
+      {job.completion_source === "review" && (
+        <p className="mt-2 font-bold">
+          Customer sees a time under review.{" "}
+          {job.eta_review === "required"
+            ? "Waiting for mechanic reassessment."
+            : ""}
+        </p>
+      )}
+      <p className="mt-2">
+        {job.completion_source === "review"
+          ? "Last confirmed estimate"
+          : "Customer sees"}
+      </p>
       <p className="text-base font-bold">
         {job.estimated_completion_at
           ? formatTime(job.estimated_completion_at)

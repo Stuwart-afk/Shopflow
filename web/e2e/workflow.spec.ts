@@ -279,8 +279,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         .getByRole("button", { name: "+ Brakes & Suspension" })
         .click();
       await inspectorPage.getByRole("button", { name: "Save draft" }).click();
-      await expect(inspectorPage.getByText("Draft saved.")).toBeVisible();
-      await inspectorPage.getByRole("button", { name: "OK" }).click();
+      await expect(inspectorPage.getByText(/Draft saved at/i)).toBeVisible();
 
       await inspectorPage.getByRole("button", { name: "Submit report" }).click();
       await inspectorPage

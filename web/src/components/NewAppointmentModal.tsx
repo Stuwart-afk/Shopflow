@@ -1,5 +1,6 @@
 "use client";
 
+import {ProfileFields} from './ProfileFields';import {full} from './catalog';
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
 import {
@@ -14,6 +15,7 @@ import { getErrorMessage, type Customer, type Service } from "@/lib/types";
 type Props = {
   open: boolean;
   customers: Customer[];
+  initialVehicle?:string;
   services: Service[];
   onClose: () => void;
   onSuccess: (message: string) => void | Promise<void>;
@@ -42,7 +44,7 @@ export default function NewAppointmentModal(props: Props) {
 }
 
 function NewAppointmentModalBody({
-  customers,
+  customers,initialVehicle,
   services,
   onClose,
   onSuccess,
@@ -61,7 +63,7 @@ function NewAppointmentModalBody({
     () => customers[0]?.id || "",
   );
   const [vehicleId, setVehicleId] = useState(
-    () => customers[0]?.vehicles?.[0]?.id || "",
+    () => initialVehicle || customers[0]?.vehicles?.[0]?.id || "",
   );
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() => {
     const firstId =
@@ -81,13 +83,13 @@ function NewAppointmentModalBody({
   const [notes, setNotes] = useState("");
 
   const [walkInMode, setWalkInMode] = useState(false);
-  const [walkInName, setWalkInName] = useState("");
+
   const [walkInEmail, setWalkInEmail] = useState("");
   const [walkInPhone, setWalkInPhone] = useState("");
   const [walkInPlate, setWalkInPlate] = useState("");
   const walkInPlateInfo = describePhPlate(walkInPlate);
-  const [walkInMake, setWalkInMake] = useState("");
-  const [walkInModel, setWalkInModel] = useState("");
+
+
   const [walkInYear, setWalkInYear] = useState(() =>
     String(new Date().getFullYear()),
   );
@@ -169,6 +171,8 @@ function NewAppointmentModalBody({
     slots.some(s => s.startAt === startAt && !s.isFull && !s.isPast);
 
   const handleSubmit = async (event: FormEvent) => {
+ const fields=Object.fromEntries(new FormData(event.currentTarget as HTMLFormElement)) as Record<string,string>;
+ const walkInName=full(fields),walkInMake=fields.make||'',walkInModel=fields.model||'';
     event.preventDefault();
     setError("");
     if (!serviceId || !validSlot) {
@@ -180,11 +184,12 @@ function NewAppointmentModalBody({
     try {
       let targetCustomerId = customerId;
       let targetVehicleId = vehicleId;
+      let activationSent=false;
 
       if (walkInMode) {
         if (
           !walkInName.trim() ||
-          !walkInEmail.trim() ||
+          !walkInEmail.trim() || !walkInPhone.trim() ||
           !walkInPlate.trim() ||
           !walkInMake.trim() ||
           !walkInModel.trim()
@@ -199,18 +204,20 @@ function NewAppointmentModalBody({
           return;
         }
         const created = await staffApi.createWalkInCustomer({
-          name: walkInName.trim(),
+          ...fields,name: walkInName.trim(),
           email: walkInEmail.trim(),
-          phone: walkInPhone.trim() || undefined,
+          phone: walkInPhone.trim(),
           plate_number: formatPhPlateInput(walkInPlate),
           make: walkInMake.trim(),
           model: walkInModel.trim(),
           year: Number(walkInYear) || new Date().getFullYear(),
         });
+        activationSent=!!created.activationSent;
         const createdCustomer = created.customer;
         targetCustomerId = createdCustomer?.id || "";
         targetVehicleId = created.vehicle?.id || "";
         if (createdCustomer) {
+          setCustomerId(targetCustomerId);setVehicleId(targetVehicleId);setWalkInMode(false);
           setAddedCustomers((prev) => [
             createdCustomer,
             ...prev.filter((item) => item.id !== createdCustomer.id),
@@ -235,7 +242,7 @@ function NewAppointmentModalBody({
 
       await onSuccess(
         walkInMode
-          ? "Walk-in customer registered and appointment confirmed."
+          ? "Walk-in registered and appointment confirmed. "+(activationSent?"Activation email sent.":"Email not sent. Resend activation from Customers.")
           : "Appointment booked and confirmed.",
       );
       onClose();
@@ -246,6 +253,9 @@ function NewAppointmentModalBody({
     }
   };
 
+  const [walkInChanged,setWalkInChanged]=useState(false);
+  const isDirty=Boolean(notes.trim() || (walkInMode && walkInChanged));
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
@@ -253,7 +263,7 @@ function NewAppointmentModalBody({
       aria-modal="true"
       aria-label="New appointment"
       onClick={() => {
-        if (!saving) onClose();
+        if (!saving && !isDirty) onClose();
       }}
     >
       <div
@@ -280,7 +290,7 @@ function NewAppointmentModalBody({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 overflow-y-auto p-6">
+        <form onChange={()=>{if(walkInMode)setWalkInChanged(true)}} onSubmit={handleSubmit} className="space-y-4 overflow-y-auto p-6">
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
               {error}
@@ -305,16 +315,7 @@ function NewAppointmentModalBody({
 
           {walkInMode ? (
             <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
-              <label className="text-xs font-bold text-slate-600">
-                Customer name *
-                <input
-                  required
-                  value={walkInName}
-                  onChange={(e) => setWalkInName(e.target.value)}
-                  placeholder="Juan Dela Cruz"
-                  className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                />
-              </label>
+              <ProfileFields/>
               <label className="text-xs font-bold text-slate-600">
                 Email *
                 <input
@@ -327,8 +328,8 @@ function NewAppointmentModalBody({
                 />
               </label>
               <label className="text-xs font-bold text-slate-600">
-                Phone
-                <input
+                Phone *
+                <input required type="tel"
                   value={walkInPhone}
                   onChange={(e) => setWalkInPhone(e.target.value)}
                   placeholder="0917 000 0000"
@@ -352,34 +353,14 @@ function NewAppointmentModalBody({
                   {walkInPlateInfo.isValid ? `✓ ${walkInPlateInfo.label}` : PH_PLATE_HINT}
                 </span>
               </label>
-              <label className="text-xs font-bold text-slate-600">
-                Make *
-                <input
-                  required
-                  value={walkInMake}
-                  onChange={(e) => setWalkInMake(e.target.value)}
-                  placeholder="Toyota"
-                  className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                />
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-xs font-bold text-slate-600">
-                  Model *
-                  <input
-                    required
-                    value={walkInModel}
-                    onChange={(e) => setWalkInModel(e.target.value)}
-                    placeholder="Vios"
-                    className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                  />
-                </label>
+              <ProfileFields car/><div>
                 <label className="text-xs font-bold text-slate-600">
                   Year *
                   <input
                     required
                     type="number"
-                    min={1950}
-                    max={2035}
+                    min={1900}
+                    max={2030}
                     value={walkInYear}
                     onChange={(e) => setWalkInYear(e.target.value)}
                     className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"

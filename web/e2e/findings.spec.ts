@@ -1,0 +1,126 @@
+import { test, expect } from "@playwright/test";
+
+const vehicle = {
+  id: "v1",
+  make: "Toyota",
+  model: "Vios",
+  plate_number: "ABC-1234",
+  year: 2023,
+  photo_version: "v1",
+};
+const sample =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("access_token", "isolated-ui-test");
+    localStorage.setItem(
+      "user",
+      JSON.stringify({
+        id: "tester",
+        role: location.pathname.includes("inspector")
+          ? "vehicle_inspector"
+          : "service_advisor",
+      }),
+    );
+  });
+  const job = {
+    id: "job1",
+    job_number: "SF-TEST",
+    vehicle,
+    status: "on_hold",
+    inspection_report: { status: "submitted", findings: [] },
+    appointment: {
+      service: { name: "Test repair" },
+      customer: { user: { name: "Demo" } },
+    },
+    estimate: { status: "approved", items: [], revisions: [] },
+    completion_source: "review",
+    additional_findings: ["Bracket", "Seal"].map((title, i) => ({
+      id: "f" + i,
+      title,
+      number: i + 1,
+      description: "Visible wear",
+      recommendation: "Replace",
+      severity: "major",
+      blocking: true,
+      minutes: 30,
+      has_photo: true,
+      photo_count: 2,
+      status: "under_review",
+      mine: true,
+    })),
+  };
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (
+      url.origin === new URL(page.url()).origin &&
+      url.pathname.startsWith("/_next")
+    )
+      return route.continue();
+    const path = url.pathname;
+    if (
+      !/^\/(repair-jobs|vehicle|staff|notifications|services|realtime|chat)(\/|$)/.test(
+        path,
+      )
+    )
+      return route.continue();
+    const json = path.endsWith("/photo")
+      ? { uri: sample }
+      : path === "/repair-jobs"
+        ? [job]
+        : path === "/repair-jobs/inspector-assigned"
+          ? [
+              {
+                ...job,
+                additional_findings: [
+                  {
+                    ...job.additional_findings[0],
+                    severity: "critical",
+                    status: "inspection_required",
+                  },
+                ],
+              },
+            ]
+          : path === "/staff/workspace"
+            ? { jobs: [job], mechanics: [] }
+            : path.endsWith("inspection-report")
+              ? job.inspection_report
+              : [];
+    await route.fulfill({ json });
+  });
+});
+test("advisor sees grouped findings, vehicle and evidence", async ({
+  page,
+}) => {
+  await page.goto("/advisor/repair-jobs/job1");
+  await expect(page.getByText("Additional findings (2)")).toBeVisible();
+  await expect(page.getByAltText("Customer vehicle").first()).toBeVisible();
+  await page.getByRole("button", { name: "Photo 2" }).first().click();
+  await expect(page.getByAltText("Bracket")).toBeVisible();
+  await page.getByText("Prepare additional quotation").first().click();
+  await expect(page.getByText("Group additional findings")).toBeVisible();
+  await expect(
+    page
+      .locator("select")
+      .filter({ has: page.locator("option", { hasText: "#2 Seal" }) })
+      .first(),
+  ).toBeVisible();
+});
+test("inspector needs a technical conclusion to clear a hold", async ({
+  page,
+}) => {
+  await page.goto("/inspector/dashboard");
+  const verify = page.getByRole("button", {
+    name: "Verified safe for approved work",
+  });
+  await expect(verify).toBeDisabled();
+  await page
+    .getByLabel("Technical conclusion")
+    .fill("Checked the independent repair.");
+  await expect(verify).toBeEnabled();
+  const sent = page.waitForRequest(
+    (r) => r.url().endsWith("/findings/f0") && r.method() === "PATCH",
+  );
+  await verify.click();
+  expect((await sent).postDataJSON().action).toBe("verify");
+});
