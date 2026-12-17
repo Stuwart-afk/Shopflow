@@ -100,6 +100,7 @@ export default function RepairDetailsScreen({ navigation, route }: any) {
       <Header code="REPAIR DETAILS" />
       <ScrollView
         style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
           {
