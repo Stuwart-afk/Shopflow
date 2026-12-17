@@ -101,7 +101,7 @@ function HistoryContent({
             </View>
           </View>
         ) : (
-          <ScrollView contentContainerStyle={styles.body}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
             {!vehicle?.jobs?.length ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyText}>
