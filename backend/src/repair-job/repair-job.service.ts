@@ -1,3 +1,14 @@
+import {
+  report,
+  review,
+  evidence,
+  lockJob,
+  settle,
+  unresolved,
+  findingList,
+  ReportFindingDto,
+  ReviewFindingDto,
+} from './findings.js';
 import { randomUUID } from 'node:crypto';
 import {
   adjustmentAction,
@@ -268,6 +279,7 @@ export class RepairJobService {
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
       await lockSchedule(tx);
+      await lockJob(tx, id);
       const job = await tx.repairJob.findUnique({
         where: { id },
         include: { appointment: { include: { customer: true } } },
@@ -303,6 +315,7 @@ export class RepairJobService {
       } else {
         if (
           !current ||
+          job.eta_review === 'required' ||
           current.id !== input.proposalId ||
           current.state !== 'pending' ||
           current.mechanicId !== mechanicId
@@ -370,6 +383,29 @@ export class RepairJobService {
       });
       const label = job.job_number;
       if (state === 'confirmed') {
+        const last = await tx.auditLog.findFirst({
+          where: {
+            entity_type: 'repair_job',
+            entity_id: id,
+            action: adjustmentAction,
+          },
+          orderBy: { created_at: 'desc' },
+        });
+        await tx.repairJob.update({
+          where: { id },
+          data: {
+            eta_review: 'none',
+            eta_minutes: 0,
+            previous_eta: last?.details ? new Date(last.details) : null,
+          },
+        });
+      } else if (job.eta_review !== 'none') {
+        await tx.repairJob.update({
+          where: { id },
+          data: { eta_review: state === 'pending' ? 'pending' : 'required' },
+        });
+      }
+      if (state === 'confirmed') {
         await tx.auditLog.create({
           data: { ...event, action: adjustmentAction, details: details.at },
         });
@@ -418,14 +454,100 @@ export class RepairJobService {
     return result;
   }
 
+  async reportFinding(
+    actor: string,
+    id: string,
+    dto: ReportFindingDto,
+    files: Buffer[],
+  ) {
+    const photos = [] as Uint8Array<ArrayBuffer>[];
+    for (const file of files)
+      photos.push((await evidence(file, dto.severity))!);
+    const finding = await this.prisma.$transaction((tx) =>
+      report(tx, id, actor, dto, photos),
+    );
+    this.realtime?.emit('repair_jobs', 'repair_job_updated', id);
+    return finding;
+  }
+
+  async reviewFinding(
+    actor: string,
+    id: string,
+    fid: string,
+    dto: ReviewFindingDto,
+    role: string,
+  ) {
+    const result = await this.prisma.$transaction((tx) =>
+      review(tx, id, fid, actor, dto, role),
+    );
+    this.realtime?.emit('repair_jobs', 'repair_job_updated', id);
+    return result;
+  }
+
+  async findingPhoto(
+    actor: string,
+    role: string,
+    id: string,
+    fid: string,
+    index: number,
+  ) {
+    const row = await this.prisma.additionalFinding.findFirst({
+      where: {
+        id: fid,
+        repair_job_id: id,
+        ...(role === 'customer'
+          ? {
+              revision_id: { not: null },
+              job: { vehicle: { customer: { user_id: actor } } },
+            }
+          : role === 'mechanic'
+            ? { job: { assigned_mechanic_id: actor } }
+            : role === 'vehicle_inspector'
+              ? { job: { assigned_inspector_id: actor } }
+              : {}),
+      },
+      select: {
+        photo: index === 0,
+        photo2: index === 1,
+        photo3: index === 2,
+        id: true,
+      },
+    });
+    const image = row?.photo ?? row?.photo2 ?? row?.photo3;
+    if (!image) throw new NotFoundException('Photo unavailable');
+    return {
+      uri: 'data:image/jpeg;base64,' + Buffer.from(image).toString('base64'),
+    };
+  }
+
   async listForCustomer(userId: string, jobId?: string) {
     const customer = await this.prisma.customer.findUnique({
       where: { user_id: userId },
     });
     if (!customer) throw new ForbiddenException('Customer profile not found');
     const jobs = await this.prisma.repairJob.findMany({
-      where: { ...(jobId ? { id: jobId } : {}), vehicle: { customer_id: customer.id } },
-      include: fullJobInclude,
+      where: {
+        ...(jobId ? { id: jobId } : {}),
+        vehicle: { customer_id: customer.id },
+      },
+      include: {
+        ...fullJobInclude,
+        additional_findings: {
+          where: { revision_id: { not: null } },
+          select: {
+            id: true,
+            revision_id: true,
+            title: true,
+            description: true,
+            recommendation: true,
+            severity: true,
+            has_photo: true,
+            number: true,
+            photo_count: true,
+            minutes: true,
+          },
+        },
+      },
       orderBy: { created_at: 'desc' },
     });
     return withEstimates(this.prisma, jobs, true);
@@ -443,6 +565,7 @@ export class RepairJobService {
       where: { assigned_mechanic_id: mechanicId },
       include: {
         ...mechanicJobInclude,
+        additional_findings: findingList,
         notes: {
           include: { author: { select: { id: true, name: true, role: true } } },
           orderBy: { created_at: 'asc' },
@@ -474,6 +597,7 @@ export class RepairJobService {
     return this.prisma.repairJob.findMany({
       where: { assigned_inspector_id: inspectorId },
       include: {
+        additional_findings: findingList,
         ...fullJobInclude,
         notes: {
           include: { author: { select: { id: true, name: true, role: true } } },
@@ -547,9 +671,11 @@ export class RepairJobService {
     };
   }
 
-  async listForStaff() {
+  async listForStaff(actor?: string) {
     const jobs = await this.prisma.repairJob.findMany({
       include: {
+        additional_findings: findingList,
+        inspection_report: { include: { findings: true } },
         vehicle: true,
         appointment: {
           include: {
@@ -587,7 +713,16 @@ export class RepairJobService {
       },
       orderBy: { created_at: 'desc' },
     });
-    return withEstimates(this.prisma, jobs);
+    return withEstimates(
+      this.prisma,
+      jobs.map((job) => ({
+        ...job,
+        additional_findings: job.additional_findings.map((f) => ({
+          ...f,
+          mine: f.reviewer_id === actor,
+        })),
+      })),
+    );
   }
 
   async listMechanics() {
@@ -718,7 +853,14 @@ export class RepairJobService {
         where: { id, status: job.status },
         data: {
           assigned_mechanic_id: mechanic.id,
-          ...(job.assigned_mechanic_id !== mechanic.id ? { chat_epoch: randomUUID() } : {}),
+          ...(job.assigned_mechanic_id !== mechanic.id
+            ? {
+                chat_epoch: randomUUID(),
+                ...(job.eta_review === 'pending'
+                  ? { eta_review: 'required' }
+                  : {}),
+              }
+            : {}),
           ...(schedule ? { status: 'scheduled' } : {}),
         },
         include: fullJobInclude,
@@ -1953,7 +2095,25 @@ export class RepairJobService {
     });
     if (!job) throw new NotFoundException('Repair job not found');
     const items = await this.resolveCatalogEstimateItems(dto.items ?? []);
-    await this.validateEstimateSources(id, job.appointment.service_id, items);
+    const ids = [
+      ...new Set(dto.finding_ids ?? (dto.finding_id ? [dto.finding_id] : [])),
+    ];
+    if (ids.length) {
+      for (const line of items) {
+        if (ids.length === 1) line.source_id = ids[0];
+        if (
+          !line.source_id ||
+          !ids.includes(line.source_id) ||
+          line.source_type !== 'documented_requirement'
+        )
+          throw new BadRequestException(
+            'Link each additional item to a reviewed finding.',
+          );
+      }
+      if (ids.some((fid) => !items.some((line) => line.source_id === fid)))
+        throw new BadRequestException('Add work for each selected finding.');
+    } else
+      await this.validateEstimateSources(id, job.appointment.service_id, items);
     const labor = items.length
       ? items
           .filter((item) => item.item_type === 'labor')
@@ -1966,6 +2126,7 @@ export class RepairJobService {
       : dto.parts_amount;
     const total = labor + parts;
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockJob(tx, id);
       const currentJob = await tx.repairJob.findUnique({
         where: { id },
         include: {
@@ -1983,9 +2144,37 @@ export class RepairJobService {
         },
       });
       if (!currentJob) throw new NotFoundException('Repair job not found');
+      const extra = ids.length > 0;
+      if (extra) {
+        const rows = await tx.additionalFinding.findMany({
+          where: {
+            id: { in: ids },
+            repair_job_id: id,
+            status: 'under_review',
+            reviewer_id: actorId,
+          },
+          select: { id: true, title: true, number: true },
+        });
+        if (
+          rows.length !== ids.length ||
+          !['on_hold', 'in_progress'].includes(currentJob.status)
+        )
+          throw new BadRequestException(
+            'Start or take over review of each finding before quoting it.',
+          );
+        for (const line of items) {
+          const f = rows.find((row) => row.id === line.source_id)!;
+          line.source_label = 'Finding #' + f.number + ' - ' + f.title;
+        }
+      }
+      if (currentJob.estimate?.revisions[0]?.status === 'sent')
+        throw new BadRequestException(
+          'Resolve the previous statement before sending another.',
+        );
       let hasMechanicRevisionProposal = false;
       const latestRevisionMeta = currentJob.estimate?.revisions?.[0];
       if (
+        !extra &&
         currentJob.status === 'on_hold' &&
         typeof tx.jobNote?.findFirst === 'function'
       ) {
@@ -1999,10 +2188,21 @@ export class RepairJobService {
           select: { id: true },
         });
         hasMechanicRevisionProposal = Boolean(proposalNote);
+        if (
+          proposalNote &&
+          (await tx.additionalFinding.findFirst({
+            where: { repair_job_id: id, status: { in: unresolved } },
+            select: { id: true },
+          }))
+        )
+          throw new BadRequestException(
+            'Review the active finding before preparing an additional quotation.',
+          );
       }
       assertInspectionSubmittedForEstimate({
         ...currentJob,
-        hasMechanicRevisionProposal,
+        status: extra ? 'on_hold' : currentJob.status,
+        hasMechanicRevisionProposal: !!extra || hasMechanicRevisionProposal,
       });
 
       const now = new Date();
@@ -2060,15 +2260,25 @@ export class RepairJobService {
         },
         include: { items: true },
       });
+      if (extra)
+        await tx.additionalFinding.updateMany({
+          where: { id: { in: ids } },
+          data: {
+            revision_id: revision.id,
+            status: 'awaiting_customer',
+            reviewer_id: actorId,
+          },
+        });
+      const nextStatus = extra ? currentJob.status : 'awaiting_approval';
       const changed = await tx.repairJob.updateMany({
         where: { id, status: currentJob.status },
-        data: { status: 'awaiting_approval', updated_at: now },
+        data: { status: nextStatus, updated_at: now },
       });
       if (changed.count !== 1)
         throw new BadRequestException(
           'The repair job changed while sending the estimate. Refresh and try again.',
         );
-      if (currentJob.status !== 'awaiting_approval') {
+      if (currentJob.status !== nextStatus) {
         await tx.jobStatusHistory.create({
           data: {
             repair_job_id: id,
@@ -2088,7 +2298,7 @@ export class RepairJobService {
           details: JSON.stringify({
             total,
             old_status: currentJob.status,
-            new_status: 'awaiting_approval',
+            new_status: nextStatus,
             revision_id: revision.id,
           }),
           created_at: now,
@@ -2121,7 +2331,14 @@ export class RepairJobService {
     });
     const job = await this.prisma.repairJob.findUnique({
       where: { id },
-      include: { estimate: true, vehicle: true },
+      include: {
+        estimate: true,
+        vehicle: true,
+        additional_findings: {
+          where: { status: 'awaiting_customer' },
+          select: { revision_id: true },
+        },
+      },
     });
     if (!customer || !job || job.vehicle.customer_id !== customer.id)
       throw new ForbiddenException('You do not have access to this repair job');
@@ -2134,11 +2351,18 @@ export class RepairJobService {
       throw new BadRequestException(
         'There is no pending estimate for this job',
       );
-    if (job.status !== 'awaiting_approval')
+    if (
+      job.status !== 'awaiting_approval' &&
+      !(
+        ['in_progress', 'on_hold'].includes(job.status) &&
+        job.additional_findings?.length
+      )
+    )
       throw new BadRequestException(
         'Estimate decisions are only accepted while the repair is awaiting your approval',
       );
     const estimate = await this.prisma.$transaction(async (tx) => {
+      await lockJob(tx, id);
       const { revisions } = await this.getEstimateStatements(tx, id);
       const latestRevision = revisions[revisions.length - 1];
       if (!latestRevision || latestRevision.status !== 'sent')
@@ -2215,8 +2439,10 @@ export class RepairJobService {
           customer_decision_at: decidedAt,
         },
       });
+      await settle(tx, latestRevision.id, effectiveLatestItems);
       return updated;
     });
+    this.realtime?.emit('repair_jobs', 'estimate_decided', id);
     await this.audit(userId, `estimate_${dto.decision}`, 'repair_job', id);
     await this.notifyActiveAdvisors(
       `Customer submitted a ${dto.decision} decision for repair job ${job.job_number}.`,
@@ -2274,17 +2500,31 @@ export class RepairJobService {
     });
     const job = await this.prisma.repairJob.findUnique({
       where: { id },
-      include: { estimate: true, vehicle: true },
+      include: {
+        estimate: true,
+        vehicle: true,
+        additional_findings: {
+          where: { status: 'awaiting_customer' },
+          select: { revision_id: true },
+        },
+      },
     });
     if (!customer || !job || job.vehicle.customer_id !== customer.id)
       throw new ForbiddenException('You do not have access to this repair job');
     if (!job.estimate)
       throw new BadRequestException('There is no estimate for this job');
-    if (job.status !== 'awaiting_approval')
+    if (
+      job.status !== 'awaiting_approval' &&
+      !(
+        ['in_progress', 'on_hold'].includes(job.status) &&
+        job.additional_findings?.length
+      )
+    )
       throw new BadRequestException(
         'Estimate decisions are only accepted while the repair is awaiting your approval',
       );
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockJob(tx, id);
       const revision = await tx.estimateRevision.findFirst({
         where: { estimate_id: job.estimate!.id },
         orderBy: { revision_number: 'desc' },
@@ -2301,6 +2541,12 @@ export class RepairJobService {
         throw new BadRequestException(
           'The current estimate revision is not awaiting customer decisions',
         );
+      if (
+        job.additional_findings?.length &&
+        item.decision &&
+        item.decision !== 'pending'
+      )
+        throw new BadRequestException('This item already has a decision.');
       const decidedAt = new Date();
       await tx.estimateRevisionItem.update({
         where: { id: item.id },
@@ -2317,11 +2563,13 @@ export class RepairJobService {
         where: { revision_id: revision.id },
         select: {
           decision: true,
+          source_id: true,
           item_type: true,
           quantity: true,
           unit_price: true,
         },
       });
+      await settle(tx, revision.id, decisions);
       const revSummary = this.summarizeRevisionDecisions(decisions);
       await tx.estimateRevision.update({
         where: { id: revision.id },
@@ -2360,6 +2608,7 @@ export class RepairJobService {
         status: allSummary.status,
       };
     });
+    this.realtime?.emit('repair_jobs', 'estimate_decided', id);
     await this.audit(
       userId,
       'estimate_item_decision_submitted',
@@ -2385,17 +2634,31 @@ export class RepairJobService {
     });
     const job = await this.prisma.repairJob.findUnique({
       where: { id },
-      include: { estimate: true, vehicle: true },
+      include: {
+        estimate: true,
+        vehicle: true,
+        additional_findings: {
+          where: { status: 'awaiting_customer' },
+          select: { revision_id: true },
+        },
+      },
     });
     if (!customer || !job || job.vehicle.customer_id !== customer.id)
       throw new ForbiddenException('You do not have access to this repair job');
     if (!job.estimate)
       throw new BadRequestException('There is no estimate for this job');
-    if (job.status !== 'awaiting_approval')
+    if (
+      job.status !== 'awaiting_approval' &&
+      !(
+        ['in_progress', 'on_hold'].includes(job.status) &&
+        job.additional_findings?.length
+      )
+    )
       throw new BadRequestException(
         'Estimate decisions are only accepted while the repair is awaiting your approval',
       );
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockJob(tx, id);
       const revision = await tx.estimateRevision.findFirst({
         where: { estimate_id: job.estimate!.id },
         orderBy: { revision_number: 'desc' },
@@ -2416,6 +2679,12 @@ export class RepairJobService {
             'Decisions must reference items in the current estimate revision',
           );
         }
+        if (
+          job.additional_findings?.length &&
+          target.decision &&
+          target.decision !== 'pending'
+        )
+          throw new BadRequestException('This item already has a decision.');
         const lockedEarlierApproval =
           target.decision === 'approved' &&
           revision.revision_number > 1 &&
@@ -2439,11 +2708,13 @@ export class RepairJobService {
         where: { revision_id: revision.id },
         select: {
           decision: true,
+          source_id: true,
           item_type: true,
           quantity: true,
           unit_price: true,
         },
       });
+      await settle(tx, revision.id, decisions);
       const revSummary = this.summarizeRevisionDecisions(decisions);
       await tx.estimateRevision.update({
         where: { id: revision.id },
@@ -2518,6 +2789,7 @@ export class RepairJobService {
     const result = await this.prisma.$transaction(async (tx) => {
       if (dto.status === 'in_progress' && role === 'mechanic')
         await lockSchedule(tx);
+      await lockJob(tx, id);
       const job = await tx.repairJob.findUnique({ where: { id } });
       if (!job) throw new NotFoundException('Repair job not found');
       if (role === 'mechanic' && job.assigned_mechanic_id !== actorId)
@@ -2557,6 +2829,41 @@ export class RepairJobService {
         throw new BadRequestException(
           'Use check-in, send a quotation or assign a mechanic for this stage.',
         );
+      const resuming = job.status === 'on_hold' && dto.status === 'in_progress';
+      if (resuming || dto.status === 'completed_for_quality_check') {
+        if (job.eta_review === 'pending') {
+          const proposed = (await proposals(tx, [id])).get(id);
+          if (!resuming)
+            throw new BadRequestException(
+              'The advisor must confirm the revised finish time before quality check.',
+            );
+          if (
+            !proposed ||
+            proposed.mechanicId !== job.assigned_mechanic_id ||
+            proposed.state !== 'pending' ||
+            Date.parse(proposed.at) <= Date.now()
+          )
+            throw new BadRequestException(
+              'Submit a current revised time before resuming.',
+            );
+        }
+        if (job.eta_review === 'required')
+          throw new BadRequestException(
+            'Reassess the completion time for approved additional work first.',
+          );
+        const open = await tx.additionalFinding.findFirst({
+          where: {
+            repair_job_id: id,
+            status: { in: unresolved },
+            ...(resuming ? { blocking: true } : {}),
+          },
+          select: { id: true },
+        });
+        if (open)
+          throw new BadRequestException(
+            'Resolve outstanding findings before proceeding.',
+          );
+      }
       if (dto.status === 'in_progress' && !returningToWork) {
         if (role !== 'mechanic')
           throw new ForbiddenException(
@@ -2570,7 +2877,22 @@ export class RepairJobService {
             'Check in and assign approved work first.',
           );
         const scope = await this.getEstimateStatements(tx, id);
-        if (!scope.approvedItems.length || scope.hasPendingItems)
+        const pendingExtra =
+          resuming &&
+          scope.hasPendingItems &&
+          (await tx.additionalFinding.findFirst({
+            where: {
+              repair_job_id: id,
+              revision_id: scope.latestRevision?.id,
+              blocking: false,
+              status: 'awaiting_customer',
+            },
+            select: { id: true },
+          }));
+        if (
+          !scope.approvedItems.length ||
+          (scope.hasPendingItems && !pendingExtra)
+        )
           throw new BadRequestException(
             'Resolve the quotation before starting work.',
           );
@@ -2651,6 +2973,42 @@ export class RepairJobService {
           throw new BadRequestException(
             'Every documented part and labor entry must reference an approved item in the current estimate revision',
           );
+        const findings = await tx.additionalFinding.findMany({
+          where: {
+            repair_job_id: id,
+            status: { in: ['approved', 'partial', 'cleared', 'verified'] },
+          },
+          select: {
+            id: true,
+            revision: {
+              select: {
+                items: {
+                  where: { decision: 'approved' },
+                  select: { id: true, source_id: true },
+                },
+              },
+            },
+          },
+        });
+        const logged = new Set(
+          [...parts, ...labor].map((row) => row.estimate_revision_item_id),
+        );
+        const approvedFindings = findings.filter((f) =>
+          f.revision?.items.some((i) => !i.source_id || i.source_id === f.id),
+        );
+        if (
+          approvedFindings.some((f) =>
+            f.revision?.items.some((i) => !logged.has(i.id)),
+          )
+        )
+          throw new BadRequestException(
+            'Record each approved additional part and labor item before quality check.',
+          );
+        if (approvedFindings.length)
+          await tx.additionalFinding.updateMany({
+            where: { id: { in: approvedFindings.map((f) => f.id) } },
+            data: { status: 'completed' },
+          });
         const hasCurrentScopeRecord = parts.length > 0 || labor.length > 0;
         if (!hasCurrentScopeRecord && summary.length < 25)
           throw new BadRequestException(
@@ -2940,6 +3298,13 @@ export class RepairJobService {
     dto: CreateJobNoteDto,
   ) {
     const noteText = dto.note.trim();
+    if (
+      noteText.startsWith(MECHANIC_PROPOSAL_PREFIX) &&
+      (role !== 'mechanic' || dto.visibility !== 'internal')
+    )
+      throw new BadRequestException(
+        'Additional work must be submitted privately by the assigned mechanic.',
+      );
     if (!noteText) throw new BadRequestException('A note cannot be empty');
     const created = await this.prisma.$transaction(async (tx) => {
       const job = await tx.repairJob.findUnique({ where: { id } });
