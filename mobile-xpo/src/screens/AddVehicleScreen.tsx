@@ -1,3 +1,4 @@
+import {VehiclePhotoEditor} from "../components/VehiclePhoto";
 import React, { useState } from 'react';
 import {
   View,
@@ -35,6 +36,7 @@ export default function AddVehicleScreen({ navigation }: any) {
   const [model, setModel] = useState('');
   const [year, setYear] = useState('');
   const [odometer, setOdometer] = useState('');
+  const [photo,setPhoto]=useState<string|null|undefined>(undefined);
   const [loading, setLoading] = useState(false);
 
   const plateInfo = describePhPlate(plate);
@@ -101,7 +103,7 @@ export default function AddVehicleScreen({ navigation }: any) {
         vehicleData.odometer = parseFloat(odometer);
       }
 
-      await api.createVehicle(vehicleData);
+      await api.createVehicle(vehicleData,photo);
 
       // Success! Go back to the Vehicles tab.
       // useFocusEffect in VehiclesScreen will automatically
@@ -157,6 +159,7 @@ export default function AddVehicleScreen({ navigation }: any) {
         </View>
 
         {/* ── Plate Number ── */}
+        <VehiclePhotoEditor photo={photo} change={setPhoto} disabled={loading}/>
         <Text style={styles.label}>Plate Number *</Text>
         <TextInput
           style={styles.input}
