@@ -307,7 +307,7 @@ export const staffApi = {
   async createRepairJob(payload: {
     appointment_id: string;
     complaint: string;
-    odometer_reading?: number;
+    odometer_reading?: number; odometer_reason?:string;
     assigned_mechanic_id?: string;
   }): Promise<RepairJob> {
     return (await api.post<RepairJob>("/repair-jobs", payload)).data;
