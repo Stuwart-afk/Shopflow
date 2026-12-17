@@ -102,7 +102,7 @@ export const api = {
       headers: await authHeaders(),
     });
     const profile = response.data?.data ?? response.data;
-    return { ...profile.user, phone: profile.phone, customer_id: profile.id };
+    return { ...profile.user,first_name:profile.first_name,middle_name:profile.middle_name,last_name:profile.last_name,suffix:profile.suffix,address:profile.address, phone: profile.phone, customer_id: profile.id };
   },
   async updateProfile(payload: {
     name: string;
