@@ -1,3 +1,4 @@
+import {Specifications} from '../../profile-fields.js';
 import { Type, Transform } from 'class-transformer';
 import {
   IsOptional,
@@ -15,7 +16,7 @@ import {
   PH_PLATE_REGEX,
 } from '../plate-number.js';
 
-export class CreateVehicleDto {
+export class CreateVehicleDto extends Specifications {
   @IsString()
   @Transform(({ value }) =>
     typeof value === 'string' ? normalizePhPlate(value) : value,
