@@ -1,3 +1,4 @@
+import {specs,identity,displayName} from '../profile-fields.js';
 import {
   BadRequestException,
   Body,
@@ -133,8 +134,8 @@ export class DirectoryController {
       const updated = await tx.customer.update({
         where: { id },
         data: {
-          phone: dto.phone.trim(),
-          user: { update: { name: dto.name.trim() } },
+          ...identity(dto),phone: dto.phone.trim(),
+          user: { update: { name: displayName(dto)! } },
         },
       });
       await audit(
@@ -144,7 +145,7 @@ export class DirectoryController {
         id,
         'customer_contact_updated',
         {
-          nameChanged: customer.user.name !== dto.name.trim(),
+          nameChanged: customer.user.name !== displayName(dto)!,
           phoneChanged: customer.phone !== updated.phone,
         },
       );
@@ -192,7 +193,7 @@ export class DirectoryController {
         throw new BadRequestException('Active customer required.');
       const data = {
         plate_number: normalizePhPlate(dto.plate_number),
-        make: dto.make.trim(),
+        ...specs(dto),make: dto.make.trim(),
         model: dto.model.trim(),
         year: dto.year,
       };
