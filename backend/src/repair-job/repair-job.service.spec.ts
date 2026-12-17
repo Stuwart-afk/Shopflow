@@ -32,6 +32,7 @@ function makePhase13WorkflowHarness(options: any = {}) {
   };
   const checkedInJob = { ...job, status: 'inspection', checked_in_at: new Date() };
   const tx: any = {
+    $queryRaw: vi.fn(),
     repairJob: {
       findUnique: vi.fn()
         .mockResolvedValueOnce(job)
@@ -523,6 +524,8 @@ function makeStatusHarness(options: any = {}) {
     items: [{ id: 'approved-labor', item_type: 'labor', decision: 'approved' }],
   };
   const tx: any = {
+    $queryRaw: vi.fn(),
+    additionalFinding: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     $executeRaw: vi.fn(),
     repairJob: {
       findUnique: vi
@@ -1312,6 +1315,7 @@ describe('Phase 11 vehicle delivery recording', () => {
 describe('RepairJobService partial estimate approval totals', () => {
   it('recalculates repairEstimate totals from only approved items', async () => {
     const tx: any = {
+      $queryRaw:vi.fn(), additionalFinding:{findMany:vi.fn().mockResolvedValue([])},
       estimateRevision: {
         findFirst: vi.fn().mockResolvedValue({
           id: 'rev-1',
