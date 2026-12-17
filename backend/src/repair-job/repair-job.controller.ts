@@ -48,8 +48,8 @@ export class RepairJobController {
   }
   @Get()
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
-  listForStaff(@Req() req: any) {
-    return this.jobs.listForStaff(req.user.userId);
+  listForStaff(@Req() req: any,@Query('customer') customer?:string) {
+    return this.jobs.listForStaff(req.user.userId,customer);
   }
   @Post(':id/findings')
   @Roles(Role.MECHANIC)
