@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
@@ -632,6 +633,116 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ status: 'in_progress' })
       .expect(200);
 
+    // A report is private until quoted. Only approved items may be worked on.
+    const server=app.getHttpServer();
+    const url="/repair-jobs/"+jobId;
+    const auth=(key:string)=>"Bearer "+tokens[key];
+    const status=(value:string)=>request(server).patch(url+"/status").set("Authorization",auth("mechanic")).send({status:value});
+    const photo=await sharp({create:{width:12,height:12,channels:3,background:"blue"}}).jpeg().toBuffer();
+    const data={make:"Toyota",model:"Vios",plate_number:"ABC-1234",year:2023};
+    const created=await request(server).post("/vehicle").set("Authorization",auth("customer"))
+      .field({...data,odometer:2030}).attach("photo",photo,"car.jpg").expect(201);
+    const car="/vehicle/"+created.body.data.id;
+    expect(created.body.data.photo_version).toBeTruthy();
+    await request(server).get(car+"/photo").set("Authorization",auth("customer")).expect(200);
+    await request(server).get(car+"/photo").set("Authorization",auth("other")).expect(404);
+    await request(server).get(car+"/photo").set("Authorization",auth("mechanic")).expect(404);
+    await request(server).get(car+"/photo").set("Authorization",auth("advisor")).expect(200);
+    const replaced=await request(server).put(car).set("Authorization",auth("customer")).field(data).attach("photo",photo,"new.jpg").expect(200);
+    expect(replaced.body.data.photo_version).not.toBe(created.body.data.photo_version);
+    await request(server).put(car).set("Authorization",auth("customer")).send({...data,remove_photo:"true"}).expect(200);
+    await request(server).get(car+"/photo").set("Authorization",auth("customer")).expect(404);
+    await request(server).delete(car).set("Authorization",auth("customer")).expect(200);
+    const assignedCar="/vehicle/"+(await prisma.repairJob.findUniqueOrThrow({where:{id:jobId}})).vehicle_id;
+    await request(server).put(assignedCar).set("Authorization",auth("customer")).field(data).attach("photo",photo,"a.jpg").expect(200);
+    for(const role of ["inspector","mechanic","advisor"])await request(server).get(assignedCar+"/photo").set("Authorization",auth(role)).expect(200);
+    const finding=(severity:string,who="mechanic")=>request(server).post(url+"/findings").set("Authorization",auth(who))
+      .field({title:"Worn bracket",description:"Visible wear",recommendation:"Replace bracket",severity,minutes:"45",blocking:"false"});
+    await request(server).post(url+"/findings").set("Authorization",auth("mechanic"))
+      .field({title:"Bracket",description:"Wear",recommendation:"Inspect",severity:"minor",blocking:"false"}).expect(400);
+    await finding("major").expect(400);
+    await finding("major").attach("photo",Buffer.from("invalid"),"bad.jpg").expect(400);
+    await finding("minor","replacement").expect(403);
+    const jobView=()=>request(server).get("/repair-jobs/me/"+jobId).set("Authorization",auth("customer")).expect(200);
+    const retry=()=>finding("minor").field("request_key","retry-test-1000").attach("photo",photo,"a.jpg").attach("photo",photo,"b.jpg").attach("photo",photo,"c.jpg");
+    const noQuote=await retry().expect(201);
+    expect((await retry().expect(201)).body.id).toBe(noQuote.body.id);
+    expect(noQuote.body.photo_count).toBe(3);
+    await finding("minor").field("edit_id",noQuote.body.id).expect(201);
+    await request(server).get(url+"/findings/"+noQuote.body.id+"/photo?index=2").set("Authorization",auth("advisor")).expect(200);
+    await request(server).patch(url+"/findings/"+noQuote.body.id).set("Authorization",auth("advisor"))
+      .send({action:"dismiss",note:"Duplicate observation. Original repair can proceed."}).expect(200);
+    for(const decision of ["deferred","rejected","approved"]){
+      const severity=decision==="deferred"?"minor":"critical";
+      const critical=severity==="critical";
+      const submitted=await finding(severity).attach("photo",photo,"bracket.jpg").expect(201);
+      const fid=submitted.body.id;
+      const path=url+"/findings/"+fid;
+      const view=await jobView();
+      expect(view.body.status).toBe(critical?"on_hold":"in_progress");
+      expect(view.body.additional_findings.some((f:any)=>f.id===fid)).toBe(false);
+      await request(server).get(path+"/photo").set("Authorization",auth("customer")).expect(404);
+      await request(server).get(path+"/photo").set("Authorization",auth("advisor")).expect(200);
+      if(critical)await status("in_progress").expect(400);
+      else await status("completed_for_quality_check").expect(400);
+      const review=(action:string,note="")=>request(server).patch(path).set("Authorization",auth("advisor")).send({action,note});
+      await review("review").expect(200);
+      const quote=()=>request(server).post(url+"/estimate").set("Authorization",auth("advisor")).send({
+        finding_id:fid,description:"Bracket replacement",labor_amount:800,parts_amount:0,
+        items:[{description:"Bracket labor",quantity:1,unit_price:800,item_type:"labor",source_type:"documented_requirement",source_label:"Bracket"}]
+      });
+      const sent=await quote().expect(201);
+      await quote().expect(400);
+      expect((await jobView()).body.status).toBe(critical?"on_hold":"in_progress");
+      await request(server).get(path+"/photo").set("Authorization",auth("customer")).expect(200);
+      await request(server).get(path+"/photo").set("Authorization",auth("other")).expect(404);
+      const decided=await request(server).post(url+"/estimate/decisions").set("Authorization",auth("customer")).send({
+        decisions:[{revision_item_id:sent.body.revisions[0].items[0].id,decision}]
+      }).expect(201);
+      expect(Number(decided.body.total_amount)).toBe(decision==="approved"?1400:600);
+      if(decision==="rejected"){
+        await status("in_progress").expect(400);
+        await review("clear").expect(400);
+        await review("clear","Verified original work can proceed independently; bracket work excluded.").expect(200);
+        await status("in_progress").expect(400);
+        await review("verify","Advisor cannot sign off").expect(403);
+        await request(server).patch(path).set("Authorization",auth("inspector")).send({action:"verify",note:"Inspected original scope and documented safe continuation."}).expect(200);
+        await status("in_progress").expect(200);
+      }
+      if(decision==="approved"){
+        await status("in_progress").expect(400);
+        const revised=await request(server).post(url+"/completion-proposals").set("Authorization",auth("mechanic")).send({at:nextWeekdayAt(17,15).toISOString()}).expect(201);
+        await status("in_progress").expect(200);
+        expect((await jobView()).body.completion_source).toBe("review");
+        await request(server).patch(url+"/completion-estimate").set("Authorization",auth("advisor")).send({proposalId:revised.body.id,decision:"confirm"}).expect(200);
+        expect((await jobView()).body.estimated_completion_at).toBe(revised.body.at);
+        await request(server).patch(url+"/status").set("Authorization",auth("mechanic"))
+        .send({status:"completed_for_quality_check",work_performed:"All original repairs completed and verified."}).expect(400);
+      }
+      expect((await jobView()).body.assigned_mechanic_id).toBe(mechanicId);
+    }
+
+    const group:string[]=[];
+    for(const title of ["Bracket","Seal"]){
+      const f=await finding("minor").expect(201);
+      const path=url+"/findings/"+f.body.id;
+      group.push(f.body.id);
+      await request(server).patch(path).set("Authorization",auth("second")).send({action:"review",note:title}).expect(200);
+      await finding("minor").field("edit_id",f.body.id).expect(400);
+      await request(server).patch(path).set("Authorization",auth("advisor")).send({action:"dismiss",note:"Not mine"}).expect(403);
+      await request(server).patch(path).set("Authorization",auth("advisor")).send({action:"takeover",note:"Shift handoff"}).expect(200);
+    }
+    const grouped=await request(server).post(url+"/estimate").set("Authorization",auth("advisor")).send({
+      finding_ids:group,description:"Two related findings",labor_amount:200,parts_amount:0,
+      items:group.map((source_id,i)=>({description:"Work "+i,quantity:1,unit_price:100,item_type:"labor",source_type:"documented_requirement",source_label:"Additional work",source_id}))
+    }).expect(201);
+    const lines=grouped.body.revisions[0].items;
+    await request(server).post(url+"/estimate/decisions").set("Authorization",auth("customer")).send({decisions:lines.map((line:any)=>({revision_item_id:line.id,decision:line.source_id===group[0]?"approved":"rejected"}))}).expect(201);
+    const current=await prisma.repairJob.findUniqueOrThrow({where:{id:jobId},include:{additional_findings:true}});
+    expect(current.eta_minutes).toBe(45);
+    expect(group.map(id=>current.additional_findings.find(f=>f.id===id)?.status)).toEqual(["approved","rejected"]);
+    expect((await jobView()).body.previous_eta).toBeTruthy();
+
     // Mechanic pauses to on_hold WITHOUT proposal -> Advisor CANNOT revise estimate
     await request(app.getHttpServer())
       .patch(`/repair-jobs/${jobId}/status`)
@@ -690,7 +801,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       })
       .expect(201);
 
-    // Statement #2 contains ONLY the new proposed finding; Statement #1 keeps approved + deferred untouched
+    // The legacy supplemental statement contains ONLY the new proposed finding; Statement #1 keeps approved + deferred untouched
     const stmt2Items = stmt2Res.body.revisions?.[0]?.items || [];
     expect(stmt2Items).toHaveLength(1);
     expect(stmt2Items[0].description).toBe('Lower Control Arm Bushing Labor');
@@ -710,7 +821,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       )?.decision,
     ).toBe('deferred');
 
-    // Customer approves Statement #2 -> total rolls up across Statement #1 + #2 (600 + 800 = 1400)
+    // Customer approves a legacy supplemental statement (600 + 800 + 800)
     const decideStmt2Res = await request(app.getHttpServer())
       .post(`/repair-jobs/${jobId}/estimate/decisions`)
       .set('Authorization', `Bearer ${tokens.customer}`)
@@ -720,7 +831,7 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
         ],
       })
       .expect(201);
-    expect(Number(decideStmt2Res.body.total_amount)).toBe(1400);
+    expect(Number(decideStmt2Res.body.total_amount)).toBe(2300);
 
     // Scenario 5: Cancelling from awaiting_approval updates linked Appointment to cancelled
     await request(app.getHttpServer())
