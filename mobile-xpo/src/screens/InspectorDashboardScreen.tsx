@@ -266,6 +266,7 @@ export default function InspectorDashboardScreen({ navigation }: any) {
 
       <ScrollView
           style={styles.screen}
+          showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
           refreshControl={
             <RefreshControl
