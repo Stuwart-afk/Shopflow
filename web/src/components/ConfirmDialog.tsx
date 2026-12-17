@@ -60,14 +60,8 @@ export default function ConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="sf-confirm-title"
-      onClick={() => {
-        if (!busy) onCancel();
-      }}
     >
-      <div
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <span
             className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${badgeStyle}`}
