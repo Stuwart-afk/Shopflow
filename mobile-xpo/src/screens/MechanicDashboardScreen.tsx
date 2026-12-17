@@ -18,7 +18,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "../api";
 import { authStorage } from "../lib/authStorage";
 import { SF_COLORS, SF_FONTS, SF_TYPE, statusMeta } from "../theme";
-import ProfileScreen from "./ProfileScreen";
 import MechanicJobDetailModal from "./mechanic/MechanicJobDetailModal";
 import {
   advisorReturnReason,
@@ -31,7 +30,7 @@ import {
   timingState,
 } from "./mechanic/mechanicHelpers";
 
-type MechanicTab = "today" | "jobs" | "updates" | "profile";
+type MechanicTab = "today" | "jobs" | "updates";
 type JobFilterTab =
   "open" | "returned" | "active" | "scheduled" | "on_hold" | "qc" | "completed";
 
@@ -258,40 +257,33 @@ export default function MechanicDashboardScreen({ navigation }: any) {
 
   return (
     <View style={styles.shell}>
-      {tab !== "profile" ? (
-        <View style={[styles.appBar, { paddingTop: topPad }]}>
-          <View style={styles.appBarLeft}>
-            <Image
-              source={require("../../assets/icon.png")}
-              style={{ width: 26, height: 26, borderRadius: 7 }}
+      <View style={[styles.appBar, { paddingTop: topPad }]}>
+        <View style={styles.appBarLeft}>
+          <Image
+            source={require("../../assets/icon.png")}
+            style={{ width: 26, height: 26, borderRadius: 7 }}
+          />
+          <Text style={styles.appBarTitle}>ShopFlow</Text>
+        </View>
+        <View style={styles.appBarRight}>
+          <View style={styles.roleBadge}>
+            <Text style={styles.roleBadgeText}>MECHANIC</Text>
+          </View>
+          <TouchableOpacity
+            accessibilityLabel="Sign out"
+            onPress={logout}
+            style={styles.logoutBtn}
+          >
+            <Ionicons
+              name="log-out-outline"
+              size={22}
+              color={SF_COLORS.text}
             />
-            <Text style={styles.appBarTitle}>ShopFlow</Text>
-          </View>
-          <View style={styles.appBarRight}>
-            <View style={styles.roleBadge}>
-              <Text style={styles.roleBadgeText}>MECHANIC</Text>
-            </View>
-            <TouchableOpacity
-              accessibilityLabel="Sign out"
-              onPress={logout}
-              style={styles.logoutBtn}
-            >
-              <Ionicons
-                name="log-out-outline"
-                size={22}
-                color={SF_COLORS.text}
-              />
-            </TouchableOpacity>
-          </View>
+          </TouchableOpacity>
         </View>
-      ) : null}
+      </View>
 
-      {tab === "profile" ? (
-        <View style={{ flex: 1 }}>
-          <ProfileScreen navigation={navigation} />
-        </View>
-      ) : (
-        <ScrollView
+      <ScrollView
           key={tab}
           style={styles.screen}
           contentContainerStyle={styles.content}
@@ -863,8 +855,7 @@ export default function MechanicDashboardScreen({ navigation }: any) {
               )}
             </>
           ) : null}
-        </ScrollView>
-      )}
+      </ScrollView>
 
       {/* Bottom Tab Bar */}
       <View
@@ -878,7 +869,6 @@ export default function MechanicDashboardScreen({ navigation }: any) {
             ["today", "Today", "today", "today-outline"],
             ["jobs", "Jobs", "clipboard", "clipboard-outline"],
             ["updates", "Updates", "notifications", "notifications-outline"],
-            ["profile", "Profile", "person", "person-outline"],
           ] as const
         ).map(([key, label, activeIcon, idleIcon]) => {
           const active = tab === key;
