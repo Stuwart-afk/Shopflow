@@ -90,6 +90,7 @@ export default function VehiclesScreen({ navigation }: any) {
   return (
     <><ScrollView
       style={styles.container}
+      showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#245FF2" />}
     >
