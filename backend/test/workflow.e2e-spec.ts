@@ -238,9 +238,11 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       await http.get('/directory').set('Authorization',auth('mechanic')).expect(403);
       await http.get('/directory').set('Authorization',auth('customer')).expect(403);
       await http.post('/customers/walk-in').set('Authorization',auth('advisor')).send({...contact,...details,phone:''}).expect(400);
-      const result=await http.post('/customers/walk-in').set('Authorization',auth('advisor')).send({...contact,...details}).expect(201);
+      const result=await http.post('/customers/walk-in').set('Authorization',auth('advisor')).send({...contact,...details,first_name:'Ana',middle_name:'Mae',last_name:'De Leon',suffix:'III',address:'Cebu City',color:'White',fuel_type:'Gasoline',transmission:'CVT',vehicle_type:'Sedan',variant:'G'}).expect(201);
       const {customer,vehicle}=result.body;
       uid.push(customer.user_id);userIds.push(customer.user_id);
+      expect(customer).toMatchObject({first_name:'Ana',last_name:'De Leon',address:'Cebu City',user:{name:'Ana Mae De Leon III'}});
+      expect(vehicle).toMatchObject({color:'White',transmission:'CVT',variant:'G'});
       expect(result.body.activationSent).toBe(true);
       expect(customer.activation_pending).toBe(true);
       const token=send.mock.calls[0][0].text.match(/[a-f0-9]{64}/)?.[0];
@@ -250,6 +252,11 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       await http.post('/auth/reset-password').send({token,password}).expect(401);
       const walkIn=(await app.get(AuthService).login({email:contact.email,password})).access_token;
       await http.post('/directory/customers').set('Authorization',auth('admin')).send(contact).expect(409);
+      const self=()=>http.get('/customers/me').set('Authorization','Bearer '+walkIn).expect(200);
+      expect((await self()).body.data).toMatchObject({last_name:'De Leon',address:'Cebu City',vehicles:[{variant:'G'}]});
+      await http.put('/customers/me').set('Authorization','Bearer '+walkIn).send({first_name:'Ana',last_name:'',name:'Ana'}).expect(400);
+      await http.put('/customers/me').set('Authorization','Bearer '+walkIn).send({first_name:'Ana',last_name:'De Leon',name:'Ana De Leon',address:'Manila'}).expect(200);
+      expect((await self()).body.data).toMatchObject({address:'Manila',user:{name:'Ana De Leon'}});
       const profile='/directory/customers/'+customer.id;
       await http.post(profile+'/invite').set('Authorization',auth('advisor')).expect(400);
       await http.patch(profile).set('Authorization',auth('advisor')).send({name:'Updated Walk In',phone:'09175555555'}).expect(200);
