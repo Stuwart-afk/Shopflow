@@ -103,7 +103,7 @@ export default function ProfileScreen({ navigation }: any) {
 
   if (loading) return <View style={styles.center}><ActivityIndicator color="#245FF2" /></View>;
 
-  return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={[styles.content, isStandaloneTab && { paddingTop: Math.max(insets.top, 18) + 12 }]} keyboardShouldPersistTaps="handled">
+  return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, isStandaloneTab && { paddingTop: Math.max(insets.top, 18) + 12 }]} keyboardShouldPersistTaps="handled">
     <View style={styles.hero}><View style={styles.avatar}><Ionicons name="person" size={32} color="#245FF2" /></View><Text style={styles.name}>{profile?.name || 'User'}</Text><Text style={styles.email}>{profile?.email || ''}</Text></View>
     <View style={styles.card}>
       <View style={styles.cardHeader}><Text style={styles.cardTitle}>Account details</Text><TouchableOpacity hitSlop={8} accessibilityLabel={editing?'Cancel':'View customer information'} onPress={()=>editing?setEditing(false):view(true)}><Text style={styles.edit}>{editing?'Cancel':'View'}</Text></TouchableOpacity></View>
