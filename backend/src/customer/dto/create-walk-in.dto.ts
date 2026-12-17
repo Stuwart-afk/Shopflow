@@ -2,8 +2,6 @@ import { Transform } from 'class-transformer';
 import {
   IsEmail,
   IsInt,
-  IsNotEmpty,
-  IsOptional,
   IsString,
   Matches,
   Max,
@@ -16,22 +14,26 @@ import {
   PH_PLATE_REGEX,
 } from '../../vehicle/plate-number.js';
 
-export class CreateWalkInDto {
+export class ContactDto {
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(120)
   name: string;
 
-  @IsEmail()
-  email: string;
-
-  @IsOptional()
   @IsString()
   @MaxLength(40)
-  phone?: string;
+  @Matches(/^(?=(?:\D*\d){7,15}\D*$)\+?[0-9 ()-]+$/, {
+    message: 'Enter a phone number with 7 to 15 digits.',
+  })
+  phone: string;
+}
 
+export class RegisterContactDto extends ContactDto {
+  @IsEmail() email: string;
+}
+export class CreateWalkInDto extends RegisterContactDto {
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(32)
   @Transform(({ value }) =>
     typeof value === 'string' ? normalizePhPlate(value) : value,
@@ -40,17 +42,17 @@ export class CreateWalkInDto {
   plate_number: string;
 
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(80)
   make: string;
 
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   @MaxLength(80)
   model: string;
 
   @IsInt()
-  @Min(1950)
-  @Max(2035)
+  @Min(1900)
+  @Max(2030)
   year: number;
 }
