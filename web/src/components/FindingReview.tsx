@@ -10,19 +10,27 @@ export default function FindingReview({
   basePath,
   technical = false,
   embedded = false,
+  items,
+  readOnly = false,
   refresh,
 }: {
   job: RepairJob;
   basePath: string;
   technical?: boolean;
   embedded?: boolean;
+  items?: AdditionalFinding[];
+  readOnly?: boolean;
   refresh: () => Promise<void>;
 }) {
-  const findings = (job.additional_findings ?? []).filter(
-    (f) => !technical || f.status === "inspection_required",
-  );
+  const findings =
+    items ??
+    (job.additional_findings ?? []).filter(
+      (f) => !technical || f.status === "inspection_required",
+    );
   if (!findings.length) return null;
-  const busy = findings.some((f) => ["awaiting_customer"].includes(f.status));
+  const busy = (job.additional_findings ?? []).some((f) =>
+    ["awaiting_customer"].includes(f.status),
+  );
   return (
     <section className={embedded ? "mt-3" : "sf-card mt-5 p-5"}>
       <h2 className="font-bold">
@@ -32,6 +40,7 @@ export default function FindingReview({
       {findings.map((f) => (
         <FindingRow
           key={f.id}
+          readOnly={readOnly}
           technical={technical}
           f={f}
           job={job}
@@ -49,13 +58,17 @@ function FindingRow({
   f,
   busy,
   refresh,
-  href,technical,
+  href,
+  technical,
+  readOnly,
 }: {
   job: RepairJob;
   f: AdditionalFinding;
   busy: boolean;
   refresh: () => Promise<void>;
-  href: string;technical:boolean;
+  href: string;
+  technical: boolean;
+  readOnly: boolean;
 }) {
   const [note, setNote] = useState("");
   const [photo, setPhoto] = useState("");
@@ -140,15 +153,39 @@ function FindingRow({
             className="h-auto max-w-full rounded-xl"
           />
         ) : null)}
-      {technical && <div className="space-y-3">
-        <p>Inspect the vehicle before clearing the hold. Verification only permits previously authorized work.</p>
-        <textarea className="w-full rounded-lg border p-3" aria-label="Technical conclusion" placeholder="Document inspection evidence and conclusion" maxLength={600} value={note} onChange={e=>setNote(e.target.value)}/>
-        <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={!note.trim()||saving} onClick={()=>act("verify")}>Verified safe for approved work</button>
-          <button className={button} disabled={!note.trim()||saving} onClick={()=>act("return")}>Keep on hold and return to advisor</button>
+      {technical && (
+        <div className="space-y-3">
+          <p>
+            Inspect the vehicle before clearing the hold. Verification only
+            permits previously authorized work.
+          </p>
+          <textarea
+            className="w-full rounded-lg border p-3"
+            aria-label="Technical conclusion"
+            placeholder="Document inspection evidence and conclusion"
+            maxLength={600}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <button
+              className={button}
+              disabled={!note.trim() || saving}
+              onClick={() => act("verify")}
+            >
+              Verified safe for approved work
+            </button>
+            <button
+              className={button}
+              disabled={!note.trim() || saving}
+              onClick={() => act("return")}
+            >
+              Keep on hold and return to advisor
+            </button>
+          </div>
         </div>
-      </div>}
-      {!technical && open && (
+      )}
+      {!readOnly && !technical && open && (
         <>
           {clearance && (
             <p className="font-semibold text-red-800">
@@ -158,6 +195,7 @@ function FindingRow({
             </p>
           )}
           <textarea
+            aria-label={"Review note for " + f.title}
             value={note}
             maxLength={600}
             onChange={(e) => setNote(e.target.value)}
