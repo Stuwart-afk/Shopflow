@@ -1,5 +1,6 @@
 "use client";
 
+import InspectionPhotos from './InspectionPhotos';
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -69,7 +70,7 @@ function createBlankItem(
       catalog_part_id: itemType === "part" ? "" : undefined,
       source_type: "inspection_finding",
       source_id: finding.id,
-      source_label: `${finding.component}: ${finding.result}`,
+      source_label: `${finding.component}: ${finding.result||finding.description.slice(0,120)}`,
     };
   }
   return {
@@ -481,9 +482,8 @@ export default function CatalogEstimateBuilder({
                             </span>
                           </div>
                           <p className="mt-1.5 text-slate-700">{finding.description}</p>
-                          <div className="mt-1.5 text-slate-600">
-                            <b>Result:</b> {finding.result}
-                          </div>
+                          <InspectionPhotos photos={finding.photos}/>
+                          {finding.result&&<p>Result · {finding.result}</p>}
                           <div className="mt-1 text-slate-600">
                             <b>Recommendation:</b> {finding.recommendation}
                           </div>
@@ -518,7 +518,7 @@ export default function CatalogEstimateBuilder({
                   </div>
                 ) : (
                   <div className="mt-4 rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-500">
-                    No submitted initial inspection findings yet.
+                    {report?.no_issue_note?'No issue found · '+report.no_issue_note:'No submitted initial inspection findings yet.'}
                   </div>
                 )}
               </section>
@@ -1009,7 +1009,7 @@ function CatalogPickerModal({
               >
                 {findings.map((finding) => (
                   <option key={finding.id} value={finding.id}>
-                    {finding.component}: {finding.result}
+                    {finding.component}: {finding.result||finding.description.slice(0,120)}
                   </option>
                 ))}
               </select>
@@ -1294,7 +1294,7 @@ function EstimateLineRow({
                   onUpdate({
                     source_id: event.target.value,
                     source_label: finding
-                      ? `${finding.component}: ${finding.result}`
+                      ? `${finding.component}: ${finding.result||finding.description.slice(0,120)}`
                       : "",
                   });
                 }}
