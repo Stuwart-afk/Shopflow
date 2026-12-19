@@ -126,6 +126,7 @@ export class OperationsService {
           },
           inspection_report: {
             select: {
+              no_issue_note:true,
               id: true,
               status: true,
               submitted_at: true,
@@ -184,7 +185,8 @@ export class OperationsService {
     ]);
     return {
       appointments: appointments.map((a) => bookingState(a)),
-      jobs,
+      jobs:jobs.map(job=>job.inspection_report?.status==='draft'
+        ? {...job,inspection_report:{...job.inspection_report,findings:[],no_issue_note:null}} : job),
       mechanics,
       customers,
     };
