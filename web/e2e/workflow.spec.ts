@@ -452,12 +452,12 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         await passButtons.nth(i).click();
       }
       await inspectorPage
-        .getByRole("button", { name: /Submit pass \/ fail/i })
+        .getByRole("button", { name: /Review report/i })
         .first()
         .click();
       await inspectorPage
         .getByRole("dialog")
-        .getByRole("button", { name: /Submit pass \/ fail/i })
+        .getByRole("button", { name: /Mark ready for pickup/i })
         .click();
       await expect(
         inspectorPage.getByText("Inspection passed; job is ready for pickup."),
