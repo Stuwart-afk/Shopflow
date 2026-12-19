@@ -674,7 +674,8 @@ export default function Directory({ role, kind, id }: Props) {
                           <Link href={link(j)}>
                             {j.job_number} · {date(j.created_at)}
                           </Link>
-                          {j.inspection_report?.findings?.map((f) => (
+                          {j.inspection_report?.status==="submitted"&&j.inspection_report.no_issue_note&&<p>No issue found · {j.inspection_report.no_issue_note}</p>}
+                          {j.inspection_report?.status==="submitted"&&j.inspection_report?.findings?.map((f) => (
                             <p key={f.id}>
                               {f.component} · {f.description} ·{" "}
                               {f.recommendation}
@@ -686,7 +687,7 @@ export default function Directory({ role, kind, id }: Props) {
                               {f.status.replaceAll("_", " ")}
                             </p>
                           ))}
-                          {!j.inspection_report?.findings?.length &&
+                          {!j.inspection_report?.no_issue_note&&!j.inspection_report?.findings?.length &&
                             !j.additional_findings?.length && (
                               <p>No findings recorded.</p>
                             )}
