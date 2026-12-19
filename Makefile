@@ -17,10 +17,6 @@ web:
 api:
 	cd backend && npm run start:dev
 
-mobile:
-	cd mobile && flutter run -d $(DEVICE)
-
-
 # Install dependencies
 install:
 	cd web && npm install
