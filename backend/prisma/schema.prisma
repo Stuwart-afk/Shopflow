@@ -308,6 +308,7 @@ model VehicleDelivery {
 }
 
 model InspectionReport {
+  no_issue_note String?
   id            String    @id @default(uuid())
   repair_job_id String    @unique @map("repair_job_id")
   status        String    @default("draft")
@@ -324,7 +325,17 @@ model InspectionReport {
   @@map("inspection_reports")
 }
 
+model InspectionPhoto {
+  finding_id String
+  position Int
+  uri String
+  finding InspectionFinding @relation(fields:[finding_id],references:[id],onDelete:Cascade)
+  @@id([finding_id,position])
+  @@map("inspection_photos")
+}
+
 model InspectionFinding {
+  photos InspectionPhoto[]
   id                   String   @id @default(uuid())
   inspection_report_id String   @map("inspection_report_id")
   component            String
@@ -369,7 +380,17 @@ model QualityInspectionAttempt {
   @@map("quality_inspection_attempts")
 }
 
+model QualityCheckPhoto {
+  check_id String
+  position Int
+  uri String
+  check QualityInspectionCheck @relation(fields:[check_id],references:[id],onDelete:Cascade)
+  @@id([check_id,position])
+  @@map("quality_check_photos")
+}
+
 model QualityInspectionCheck {
+  photos QualityCheckPhoto[]
   id                        String    @id @default(uuid())
   attempt_id                String    @map("attempt_id")
   estimate_revision_item_id String?   @map("estimate_revision_item_id")
