@@ -1,3 +1,4 @@
+import {inspectionBody} from '../src/repair-job/inspection-body.js';
 import {AuthService} from '../src/auth/auth.service.js';
 import {MailService} from '../src/notification/mail.service.js';
 import sharp from "sharp";
@@ -49,6 +50,8 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    app.use('/repair-jobs/:id/inspection-report',inspectionBody);
+    app.use('/repair-jobs/:id/quality-inspections/:attemptId',inspectionBody);
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, transform: true }),
     );
@@ -418,27 +421,100 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ inspector_id: inspectorId })
       .expect(200);
 
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/inspection-report`)
-      .set('Authorization', `Bearer ${tokens.inspector}`)
+    const endpoint = '/repair-jobs/' + jobId + '/inspection-report';
+    const http = request(app.getHttpServer());
+    const inspector = 'Bearer ' + tokens.inspector;
+    const advisor = 'Bearer ' + tokens.advisor;
+    const image =
+      'data:image/jpeg;base64,' +
+      (
+        await sharp({
+          create: {
+            width: 640,
+            height: 640,
+            channels: 3,
+            background:'white',
+            noise: { type: 'gaussian', mean: 120, sigma: 40 },
+          },
+        })
+          .jpeg()
+          .toBuffer()
+      ).toString('base64');
+    expect(image.length).toBeGreaterThan(102400);
+    const finding = {
+      component: 'Brake pads',
+      description: 'Front pads worn to 2mm',
+      severity: 'high',
+      recommendation: 'Replace front brake pads',
+      source: 'requested_service',
+      photos: [image],
+    };
+    const draft = await http
+      .post(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [finding] })
+      .expect(201);
+    await http.get(endpoint).set('Authorization', advisor).expect(403);
+    const staffList = await http
+      .get('/repair-jobs')
+      .set('Authorization', advisor)
+      .expect(200);
+    expect(
+      staffList.body.find((j: any) => j.id === jobId).inspection_report
+        .findings,
+    ).toEqual([]);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({
+        findings: [{ ...finding, photos: [image, image, image, image] }],
+      })
+      .expect(400);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [{ ...finding, photos: ['bad'] }] })
+      .expect(400);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [finding], no_issue_note: 'None' })
+      .expect(400);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
       .send({
         findings: [
-          {
-            component: 'Brake pads',
-            description: 'Front pads worn to 2mm',
-            result: 'attention_needed',
-            severity: 'high',
-            recommendation: 'Replace front brake pads',
-            source: 'requested_service',
-          },
+          { ...finding, id: draft.body.findings[0].id, photos: [image, image] },
         ],
+        updated_at: draft.body.updated_at,
       })
+      .expect(200);
+    const textOnly = { ...finding, photos: undefined };
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [{ ...textOnly, id: draft.body.findings[0].id }] })
+      .expect(200);
+    await http
+      .post(endpoint + '/submit')
+      .set('Authorization', inspector)
+      .send({ updated_at: 'stale' })
+      .expect(409);
+    await http
+      .post(endpoint + '/submit')
+      .set('Authorization', inspector)
       .expect(201);
-
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/inspection-report/submit`)
-      .set('Authorization', `Bearer ${tokens.inspector}`)
-      .expect(201);
+    const reviewed = await http
+      .get(endpoint)
+      .set('Authorization', advisor)
+      .expect(200);
+    expect(reviewed.body.findings[0].photos).toHaveLength(2);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [] })
+      .expect(400);
 
     // Advisor sends Estimate Rev 1
     await request(app.getHttpServer())
@@ -547,11 +623,39 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ status: 'in_progress', reason: 'Advisor should be blocked' })
       .expect(403);
 
+    // A failed attempt stays locked and a new attempt checks the entire approved scope.
+    const qc='/repair-jobs/'+jobId+'/quality-inspections';
+    const firstQc=(await http.post(qc+'/start').set('Authorization',inspector).expect(201)).body;
+    const draftUrl=qc+'/'+firstQc.id;
+    const failedId=firstQc.checklist_items[0].id;
+    const photoUrl=qc+'/evidence/'+failedId;
+    const qcSave=(entry:object)=>http.patch(draftUrl).set('Authorization',inspector).send({checklist_items:[{id:failedId,...entry}]});
+    await http.post(draftUrl+'/submit').set('Authorization',inspector).expect(400);
+    await qcSave({result:'fail',photos:[image,image,image,image]}).expect(400);
+    await qcSave({result:'pass',photos:[image]}).expect(400);
+    await qcSave({result:'fail',photos:['invalid']}).expect(400);
+    await qcSave({result:'fail',failure_reason:'bad',photos:[image]}).expect(200);
+    await http.get(photoUrl).set('Authorization',advisor).expect(404);
+    await http.post(draftUrl+'/submit').set('Authorization',inspector).expect(400);
+    const cleared=await qcSave({result:'pass'}).expect(200);
+    expect(cleared.body.checklist_items.find((c:any)=>c.id===failedId).photos).toEqual([]);
+    const failing=firstQc.checklist_items.map((c:any,i:number)=>i?{id:c.id,result:'pass'}:{id:c.id,result:'fail',failure_reason:'Brake squeak persists at low speed.',photos:[image,image,image]});
+    await http.patch(draftUrl).set('Authorization',inspector).send({checklist_items:failing}).expect(200);
+    await http.post(draftUrl+'/submit').set('Authorization',inspector).send({updated_at:firstQc.updated_at}).expect(409);
+    const returned=await http.post(draftUrl+'/submit').set('Authorization',inspector).expect(201);
+    expect(returned.body.outcome).toBe('failed');
+    await http.get(photoUrl).set('Authorization','Bearer '+tokens.customer).expect(403);
+    expect((await http.get(photoUrl).set('Authorization','Bearer '+tokens.mechanic).expect(200)).body).toHaveLength(3);
+    await qcSave({result:'pass'}).expect(400);
+    await http.patch('/repair-jobs/'+jobId+'/status').set('Authorization','Bearer '+tokens.mechanic).send({status:'completed_for_quality_check',work_performed:'Corrected the brake squeak and repeated the road test.'}).expect(200);
     // Inspector starts & passes Final QC
     const qcStart = await request(app.getHttpServer())
       .post(`/repair-jobs/${jobId}/quality-inspections/start`)
       .set('Authorization', `Bearer ${tokens.inspector}`)
       .expect(201);
+    expect(qcStart.body.attempt_number).toBe(2);
+    expect(qcStart.body.checklist_items.map((c:any)=>c.estimate_revision_item_id).sort()).toEqual(firstQc.checklist_items.map((c:any)=>c.estimate_revision_item_id).sort());
+    expect(qcStart.body.checklist_items.every((c:any)=>!c.result&&!c.photos.length)).toBe(true);
     const attemptId = qcStart.body.id as string;
     const checkItems = (qcStart.body.checklist_items || []).map((c: any) => ({
       id: c.id,
@@ -631,27 +735,13 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ inspector_id: inspectorId })
       .expect(200);
 
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/inspection-report`)
-      .set('Authorization', `Bearer ${tokens.inspector}`)
-      .send({
-        findings: [
-          {
-            component: 'Suspension',
-            description: 'Stabilizer link worn',
-            result: 'attention_needed',
-            severity: 'medium',
-            recommendation: 'Replace stabilizer link',
-            source: 'requested_service',
-          },
-        ],
-      })
-      .expect(201);
-
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/inspection-report/submit`)
-      .set('Authorization', `Bearer ${tokens.inspector}`)
-      .expect(201);
+    const endpoint='/repair-jobs/'+jobId+'/inspection-report';
+    await request(app.getHttpServer()).post(endpoint).set('Authorization','Bearer '+tokens.inspector).send({findings:[]}).expect(201);
+    await request(app.getHttpServer()).post(endpoint+'/submit').set('Authorization','Bearer '+tokens.inspector).expect(400);
+    await request(app.getHttpServer()).patch(endpoint).set('Authorization','Bearer '+tokens.inspector).send({findings:[],no_issue_note:'Checked suspension. No problem reproduced.'}).expect(200);
+    await request(app.getHttpServer()).post(endpoint+'/submit').set('Authorization','Bearer '+tokens.inspector).expect(201);
+    const reviewed=await request(app.getHttpServer()).get(endpoint).set('Authorization','Bearer '+tokens.advisor).expect(200);
+    expect(reviewed.body.no_issue_note).toContain('Checked suspension');
 
     // Send Statement #1 (Initial Estimate: 1 item approved, 1 item deferred)
     const stmt1Res = await request(app.getHttpServer())
@@ -808,6 +898,9 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
         await status("in_progress").expect(200);
         expect((await jobView()).body.completion_source).toBe("review");
         await request(server).patch(url+"/completion-estimate").set("Authorization",auth("advisor")).send({proposalId:revised.body.id,decision:"confirm"}).expect(200);
+        const reviewedId=url.split('/').pop();
+        const records=await request(server).get('/repair-jobs').query({reviewJob:reviewedId}).set('Authorization',auth('advisor')).expect(200);
+        expect(records.body.find((r:any)=>r.id===reviewedId).review_history).toEqual(expect.arrayContaining([expect.objectContaining({action:'completion_confirmed'})]));
         expect((await jobView()).body.estimated_completion_at).toBe(revised.body.at);
         await request(server).patch(url+"/status").set("Authorization",auth("mechanic"))
         .send({status:"completed_for_quality_check",work_performed:"All original repairs completed and verified."}).expect(400);
