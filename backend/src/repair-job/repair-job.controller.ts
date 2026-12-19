@@ -48,8 +48,8 @@ export class RepairJobController {
   }
   @Get()
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
-  listForStaff(@Req() req: any,@Query('customer') customer?:string) {
-    return this.jobs.listForStaff(req.user.userId,customer);
+  listForStaff(@Req() req: any,@Query('customer') customer?:string,@Query('reviewJob') reviewJob?:string) {
+    return this.jobs.listForStaff(req.user.userId,customer,reviewJob);
   }
   @Post(':id/findings')
   @Roles(Role.MECHANIC)
@@ -218,8 +218,13 @@ export class RepairJobController {
   }
   @Post(':id/inspection-report/submit')
   @Roles(Role.VEHICLE_INSPECTOR)
-  submitInspectionReport(@Req() req: any, @Param('id') id: string) {
-    return this.jobs.submitInspectionReport(req.user.userId, id);
+  submitInspectionReport(@Req() req: any, @Param('id') id: string,@Body('updated_at') version?:string) {
+    return this.jobs.submitInspectionReport(req.user.userId, id,version);
+  }
+  @Get(':id/quality-inspections/evidence/:checkId')
+  @Roles(Role.MECHANIC, Role.ADMIN, Role.SERVICE_ADVISOR)
+  getQcEvidence(@Req() req:any,@Param('id') id:string,@Param('checkId') checkId:string){
+    return this.jobs.getQcEvidence(req.user.userId,req.user.role,id,checkId);
   }
   @Get(':id/quality-inspections')
   @Roles(Role.VEHICLE_INSPECTOR)
@@ -267,8 +272,9 @@ export class RepairJobController {
     @Req() req: any,
     @Param('id') id: string,
     @Param('attemptId') attemptId: string,
+    @Body('updated_at') version?:string,
   ) {
-    return this.jobs.submitQualityInspection(req.user.userId, id, attemptId);
+    return this.jobs.submitQualityInspection(req.user.userId, id, attemptId,version);
   }
   @Patch(':id/assign')
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
