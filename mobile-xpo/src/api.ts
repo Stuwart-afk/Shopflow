@@ -270,13 +270,19 @@ export const api = {
     );
     return response.data;
   },
-  async submitInspectionReport(id: string) {
+  async saveInitial(id:string,existing:boolean,payload:unknown){
+    return (await client.request({method:existing?'PATCH':'POST',url:'/repair-jobs/'+id+'/inspection-report',data:payload,headers:await authHeaders(),timeout:45000})).data;
+  },
+  async submitInspectionReport(id: string,updated_at?:string) {
     const response = await client.post(
       `/repair-jobs/${id}/inspection-report/submit`,
-      {},
+      {updated_at},
       { headers: await authHeaders() },
     );
     return response.data;
+  },
+  async qcPhotos(job:string,id:string):Promise<{uri:string}[]>{
+    return (await client.get('/repair-jobs/'+job+'/quality-inspections/evidence/'+id)).data;
   },
   async getQualityInspectionContext(id: string) {
     const response = await client.get(
@@ -299,19 +305,21 @@ export const api = {
     id: string,
     attemptId: string,
     payload: {
+      updated_at?:string;
       notes?: string;
       checklist_items?: {
         id: string;
         result?: "pass" | "fail";
         notes?: string;
         failure_reason?: string | null;
+        photos?:string[];
       }[];
     },
   ) {
     const response = await client.patch(
       `/repair-jobs/${id}/quality-inspections/${attemptId}`,
       payload,
-      { headers: await authHeaders() },
+      {timeout:45000, headers: await authHeaders() },
     );
     return response.data;
   },
@@ -328,10 +336,10 @@ export const api = {
     );
     return response.data;
   },
-  async submitQualityInspection(id: string, attemptId: string) {
+  async submitQualityInspection(id: string, attemptId: string,updated_at?:string) {
     const response = await client.post(
       `/repair-jobs/${id}/quality-inspections/${attemptId}/submit`,
-      {},
+      {updated_at},
       { headers: await authHeaders() },
     );
     return response.data;
