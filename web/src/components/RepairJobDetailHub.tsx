@@ -1,8 +1,9 @@
 "use client";
 
 import VehiclePhoto from "./VehiclePhoto";
-import FindingReview from "./FindingReview";
-import CompletionEstimate from "./CompletionEstimate";
+import {QcEvidence} from './InspectionPhotos';
+import {Attention, ReviewTimeline, FinishSummary} from "./JobReviews";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
@@ -63,7 +64,7 @@ export default function RepairJobDetailHub({
     try {
       const [workspace, jobList, inspectorList] = await Promise.all([
         staffApi.staffWorkspace(),
-        staffApi.repairJobs(),
+        staffApi.repairJobs(jobId),
         staffApi.inspectors(),
       ]);
       const wsJob = (workspace.jobs || []).find((entry) => entry.id === jobId);
@@ -78,6 +79,7 @@ export default function RepairJobDetailHub({
         ...baseJob,
         ...(fullJob || {}),
         ...(wsJob || {}),
+        quality_inspections:fullJob?.quality_inspections??wsJob?.quality_inspections,
         vehicle:fullJob?.vehicle??wsJob?.vehicle,
         additional_findings:fullJob?.additional_findings,
         completion_source:fullJob?.completion_source??wsJob?.completion_source,
@@ -329,11 +331,7 @@ export default function RepairJobDetailHub({
                       {job.appointment?.service?.name || "Service"}
                     </b>
                   </p>
-                  <CompletionEstimate
-                    key={job.id + (job.completion_proposal?.id ?? "")}
-                    job={job}
-                    refresh={() => load(true)}
-                  />
+                  <FinishSummary job={job}/>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
@@ -352,7 +350,7 @@ export default function RepairJobDetailHub({
                       Check in vehicle
                     </button>
                   )}
-                  {["received", "inspection", "on_hold"].includes(job.status) &&
+                  {["received", "inspection"].includes(job.status) &&
                     (!canPrepareOrReviseEstimate ? (
                       <span
                         title={
@@ -444,9 +442,9 @@ export default function RepairJobDetailHub({
               </div>
             </section>
 
-            <FindingReview job={job} basePath={basePath} refresh={()=>load(true)} />
-            <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(300px,0.75fr)]">
-              <div className="space-y-5">
+
+            <div className="mt-6 grid items-start gap-5 xl:grid-rows-[auto_1fr] xl:grid-cols-[minmax(0,1.55fr)_minmax(300px,0.75fr)]">
+              <div className="min-w-0 space-y-5 xl:col-start-1 xl:row-start-1 xl:row-span-2">
                 <div className="flex flex-wrap gap-2">
                   {(
                     [
@@ -577,7 +575,7 @@ export default function RepairJobDetailHub({
                       )}
                     </div>
 
-                    {job.inspection_report?.findings?.length ? (
+                    {job.inspection_report?.no_issue_note && job.inspection_report.status==="submitted"? <p>No issue found · {job.inspection_report.no_issue_note}</p>:job.inspection_report?.status==="submitted"&&job.inspection_report?.findings?.length ? (
                       <div className="space-y-3">
                         <div className="flex items-center justify-between text-xs text-slate-500">
                           <span>
@@ -607,10 +605,10 @@ export default function RepairJobDetailHub({
                             </div>
                             <p className="mt-2 text-slate-700">{finding.description}</p>
                             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                              <div>
+                              {finding.result&&<div>
                                 <span className="font-bold text-slate-500">Result:</span>{" "}
                                 {finding.result}
-                              </div>
+                              </div>}
                               <div>
                                 <span className="font-bold text-slate-500">Recommendation:</span>{" "}
                                 {finding.recommendation}
@@ -1151,6 +1149,7 @@ export default function RepairJobDetailHub({
                                     {check.result ? statusLabel(check.result) : "Pending"}
                                   </span>
                                 </div>
+                                {!!check._count?.photos&&latestQc.status==='submitted'&&<QcEvidence job={job.id} id={check.id}/>}
                                 {check.failure_reason && (
                                   <p className="mt-1.5 text-red-700">
                                     {check.failure_reason}
@@ -1197,7 +1196,8 @@ export default function RepairJobDetailHub({
                 )}
               </div>
 
-              <aside className="space-y-4">
+              <Attention key={job.id} job={job} basePath={basePath} refresh={()=>load(true)} />
+              <aside className="min-w-0 space-y-4 xl:col-start-2">
                 <div className="sf-card p-5 text-xs">
                   <div className="sf-kicker">Vehicle & customer</div>
                   <div className="mt-3 space-y-2.5">
@@ -1250,23 +1250,7 @@ export default function RepairJobDetailHub({
                   <summary className="cursor-pointer font-semibold">Workshop notes and earlier messages ({job.notes.length})</summary>
                   {job.notes.map(n=><div key={n.id} className="mt-3 break-words"><b>{n.author?.name || "Workshop"}</b> - {new Date(n.created_at).toLocaleString()}<p>{n.note}</p></div>)}
                 </details>}
-                {(job.status_history?.length ?? 0) > 0 && (
-                  <div className="sf-card p-5 text-xs">
-                    <div className="sf-kicker">Workflow timeline</div>
-                    <div className="mt-3 space-y-3 border-l-2 border-blue-200 pl-3.5">
-                      {(job.status_history || []).map((entry) => (
-                        <div key={entry.id}>
-                          <div className="font-bold text-slate-900">
-                            {statusLabel(entry.new_status)}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            {new Date(entry.changed_at).toLocaleString()}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <ReviewTimeline job={job} basePath={basePath} refresh={()=>load(true)} />
               </aside>
             </div>
           </>
