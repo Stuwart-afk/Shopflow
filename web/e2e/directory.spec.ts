@@ -10,6 +10,7 @@ test.beforeEach(async({page})=>{
   const job={id:"j1",job_number:"SF-2026-0002",vehicle_id:"v2",vehicle:cars[1],status:"inspection",created_at:"2026-12-17",odometer_reading:35781,estimate:{revisions:[{id:"r1",revision_number:1,total_amount:1500,items:[{id:"e1",description:"Wheel alignment",quantity:1,unit_price:1500,decision:"deferred"}]}]}};
   await page.route("**/*",async route=>{
     const url=new URL(route.request().url());
+    if(url.pathname==="/admin/requests")return route.fulfill({json:{Customers:1,Vehicles:0}});
     if(!/^\/(directory|services|realtime|repair-jobs|appointments|chat|notifications|customers)(\/|$)/.test(url.pathname))return route.continue();
     const data=url.pathname==="/appointments/availability"?{date:url.searchParams.get("date"),slots:[],isClosed:false,closedReason:null}:url.pathname==="/directory"?records:url.pathname==="/repair-jobs"?[job]:url.pathname==="/services"?[{id:"s1",name:"Initial inspection",estimated_duration_minutes:60,is_active:true}]:[];
     await route.fulfill({json:data});
