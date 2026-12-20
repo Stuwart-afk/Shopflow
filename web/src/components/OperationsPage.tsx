@@ -56,6 +56,96 @@ const qcStages = [
   ["ready_for_pickup", "Ready for pickup"],
   ["delivered", "Delivered"],
 ];
+const jobFilters = {
+  active: "All active",
+  tasks: "Needs attention",
+  hold: "On hold",
+  late: "Overdue",
+  unassigned: "Awaiting assignment",
+  history: "History",
+} as const;
+type JobScope = keyof typeof jobFilters;
+const scopes = Object.keys(jobFilters) as JobScope[];
+const emptyLabels: Record<JobScope, string> = {
+  active: "No active repair jobs",
+  tasks: "No jobs need attention",
+  hold: "No jobs on hold",
+  late: "No overdue repairs",
+  unassigned: "No approved jobs awaiting assignment",
+  history: "No repair history yet",
+};
+function groupJobs(jobs: RepairJob[], search: string, now: number) {
+  const groups: Record<JobScope, RepairJob[]> = {
+    active: [],
+    tasks: [],
+    hold: [],
+    late: [],
+    unassigned: [],
+    history: [],
+  };
+  const q = search.trim().toLowerCase();
+  for (const j of jobs) {
+    if (
+      q &&
+      ![
+        j.job_number,
+        j.vehicle?.make,
+        j.vehicle?.model,
+        j.vehicle?.plate_number,
+        j.appointment?.customer?.user?.name,
+        j.assigned_mechanic?.name,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    )
+      continue;
+    if (closed(j)) {
+      groups.history.push(j);
+      continue;
+    }
+    groups.active.push(j);
+    if (tasks(j, now).length) groups.tasks.push(j);
+    if (j.status === "on_hold") groups.hold.push(j);
+    if (late(j, now)) groups.late.push(j);
+    if (assignable(j)) groups.unassigned.push(j);
+  }
+  return groups;
+}
+function emptyJobMessage(
+  scope: JobScope,
+  stage: string,
+  searching: boolean,
+  hasHistory: boolean,
+) {
+  if (searching)
+    return {
+      heading: "No matching repair jobs",
+      detail:
+        scope !== "history" && hasHistory
+          ? "Matching jobs are in History."
+          : "Try another job number, plate or name, or clear the filters.",
+    };
+  if (stage)
+    return {
+      heading: "No jobs in this stage",
+      detail: "Choose All active to see the other stages.",
+    };
+  const heading = emptyLabels[scope];
+  if (scope === "active")
+    return {
+      heading,
+      detail: hasHistory
+        ? "Delivered and cancelled jobs are in History."
+        : "Create a repair job from an appointment to see it here.",
+    };
+  if (scope === "history")
+    return {
+      heading,
+      detail: "Delivered and cancelled jobs will appear here.",
+    };
+  return { heading, detail: "Check All active for other workshop jobs." };
+}
 const historyLanes = [
   { key: "delivered", title: "Delivered", statuses: ["delivered"] },
   { key: "cancelled", title: "Cancelled", statuses: ["cancelled"] },
@@ -97,7 +187,7 @@ export default function OperationsPage({
   const [error, setError] = useState("");
   const [jobViewMode, setJobViewMode] = useState<"board" | "table">("board");
   const [jobSearch, setJobSearch] = useState("");
-  const [scope, setScope] = useState("active");
+  const [scope, setScope] = useState<JobScope>("active");
   const [stage, setStage] = useState("");
   const now = useReviewClock();
   const [qcTab, selectQc] = useState("active");
@@ -186,9 +276,7 @@ export default function OperationsPage({
       if (!silent) setLoading(true);
       setError("");
       try {
-        const fresh = await staffApi.staffWorkspace(
-          kind,
-        );
+        const fresh = await staffApi.staffWorkspace(kind);
         if (kind === "estimates" && role === "advisor")
           setDrafts(fresh.jobs.filter((j) => !!readDraft(j)).map((j) => j.id));
         setData(fresh);
@@ -365,6 +453,27 @@ export default function OperationsPage({
     });
   }, [data.customers, data.jobs, directorySearch, kind, listFilter, listSort]);
 
+  const groups = useMemo(
+    () => groupJobs(kind === "jobs" ? data.jobs : [], jobSearch, now),
+    [kind, data.jobs, jobSearch, now],
+  );
+  const searching = Boolean(jobSearch.trim());
+  const hasHistory = groups.history.length > 0;
+  const emptyMessage = emptyJobMessage(scope, stage, searching, hasHistory);
+  const allActive = scope === "active" && !stage && !searching;
+  const showHistory =
+    hasHistory && scope !== "history" && (searching || allActive);
+  function changeScope(key: JobScope, clear = false) {
+    setScope(key);
+    setStage("");
+    setJobPage(1);
+    if (clear) setJobSearch("");
+    if (stage) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("stage");
+      window.history.replaceState(null, "", url);
+    }
+  }
   const jobRows = useMemo(() => {
     if (kind === "quality") {
       const q = listSearch.trim().toLowerCase();
@@ -401,33 +510,12 @@ export default function OperationsPage({
         );
       });
     }
-    if (kind === "jobs") {
-      const q = jobSearch.trim().toLowerCase();
-      return (data.jobs || []).filter((j) => {
-        if (closed(j) !== (scope === "history")) return false;
-        if (stage && j.status !== stage) return false;
-        if (scope === "tasks" && !tasks(j, now).length) return false;
-        if (scope === "hold" && j.status !== "on_hold") return false;
-        if (scope === "late" && !late(j, now)) return false;
-        if (scope === "unassigned" && !assignable(j)) return false;
-        if (!q) return true;
-        const text =
-          `${j.job_number || ""} ${j.vehicle?.make || ""} ${j.vehicle?.model || ""} ${j.vehicle?.plate_number || ""} ${j.appointment?.customer?.user?.name || ""} ${j.assigned_mechanic?.name || ""}`.toLowerCase();
-        return text.includes(q);
-      });
-    }
+    if (kind === "jobs")
+      return stage
+        ? groups[scope].filter((j) => j.status === stage)
+        : groups[scope];
     return data.jobs || [];
-  }, [
-    data.jobs,
-    kind,
-    jobSearch,
-    scope,
-    stage,
-    now,
-    qcTab,
-    listSearch,
-    listSort,
-  ]);
+  }, [data.jobs, kind, groups, scope, stage, qcTab, listSearch, listSort]);
 
   const activeRowsCount =
     kind === "appointments"
@@ -613,95 +701,144 @@ export default function OperationsPage({
 
         {kind === "jobs" && (
           <>
-            <section className="sf-card mt-6 flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="flex flex-wrap items-center gap-3 flex-1">
+            <section
+              aria-label="Repair job controls"
+              className="sf-card mt-5 space-y-3 p-3 sm:p-4"
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <input
+                  type="search"
+                  aria-label="Search repair jobs"
                   value={jobSearch}
                   onChange={(e) => {
                     setJobSearch(e.target.value);
                     setJobPage(1);
                   }}
                   placeholder="Search job #, plate, vehicle, customer, mechanic..."
-                  className="sf-input min-w-[230px] flex-1 p-2.5 text-sm"
+                  className="sf-input min-w-0 w-full sm:max-w-xl px-3 py-2.5 text-sm"
                 />
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    ["active", "All active"],
-                    ["tasks", "Needs attention"],
-                    ["hold", "On hold"],
-                    ["late", "Overdue"],
-                    ["unassigned", "Awaiting assignment"],
-                    ["history", "History"],
-                  ].map(([key, label]) => (
+                <div
+                  role="group"
+                  aria-label="Display mode"
+                  className="flex shrink-0 rounded-xl bg-slate-100 p-1 text-xs font-bold"
+                >
+                  {(["board", "table"] as const).map((mode) => (
                     <button
-                      key={key}
-                      aria-pressed={!stage && scope === key}
+                      type="button"
+                      key={mode}
+                      aria-pressed={jobViewMode === mode}
                       onClick={() => {
-                        setScope(key);
-                        setStage("");
+                        setJobViewMode(mode);
                         setJobPage(1);
                       }}
-                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold aria-pressed:border-blue-600 aria-pressed:bg-blue-600 aria-pressed:text-white"
+                      className="flex-1 whitespace-nowrap rounded-lg px-3 sm:px-4 py-2.5 text-slate-600 aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm"
                     >
-                      {label}
+                      {mode === "board" ? "Board view" : "List view"}
                     </button>
                   ))}
-                  {stage && (
-                    <button
-                      onClick={() => setStage("")}
-                      className="rounded-lg bg-blue-100 p-2 text-xs"
-                    >
-                      {statusLabel(stage)} ×
-                    </button>
-                  )}
                 </div>
               </div>
-              <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setJobViewMode("board");
-                    setJobPage(1);
-                  }}
-                  className={`rounded-lg px-3.5 py-1.5 ${
-                    jobViewMode === "board"
-                      ? "bg-white text-blue-600 shadow-xs"
-                      : "text-slate-600"
-                  }`}
-                >
-                  Board view
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setJobViewMode("table");
-                    setJobPage(1);
-                  }}
-                  className={`rounded-lg px-3.5 py-1.5 ${
-                    jobViewMode === "table"
-                      ? "bg-white text-blue-600 shadow-xs"
-                      : "text-slate-600"
-                  }`}
-                >
-                  List view
-                </button>
+              <div
+                role="group"
+                aria-label="Filter repair jobs"
+                className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
+              >
+                {scopes.map((key) => (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-label={jobFilters[key]}
+                    aria-describedby={`job-count-${key}`}
+                    aria-pressed={!stage && scope === key}
+                    onClick={() => changeScope(key)}
+                    className="group flex min-h-11 items-center justify-between gap-2 rounded-xl border border-slate-200 px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-blue-400 aria-pressed:border-blue-600 aria-pressed:bg-blue-600 aria-pressed:text-white sm:px-3"
+                  >
+                    {jobFilters[key]}
+                    <span
+                      id={`job-count-${key}`}
+                      className="min-w-5 rounded-full bg-slate-100 px-1.5 py-0.5 text-center tabular-nums group-aria-pressed:bg-white/20"
+                    >
+                      {loading ? "…" : groups[key].length}
+                    </span>
+                  </button>
+                ))}
+                {stage && (
+                  <button
+                    onClick={() => changeScope("active")}
+                    className="rounded-xl bg-blue-100 px-3 py-2 text-xs font-semibold text-blue-800"
+                  >
+                    {statusLabel(stage)} ×
+                  </button>
+                )}
               </div>
             </section>
-
-            {jobViewMode === "board" ? (
-              <section className="mt-6 overflow-x-auto pb-2">
+            {loading && !data.jobs.length && (
+              <p role="status" className="mt-5 text-sm text-slate-600">
+                Loading repair jobs…
+              </p>
+            )}
+            {!loading && !error && !jobRows.length && (
+              <section
+                role="status"
+                className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-blue-100 bg-blue-50 p-4 sm:p-5"
+              >
+                <div className="mr-auto min-w-0">
+                  <h2 className="font-bold text-slate-900">
+                    {emptyMessage.heading}
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {emptyMessage.detail}
+                  </p>
+                </div>
+                {searching && (
+                  <button
+                    className="rounded-xl bg-white px-4 py-3 text-sm font-bold text-blue-700"
+                    onClick={() =>
+                      changeScope(
+                        scope === "history" ? "history" : "active",
+                        true,
+                      )
+                    }
+                  >
+                    Clear filters
+                  </button>
+                )}
+                {showHistory && (
+                  <button
+                    className="sf-primary px-4 py-3 rounded-xl text-sm font-bold"
+                    onClick={() => changeScope("history")}
+                  >
+                    View history
+                  </button>
+                )}
+                {!searching && !allActive && (
+                  <button
+                    className="sf-primary px-4 py-3 rounded-xl text-sm font-bold"
+                    onClick={() => changeScope("active")}
+                  >
+                    View all active
+                  </button>
+                )}
+                {allActive && !hasHistory && (
+                  <Link
+                    className="sf-primary px-4 py-3 rounded-xl text-sm font-bold"
+                    href={basePath + "/appointments"}
+                  >
+                    View appointments
+                  </Link>
+                )}
+              </section>
+            )}
+            {jobViewMode === "board" &&
+            (jobRows.length > 0 || (!loading && !error && allActive)) ? (
+              <section aria-label="Repair stages" className="mt-4 pb-2">
                 <div
                   className={
                     scope === "history"
-                      ? "grid gap-4 sm:grid-cols-2"
-                      : "grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3 min-[1500px]:grid-cols-4"
+                      ? "grid grid-cols-1 gap-4 sm:grid-cols-2"
+                      : "grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 min-[1500px]:grid-cols-4"
                   }
                 >
-                  {!loading && !jobRows.length && (
-                    <p className="text-sm text-slate-600">
-                      No jobs match this view.
-                    </p>
-                  )}
                   {(scope === "history" ? historyLanes : BOARD_LANES).map(
                     (lane) => {
                       const laneJobs = jobRows.filter((j) =>
@@ -709,15 +846,13 @@ export default function OperationsPage({
                       );
                       if (
                         !laneJobs.length &&
-                        (stage ||
-                          (scope !== "active" && scope !== "history") ||
-                          jobSearch)
+                        (stage || scope !== "active" || searching)
                       )
                         return null;
                       return (
                         <div
                           key={lane.key}
-                          className="flex flex-col rounded-2xl border border-slate-200 bg-slate-50/80 p-3"
+                          className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-slate-50/80 p-3"
                         >
                           <div className="mb-3 flex items-center justify-between px-1">
                             <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
@@ -729,7 +864,7 @@ export default function OperationsPage({
                           </div>
                           <div className="space-y-2.5">
                             {laneJobs.length === 0 ? (
-                              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+                              <div className="rounded-xl border border-dashed border-slate-200 bg-white/60 p-3 text-center text-xs text-slate-500">
                                 No jobs
                               </div>
                             ) : (
@@ -960,7 +1095,8 @@ export default function OperationsPage({
           </section>
         )}
 
-        {(kind !== "jobs" || jobViewMode === "table") && (
+        {(kind !== "jobs" ||
+          (jobViewMode === "table" && jobRows.length > 0)) && (
           <section className="sf-card mt-6 overflow-x-auto">
             <div className="min-w-0">
               {kind === "appointments" && (
@@ -1187,235 +1323,228 @@ export default function OperationsPage({
                     <span>STATUS</span>
                     <span>PRIMARY ACTION</span>
                   </div>
-                  {kind === "jobs" && jobRows.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-slate-500">
-                      No repair jobs match your current search or filters.
-                    </div>
-                  ) : (
-                    (kind === "estimates"
-                      ? visibleEstimateRows
-                      : kind === "jobs"
-                        ? jobRows.slice(
-                            (Math.min(
-                              jobPage,
-                              Math.max(
-                                1,
-                                Math.ceil(jobRows.length / jobPageSize),
-                              ),
-                            ) -
-                              1) *
-                              jobPageSize,
-                            Math.min(
-                              jobPage,
-                              Math.max(
-                                1,
-                                Math.ceil(jobRows.length / jobPageSize),
-                              ),
-                            ) * jobPageSize,
-                          )
-                        : sliceList(jobRows)
-                    ).map((j) => {
-                      const hasSafetyConcern =
-                        j.inspection_report?.findings?.some((f) =>
-                          ["high", "critical"].includes(f.severity),
-                        );
-                      const qc = j.quality_inspections?.[0];
-                      return (
-                        <div
-                          key={j.id}
-                          className="grid grid-cols-1 items-center gap-3 border-t border-slate-100 px-5 py-4 text-xs md:grid-cols-[135px_1.4fr_1.1fr_150px_230px]"
-                        >
-                          <div>
-                            <Link
-                              href={`${basePath}/repair-jobs/${j.id}`}
-                              className="font-mono font-bold text-blue-600 hover:underline"
-                            >
-                              {j.job_number}
-                            </Link>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <VehiclePhoto
-                              vehicle={j.vehicle}
-                              size={40}
-                              className="shrink-0"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <b className="block truncate text-slate-900">
-                                {j.vehicle?.make} {j.vehicle?.model}
-                              </b>
-                              <small className="block truncate text-slate-500">
-                                {j.appointment?.customer?.user?.name} ·{" "}
-                                <span className="font-mono">
-                                  {j.vehicle?.plate_number}
-                                </span>
-                              </small>
-                            </div>
-                          </div>
-
-                          <div>
-                            {kind === "estimates" ? (
-                              <div className="space-y-1">
-                                <div className="sf-money font-bold text-slate-900">
-                                  {j.estimate
-                                    ? `${formatPeso(j.estimate.total_amount)} · ${statusLabel(j.estimate.status)}`
-                                    : readyEstimate(j)
-                                      ? "Ready to prepare"
-                                      : "Awaiting inspection"}
-                                </div>
-                                {j.inspection_report?.status ===
-                                  "submitted" && (
-                                  <div
-                                    className={`text-xs font-semibold ${
-                                      hasSafetyConcern
-                                        ? "text-red-700"
-                                        : "text-emerald-700"
-                                    }`}
-                                  >
-                                    {hasSafetyConcern
-                                      ? "Safety concerns found in inspection"
-                                      : "Initial inspection submitted"}
-                                  </div>
-                                )}
-                              </div>
-                            ) : kind === "quality" ? (
-                              <div className="space-y-1">
-                                {qc ? (
-                                  <div>
-                                    <b>Attempt #{qc.attempt_number}</b> ·{" "}
-                                    <span
-                                      className={statusBadgeClass(
-                                        qc.outcome || qc.status,
-                                      )}
-                                    >
-                                      {statusLabel(qc.outcome || qc.status)}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <span className="text-slate-500">
-                                    Awaiting inspector start
-                                  </span>
-                                )}
-                                {qc?.checklist_items
-                                  ?.filter((c) => c.result === "fail")
-                                  .map((c) => (
-                                    <div
-                                      key={c.id}
-                                      className="text-xs text-red-700"
-                                    >
-                                      {c.label}: {c.failure_reason}
-                                    </div>
-                                  ))}
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <b className="text-slate-800">
-                                  {j.assigned_mechanic?.name || "Unassigned"}
-                                </b>
-                                <button
-                                  type="button"
-                                  onClick={() => openAssignment(j)}
-                                  disabled={
-                                    ![
-                                      "scheduled",
-                                      "awaiting_approval",
-                                      "in_progress",
-                                      "on_hold",
-                                    ].includes(j.status) ||
-                                    allEstimateItems(j).some(
-                                      (i) =>
-                                        !i.decision || i.decision === "pending",
-                                    ) ||
-                                    !allEstimateItems(j).some(
-                                      (item) => item.decision === "approved",
-                                    )
-                                  }
-                                  className="block font-bold text-blue-600 disabled:cursor-not-allowed disabled:text-slate-400"
-                                >
-                                  {j.assigned_mechanic
-                                    ? "Review scope / reassign"
-                                    : "Assign mechanic"}
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          <div>
-                            <span className={statusBadgeClass(j.status)}>
-                              {kind === "quality" &&
-                              j.status === "in_progress" &&
-                              qc?.outcome === "failed"
-                                ? "Corrections in progress"
-                                : j.status === "awaiting_approval" &&
-                                    j.estimate?.status === "approved"
-                                  ? "Awaiting assignment"
-                                  : statusLabel(j.status)}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {kind === "estimates" &&
-                              (readyEstimate(j) ? (
-                                <Link
-                                  href={`${basePath}/repair-jobs/${j.id}/estimate`}
-                                  className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
-                                >
-                                  {drafts.includes(j.id)
-                                    ? "Resume draft →"
-                                    : "Prepare estimate →"}
-                                </Link>
-                              ) : j.estimate ? (
-                                <Link
-                                  href={`${basePath}/repair-jobs/${j.id}/estimate`}
-                                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
-                                >
-                                  View estimate →
-                                </Link>
-                              ) : null)}
-                            {role === "admin" &&
-                              kind === "quality" &&
-                              j.status === "completed_for_quality_check" && (
-                                <button
-                                  type="button"
-                                  onClick={() => setReturnJob(j)}
-                                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800"
-                                >
-                                  Return to work
-                                </button>
-                              )}
-                            {kind === "quality" &&
-                              j.status === "ready_for_pickup" &&
-                              qc?.outcome === "passed" && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setDeliveryJob(j);
-                                    setDeliveryError("");
-                                  }}
-                                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
-                                >
-                                  Record delivery →
-                                </button>
-                              )}
-                            {j.status === "delivered" && (
-                              <button
-                                type="button"
-                                onClick={() => printReleaseSlip(j)}
-                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
-                              >
-                                View / Print receipt
-                              </button>
-                            )}
-                            <Link
-                              href={`${basePath}/repair-jobs/${j.id}`}
-                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
-                            >
-                              Open hub →
-                            </Link>
+                  {(kind === "estimates"
+                    ? visibleEstimateRows
+                    : kind === "jobs"
+                      ? jobRows.slice(
+                          (Math.min(
+                            jobPage,
+                            Math.max(
+                              1,
+                              Math.ceil(jobRows.length / jobPageSize),
+                            ),
+                          ) -
+                            1) *
+                            jobPageSize,
+                          Math.min(
+                            jobPage,
+                            Math.max(
+                              1,
+                              Math.ceil(jobRows.length / jobPageSize),
+                            ),
+                          ) * jobPageSize,
+                        )
+                      : sliceList(jobRows)
+                  ).map((j) => {
+                    const hasSafetyConcern =
+                      j.inspection_report?.findings?.some((f) =>
+                        ["high", "critical"].includes(f.severity),
+                      );
+                    const qc = j.quality_inspections?.[0];
+                    return (
+                      <div
+                        key={j.id}
+                        className="grid grid-cols-1 items-center gap-3 border-t border-slate-100 px-5 py-4 text-xs md:grid-cols-[135px_1.4fr_1.1fr_150px_230px]"
+                      >
+                        <div>
+                          <Link
+                            href={`${basePath}/repair-jobs/${j.id}`}
+                            className="font-mono font-bold text-blue-600 hover:underline"
+                          >
+                            {j.job_number}
+                          </Link>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <VehiclePhoto
+                            vehicle={j.vehicle}
+                            size={40}
+                            className="shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <b className="block truncate text-slate-900">
+                              {j.vehicle?.make} {j.vehicle?.model}
+                            </b>
+                            <small className="block truncate text-slate-500">
+                              {j.appointment?.customer?.user?.name} ·{" "}
+                              <span className="font-mono">
+                                {j.vehicle?.plate_number}
+                              </span>
+                            </small>
                           </div>
                         </div>
-                      );
-                    })
-                  )}
+
+                        <div>
+                          {kind === "estimates" ? (
+                            <div className="space-y-1">
+                              <div className="sf-money font-bold text-slate-900">
+                                {j.estimate
+                                  ? `${formatPeso(j.estimate.total_amount)} · ${statusLabel(j.estimate.status)}`
+                                  : readyEstimate(j)
+                                    ? "Ready to prepare"
+                                    : "Awaiting inspection"}
+                              </div>
+                              {j.inspection_report?.status === "submitted" && (
+                                <div
+                                  className={`text-xs font-semibold ${
+                                    hasSafetyConcern
+                                      ? "text-red-700"
+                                      : "text-emerald-700"
+                                  }`}
+                                >
+                                  {hasSafetyConcern
+                                    ? "Safety concerns found in inspection"
+                                    : "Initial inspection submitted"}
+                                </div>
+                              )}
+                            </div>
+                          ) : kind === "quality" ? (
+                            <div className="space-y-1">
+                              {qc ? (
+                                <div>
+                                  <b>Attempt #{qc.attempt_number}</b> ·{" "}
+                                  <span
+                                    className={statusBadgeClass(
+                                      qc.outcome || qc.status,
+                                    )}
+                                  >
+                                    {statusLabel(qc.outcome || qc.status)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-500">
+                                  Awaiting inspector start
+                                </span>
+                              )}
+                              {qc?.checklist_items
+                                ?.filter((c) => c.result === "fail")
+                                .map((c) => (
+                                  <div
+                                    key={c.id}
+                                    className="text-xs text-red-700"
+                                  >
+                                    {c.label}: {c.failure_reason}
+                                  </div>
+                                ))}
+                            </div>
+                          ) : (
+                            <div className="space-y-1">
+                              <b className="text-slate-800">
+                                {j.assigned_mechanic?.name || "Unassigned"}
+                              </b>
+                              <button
+                                type="button"
+                                onClick={() => openAssignment(j)}
+                                disabled={
+                                  ![
+                                    "scheduled",
+                                    "awaiting_approval",
+                                    "in_progress",
+                                    "on_hold",
+                                  ].includes(j.status) ||
+                                  allEstimateItems(j).some(
+                                    (i) =>
+                                      !i.decision || i.decision === "pending",
+                                  ) ||
+                                  !allEstimateItems(j).some(
+                                    (item) => item.decision === "approved",
+                                  )
+                                }
+                                className="block font-bold text-blue-600 disabled:cursor-not-allowed disabled:text-slate-400"
+                              >
+                                {j.assigned_mechanic
+                                  ? "Review scope / reassign"
+                                  : "Assign mechanic"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <span className={statusBadgeClass(j.status)}>
+                            {kind === "quality" &&
+                            j.status === "in_progress" &&
+                            qc?.outcome === "failed"
+                              ? "Corrections in progress"
+                              : j.status === "awaiting_approval" &&
+                                  j.estimate?.status === "approved"
+                                ? "Awaiting assignment"
+                                : statusLabel(j.status)}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {kind === "estimates" &&
+                            (readyEstimate(j) ? (
+                              <Link
+                                href={`${basePath}/repair-jobs/${j.id}/estimate`}
+                                className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
+                              >
+                                {drafts.includes(j.id)
+                                  ? "Resume draft →"
+                                  : "Prepare estimate →"}
+                              </Link>
+                            ) : j.estimate ? (
+                              <Link
+                                href={`${basePath}/repair-jobs/${j.id}/estimate`}
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                              >
+                                View estimate →
+                              </Link>
+                            ) : null)}
+                          {role === "admin" &&
+                            kind === "quality" &&
+                            j.status === "completed_for_quality_check" && (
+                              <button
+                                type="button"
+                                onClick={() => setReturnJob(j)}
+                                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800"
+                              >
+                                Return to work
+                              </button>
+                            )}
+                          {kind === "quality" &&
+                            j.status === "ready_for_pickup" &&
+                            qc?.outcome === "passed" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeliveryJob(j);
+                                  setDeliveryError("");
+                                }}
+                                className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                              >
+                                Record delivery →
+                              </button>
+                            )}
+                          {j.status === "delivered" && (
+                            <button
+                              type="button"
+                              onClick={() => printReleaseSlip(j)}
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                            >
+                              View / Print receipt
+                            </button>
+                          )}
+                          <Link
+                            href={`${basePath}/repair-jobs/${j.id}`}
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                          >
+                            Open hub →
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </>
               )}
 
