@@ -830,6 +830,46 @@ paths:
       tags: [Operations]
       summary: List audit logs (Admin)
       responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
+  /auth/activate-staff:
+    post:
+      tags: [Authentication]
+      summary: Accept a single-use staff email invitation within 30 minutes
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, password]
+              properties:
+                email: {type: string, format: email}
+                code: {type: string, pattern: '^[A-Fa-f0-9]{16}$'}
+                password: {type: string, format: password, minLength: 8, maxLength: 72}
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/users/{id}/invitation:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Operations]
+      summary: Resend or cancel a staff invitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [resend, cancel]}
+                confirm_admin: {type: boolean}
+                admin_password: {type: string, format: password}
+      responses: { '201': { $ref: '#/components/responses/JsonResponse' } }
+  /admin/users/{id}/photo:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Operations]
+      summary: View the optional profile photo as an administrator
+      responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
   /admin/users:
     get:
       tags: [Operations]
@@ -837,7 +877,7 @@ paths:
       responses: { '200': { $ref: '#/components/responses/JsonResponse' } }
     post:
       tags: [Operations]
-      summary: Create a staff user (Admin)
+      summary: Invite inactive staff and return the delivery status (sent or failed)
       requestBody:
         required: true
         content:
@@ -1206,22 +1246,35 @@ components:
         identity_verification_method: { type: string, enum: [government_id_sighted, customer_account_match, pickup_authorization, other], example: government_id_sighted }
         advisor_confirmed_identity: { type: boolean, example: true }
       example: { recipient_type: registered_customer, recipient_name: Alex Santos, identity_verification_method: government_id_sighted, advisor_confirmed_identity: true }
+    StaffDetails:
+      type: object
+      required: [first_name, last_name, phone, email]
+      properties:
+        first_name: {type: string, maxLength: 60}
+        middle_name: {type: string, maxLength: 60}
+        last_name: {type: string, maxLength: 60}
+        suffix: {type: string, maxLength: 20}
+        phone: {type: string, example: '09171234567'}
+        email: {type: string, format: email}
+        photo: {type: string, nullable: true, maxLength: 65000, description: Image data URL. Send null to remove.}
     CreateStaffAccountRequest:
       type: object
-      required: [name, email, password, role]
+      description: Granting administrator privileges requires explicit confirmation and the current administrator password.
+      required: [profile, role]
       properties:
-        name: { type: string, minLength: 1, example: Jamie Rivera }
-        email: { type: string, format: email, example: jamie@example.com }
-        password: { type: string, minLength: 8, format: password, example: ShopFlow123! }
-        role: { type: string, enum: [admin, service_advisor, mechanic, vehicle_inspector], example: mechanic }
-      example: { name: Jamie Rivera, email: jamie@example.com, password: ShopFlow123!, role: mechanic }
+        profile: { $ref: '#/components/schemas/StaffDetails' }
+        role: {type: string, enum: [admin, service_advisor, mechanic, vehicle_inspector]}
+        confirm_admin: {type: boolean}
+        admin_password: {type: string, format: password}
     UpdateUserRequest:
       type: object
-      description: Include one or both optional fields to update a staff user's role or active state.
+      description: Email changes and administrator grants require password confirmation. Pending invitations cannot be activated here.
       properties:
-        role: { type: string, enum: [admin, service_advisor, mechanic, vehicle_inspector, customer], example: service_advisor }
-        is_active: { type: boolean, example: true }
-      example: { role: service_advisor, is_active: true }
+        profile: { $ref: '#/components/schemas/StaffDetails' }
+        role: { type: string, enum: [admin, service_advisor, mechanic, vehicle_inspector, customer] }
+        is_active: {type: boolean}
+        confirm_admin: {type: boolean}
+        admin_password: {type: string, format: password}
     OperatingHourRequest:
       type: object
       required: [day_of_week, open_time, close_time, capacity]
