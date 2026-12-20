@@ -717,8 +717,9 @@ export class RepairJobService {
 
   async listForStaff(actor?: string, customer?: string, reviewJob?: string) {
     const jobs = await this.prisma.repairJob.findMany({
-      where: customer ? { appointment: { customer_id: customer } } : undefined,
+      where: { ...(customer ? {appointment:{customer_id:customer}} : {}), ...(reviewJob ? {id:reviewJob} : {}) },
       include: {
+        delivery: reviewJob ? {include:{advisor:{select:{id:true,name:true,email:true}}}} : false,
         additional_findings: findingList,
         inspection_report: { include: { findings: true } },
         vehicle: true,
@@ -911,6 +912,7 @@ export class RepairJobService {
           'This repair cannot be assigned at its current stage',
         );
 
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('shopflow:accounts'))`;
       const mechanic = await tx.user.findUnique({
         where: { id: dto.mechanic_id },
       });
@@ -1043,21 +1045,13 @@ export class RepairJobService {
         'The assigned mechanic and vehicle inspector must be different people',
       );
     const previousInspectorId = job.assigned_inspector_id;
-    const updated = await this.prisma.repairJob.update({
-      where: { id },
-      data: { assigned_inspector_id: inspector.id },
-      include: fullJobInclude,
+    const updated=await this.prisma.$transaction(async tx=>{
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('shopflow:accounts'))`;
+      if(!await tx.user.findFirst({where:{id:inspector.id,role:'vehicle_inspector',is_active:true}}))throw new BadRequestException('Inspector is no longer available');
+      const saved=await tx.repairJob.update({where:{id,updated_at:job.updated_at},data:{assigned_inspector_id:inspector.id},include:fullJobInclude});
+      await tx.auditLog.create({data:{actor_id:actorId,action:previousInspectorId?'inspector_reassigned':'inspector_assigned',entity_type:'repair_job',entity_id:id,details:JSON.stringify({previous_inspector_id:previousInspectorId,inspector_id:inspector.id})}});
+      return saved;
     });
-    await this.audit(
-      actorId,
-      previousInspectorId ? 'inspector_reassigned' : 'inspector_assigned',
-      'repair_job',
-      id,
-      JSON.stringify({
-        previous_inspector_id: previousInspectorId,
-        inspector_id: inspector.id,
-      }),
-    );
     await this.notify(
       inspector.id,
       'inspection_job_assigned',
