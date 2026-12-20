@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import Image from "next/image";
 
 import { useEffect, useState } from "react";
@@ -327,6 +328,7 @@ export default function LoginPage() {
             </button>
           </div>
 
+          <Link href="/activate-staff" className="block text-sm font-bold text-blue-700 hover:underline">Activate staff account →</Link>
           {resetMode && (
             <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-100 space-y-3">
               <div className="flex items-center justify-between">
