@@ -145,6 +145,7 @@ export interface AppointmentHistoryEntry {
 }
 
 export interface Appointment {
+ booked_minutes?:number|null;
   id: string;
   customer_id: string;
   vehicle_id: string;
@@ -339,6 +340,7 @@ export interface VehicleDelivery {
 }
 
 export interface AdditionalFinding {
+  created_at?:string;
  number:number; photo_count:number; reviewer_id?:string; mine?:boolean; verification_note?:string;
   id: string; title: string; description: string; recommendation: string;
   minutes: number; severity: string; status: string; blocking: boolean;
@@ -350,6 +352,7 @@ export interface RepairJob {
   estimated_completion_at?: string | null;
   suggested_completion_at?: string | null;
   completion_proposal?: {
+    created_at?:string;
     id: string;
     at: string;
     state: "pending" | "confirmed" | "clarification";
