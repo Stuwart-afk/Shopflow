@@ -6,7 +6,29 @@ datasource db {
   provider = "postgresql"
 }
 
+model StaffProfile {
+  user_id String @id
+  user User @relation("Staff", fields:[user_id], references:[id],onDelete:Cascade)
+  number Int @unique @default(autoincrement())
+  first_name String?
+  middle_name String?
+  last_name String?
+  suffix String?
+  phone String?
+  photo String?
+  created_by String?
+  creator User? @relation("CreatedStaff",fields:[created_by],references:[id],onDelete:SetNull)
+  last_login_at DateTime?
+  invitation String @default("accepted")
+  code_hash String?
+  expires_at DateTime?
+  updated_at DateTime @updatedAt @default(now())
+  @@map("staff_profiles")
+}
+
 model User {
+  staff_profile StaffProfile? @relation("Staff")
+  created_staff StaffProfile[] @relation("CreatedStaff")
   chat_claims ChatClaim[]
   messages ChatMessage[]
   chat_reads ChatRead[]
@@ -203,6 +225,7 @@ model PartPriceHistory {
 }
 
 model Appointment {
+  booked_minutes Int?
   id                  String   @id @default(uuid())
   customer_id         String   @map("customer_id")
   vehicle_id          String   @map("vehicle_id")
@@ -642,6 +665,7 @@ model AuditLog {
   actor User @relation("AuditActor", fields: [actor_id], references: [id])
 
   @@index([entity_type, entity_id, created_at])
+  @@index([created_at, id])
   @@map("audit_logs")
 }
 
