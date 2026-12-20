@@ -3,26 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 
 export type RealtimeTopic =
-  | "chat"
-  | "appointments"
-  | "repair_jobs"
-  | "estimates"
-  | "users"
-  | "settings";
+  "chat" | "appointments" | "repair_jobs" | "estimates" | "users" | "settings";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
 export function useRealtimeSync(
   onSync: () => void | Promise<void>,
   topics?: RealtimeTopic[],
+  entityId?: string,
 ) {
   const [live, setLive] = useState(false);
   const onSyncRef = useRef(onSync);
+  const scope = useRef(entityId);
   const topicsKey = topics?.join(",") || "";
 
   useEffect(() => {
     onSyncRef.current = onSync;
-  }, [onSync]);
+    scope.current = entityId;
+  }, [onSync, entityId]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -93,6 +91,12 @@ export function useRealtimeSync(
             if (eventName === "update" && dataLines.length) {
               try {
                 const payload = JSON.parse(dataLines.join("\n"));
+                if (
+                  scope.current &&
+                  payload?.entityId &&
+                  payload.entityId !== scope.current
+                )
+                  continue;
                 if (!allowedTopics || allowedTopics.has(payload?.topic)) {
                   triggerSync();
                 }
