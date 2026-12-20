@@ -145,6 +145,7 @@ export interface AppointmentHistoryEntry {
 }
 
 export interface Appointment {
+ booked_minutes?:number|null;
   id: string;
   customer_id: string;
   vehicle_id: string;
@@ -237,6 +238,7 @@ export interface JobStatusHistory {
 }
 
 export interface InspectionFinding {
+  photos?:{uri:string}[];
   id?: string;
   inspection_report_id?: string;
   component: string;
@@ -250,6 +252,7 @@ export interface InspectionFinding {
 }
 
 export interface InspectionReport {
+  no_issue_note?:string|null;
   job_number?: string;
   vehicle?: Pick<Vehicle, "year" | "make" | "model" | "plate_number">;
   odometer_reading?: number | null;
@@ -265,6 +268,7 @@ export interface InspectionReport {
 }
 
 export interface ChecklistItem {
+  photos?:{uri:string}[]; _count?:{photos:number};
   id: string;
   attempt_id?: string;
   estimate_revision_item_id?: string | null;
@@ -336,16 +340,19 @@ export interface VehicleDelivery {
 }
 
 export interface AdditionalFinding {
+  created_at?:string;
  number:number; photo_count:number; reviewer_id?:string; mine?:boolean; verification_note?:string;
   id: string; title: string; description: string; recommendation: string;
   minutes: number; severity: string; status: string; blocking: boolean;
   has_photo: boolean; review_note?: string; revision_id?: string;
 }
 export interface RepairJob {
+  review_history?: Array<{id:string;action:string;created_at:string;actor:{name:string};at?:string;finding_id?:string;status?:string;note?:string}>;
   additional_findings?: AdditionalFinding[];
   estimated_completion_at?: string | null;
   suggested_completion_at?: string | null;
   completion_proposal?: {
+    created_at?:string;
     id: string;
     at: string;
     state: "pending" | "confirmed" | "clarification";

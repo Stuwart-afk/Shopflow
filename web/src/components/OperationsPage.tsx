@@ -3,6 +3,7 @@
 import VehiclePhoto from "./VehiclePhoto";
 import MechanicWorkloadDialog from "./MechanicWorkloadDialog";
 import CustomerHistoryDialog from "./CustomerHistoryDialog";
+import { readDraft } from "@/lib/estimateDraft";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { staffApi } from "@/lib/api";
@@ -26,12 +27,7 @@ import {
 } from "@/lib/workflow";
 
 type Kind =
-  | "appointments"
-  | "jobs"
-  | "mechanics"
-  | "customers"
-  | "estimates"
-  | "quality";
+  "appointments" | "jobs" | "mechanics" | "customers" | "estimates" | "quality";
 
 type Props = {
   role: "admin" | "advisor";
@@ -42,15 +38,128 @@ type Props = {
   embedded?: boolean;
 };
 
+import {
+  closed,
+  readyEstimate,
+  repairLoad,
+  late,
+  tasks,
+  returned,
+  shopDate,
+  assignable,
+} from "@/lib/advisor";
+import { useReviewClock } from "./CompletionEstimate";
+const qcStages = [
+  ["completed_for_quality_check", "Awaiting QC"],
+  ["quality_check", "In inspection"],
+  ["in_progress", "Returned"],
+  ["ready_for_pickup", "Ready for pickup"],
+  ["delivered", "Delivered"],
+];
+const jobFilters = {
+  active: "All active",
+  tasks: "Needs attention",
+  hold: "On hold",
+  late: "Overdue",
+  unassigned: "Awaiting assignment",
+  history: "History",
+} as const;
+type JobScope = keyof typeof jobFilters;
+const scopes = Object.keys(jobFilters) as JobScope[];
+const emptyLabels: Record<JobScope, string> = {
+  active: "No active repair jobs",
+  tasks: "No jobs need attention",
+  hold: "No jobs on hold",
+  late: "No overdue repairs",
+  unassigned: "No approved jobs awaiting assignment",
+  history: "No repair history yet",
+};
+function groupJobs(jobs: RepairJob[], search: string, now: number) {
+  const groups: Record<JobScope, RepairJob[]> = {
+    active: [],
+    tasks: [],
+    hold: [],
+    late: [],
+    unassigned: [],
+    history: [],
+  };
+  const q = search.trim().toLowerCase();
+  for (const j of jobs) {
+    if (
+      q &&
+      ![
+        j.job_number,
+        j.vehicle?.make,
+        j.vehicle?.model,
+        j.vehicle?.plate_number,
+        j.appointment?.customer?.user?.name,
+        j.assigned_mechanic?.name,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    )
+      continue;
+    if (closed(j)) {
+      groups.history.push(j);
+      continue;
+    }
+    groups.active.push(j);
+    if (tasks(j, now).length) groups.tasks.push(j);
+    if (j.status === "on_hold") groups.hold.push(j);
+    if (late(j, now)) groups.late.push(j);
+    if (assignable(j)) groups.unassigned.push(j);
+  }
+  return groups;
+}
+function emptyJobMessage(
+  scope: JobScope,
+  stage: string,
+  searching: boolean,
+  hasHistory: boolean,
+) {
+  if (searching)
+    return {
+      heading: "No matching repair jobs",
+      detail:
+        scope !== "history" && hasHistory
+          ? "Matching jobs are in History."
+          : "Try another job number, plate or name, or clear the filters.",
+    };
+  if (stage)
+    return {
+      heading: "No jobs in this stage",
+      detail: "Choose All active to see the other stages.",
+    };
+  const heading = emptyLabels[scope];
+  if (scope === "active")
+    return {
+      heading,
+      detail: hasHistory
+        ? "Delivered and cancelled jobs are in History."
+        : "Create a repair job from an appointment to see it here.",
+    };
+  if (scope === "history")
+    return {
+      heading,
+      detail: "Delivered and cancelled jobs will appear here.",
+    };
+  return { heading, detail: "Check All active for other workshop jobs." };
+}
+const historyLanes = [
+  { key: "delivered", title: "Delivered", statuses: ["delivered"] },
+  { key: "cancelled", title: "Cancelled", statuses: ["cancelled"] },
+];
 const BOARD_LANES = [
-  { key: "intake", title: "Intake", statuses: ["received"] },
-  { key: "inspection", title: "Inspection", statuses: ["inspection"] },
-  { key: "approval", title: "Approval & assignment", statuses: ["awaiting_approval"] },
   {
-    key: "workshop",
-    title: "Awaiting repair & in progress",
-    statuses: ["scheduled", "in_progress", "on_hold"],
+    key: "intake",
+    title: "Intake & inspection",
+    statuses: ["received", "inspection"],
   },
+  { key: "approval", title: "Approval", statuses: ["awaiting_approval"] },
+  { key: "scheduled", title: "Awaiting repair", statuses: ["scheduled"] },
+  { key: "in_progress", title: "In repair", statuses: ["in_progress"] },
+  { key: "on_hold", title: "On hold", statuses: ["on_hold"] },
   {
     key: "qc",
     title: "Quality check",
@@ -78,11 +187,15 @@ export default function OperationsPage({
   const [error, setError] = useState("");
   const [jobViewMode, setJobViewMode] = useState<"board" | "table">("board");
   const [jobSearch, setJobSearch] = useState("");
-  const [showDelivered, setShowDelivered] = useState(false);
+  const [scope, setScope] = useState<JobScope>("active");
+  const [stage, setStage] = useState("");
+  const now = useReviewClock();
+  const [qcTab, selectQc] = useState("active");
   const [jobPage, setJobPage] = useState(1);
   const [jobPageSize, setJobPageSize] = useState(10);
 
   const [estimateSearch, setEstimateSearch] = useState("");
+  const [drafts, setDrafts] = useState<string[]>([]);
   const [estimateStatus, setEstimateStatus] = useState("all");
   const [estimateStage, setEstimateStage] = useState("all");
   const [showClosedEstimates, setShowClosedEstimates] = useState(false);
@@ -118,7 +231,7 @@ export default function OperationsPage({
   } | null>(null);
   const [boardLaneSearch, setBoardLaneSearch] = useState("");
   const [boardLanePage, setBoardLanePage] = useState(1);
-  const [todayKey, setTodayKey] = useState<string | null>(null);
+  const todayKey = shopDate(new Date(now));
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -158,19 +271,25 @@ export default function OperationsPage({
     };
   }, []);
 
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    setError("");
-    try {
-      setData(await staffApi.staffWorkspace());
-    } catch (e: unknown) {
-      if (!silent) {
-        setError(getErrorMessage(e, "Unable to load live operations data."));
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setError("");
+      try {
+        const fresh = await staffApi.staffWorkspace(kind);
+        if (kind === "estimates" && role === "advisor")
+          setDrafts(fresh.jobs.filter((j) => !!readDraft(j)).map((j) => j.id));
+        setData(fresh);
+      } catch (e: unknown) {
+        if (!silent) {
+          setError(getErrorMessage(e, "Unable to load live operations data."));
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+    },
+    [kind, role],
+  );
 
   const live = useRealtimeSync(
     () => load(true),
@@ -180,26 +299,25 @@ export default function OperationsPage({
   useEffect(() => {
     let cancelled = false;
     void Promise.resolve().then(() => {
-      if (!cancelled) void load();
+      if (!cancelled) {
+        const params = new URLSearchParams(window.location.search);
+        const stage = params.get("stage") || "";
+        if (
+          kind === "jobs" &&
+          BOARD_LANES.some((l) =>
+            (l.statuses as readonly string[]).includes(stage),
+          )
+        )
+          setStage(stage);
+        if (kind === "quality" && params.get("queue") === "ready_for_pickup")
+          selectQc("ready_for_pickup");
+        void load();
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [load]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (cancelled) return;
-      const today = new Date();
-      setTodayKey(
-        `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`,
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [load, kind]);
 
   const action = async (fn: () => Promise<unknown>) => {
     try {
@@ -235,9 +353,9 @@ export default function OperationsPage({
     }
   };
 
-  const openAssignment = (job: RepairJob) => {
+  const openAssignment = (job: RepairJob, preferred?: string) => {
     setAssignmentJob(job);
-    setAssignmentMechanicId(job.assigned_mechanic_id || "");
+    setAssignmentMechanicId(preferred || job.assigned_mechanic_id || "");
     setAssignmentError("");
   };
 
@@ -282,9 +400,7 @@ export default function OperationsPage({
     const q = directorySearch.trim().toLowerCase();
     const countActive = (id: string) =>
       (data.jobs || []).filter(
-        (j) =>
-          j.assigned_mechanic_id === id &&
-          !["delivered", "cancelled"].includes(j.status),
+        (j) => j.assigned_mechanic_id === id && repairLoad(j),
       ).length;
     const countInProgress = (id: string) =>
       (data.jobs || []).filter(
@@ -299,8 +415,10 @@ export default function OperationsPage({
       return `${m.name || ""} ${m.email || ""}`.toLowerCase().includes(q);
     });
     return [...filtered].sort((a, b) => {
-      if (listSort === "most_active") return countActive(b.id) - countActive(a.id);
-      if (listSort === "least_active") return countActive(a.id) - countActive(b.id);
+      if (listSort === "most_active")
+        return countActive(b.id) - countActive(a.id);
+      if (listSort === "least_active")
+        return countActive(a.id) - countActive(b.id);
       return (a.name || "").localeCompare(b.name || "");
     });
   }, [data.jobs, data.mechanics, directorySearch, kind, listFilter, listSort]);
@@ -335,6 +453,27 @@ export default function OperationsPage({
     });
   }, [data.customers, data.jobs, directorySearch, kind, listFilter, listSort]);
 
+  const groups = useMemo(
+    () => groupJobs(kind === "jobs" ? data.jobs : [], jobSearch, now),
+    [kind, data.jobs, jobSearch, now],
+  );
+  const searching = Boolean(jobSearch.trim());
+  const hasHistory = groups.history.length > 0;
+  const emptyMessage = emptyJobMessage(scope, stage, searching, hasHistory);
+  const allActive = scope === "active" && !stage && !searching;
+  const showHistory =
+    hasHistory && scope !== "history" && (searching || allActive);
+  function changeScope(key: JobScope, clear = false) {
+    setScope(key);
+    setStage("");
+    setJobPage(1);
+    if (clear) setJobSearch("");
+    if (stage) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("stage");
+      window.history.replaceState(null, "", url);
+    }
+  }
   const jobRows = useMemo(() => {
     if (kind === "quality") {
       const q = listSearch.trim().toLowerCase();
@@ -349,7 +488,9 @@ export default function OperationsPage({
           (j.status === "in_progress" &&
             j.quality_inspections?.[0]?.outcome === "failed");
         if (!eligible) return false;
-        if (listFilter !== "all" && j.status !== listFilter) return false;
+        if (qcTab === "active" ? j.status === "delivered" : j.status !== qcTab)
+          return false;
+
         if (!q) return true;
         const text =
           `${j.job_number || ""} ${j.vehicle?.make || ""} ${j.vehicle?.model || ""} ${j.vehicle?.plate_number || ""} ${j.appointment?.customer?.user?.name || ""}`.toLowerCase();
@@ -369,20 +510,12 @@ export default function OperationsPage({
         );
       });
     }
-    if (kind === "jobs") {
-      const q = jobSearch.trim().toLowerCase();
-      return (data.jobs || []).filter((j) => {
-        if (!showDelivered && ["delivered", "cancelled"].includes(j.status)) {
-          return false;
-        }
-        if (!q) return true;
-        const text =
-          `${j.job_number || ""} ${j.vehicle?.make || ""} ${j.vehicle?.model || ""} ${j.vehicle?.plate_number || ""} ${j.appointment?.customer?.user?.name || ""} ${j.assigned_mechanic?.name || ""}`.toLowerCase();
-        return text.includes(q);
-      });
-    }
+    if (kind === "jobs")
+      return stage
+        ? groups[scope].filter((j) => j.status === stage)
+        : groups[scope];
     return data.jobs || [];
-  }, [data.jobs, kind, jobSearch, showDelivered, listSearch, listFilter, listSort]);
+  }, [data.jobs, kind, groups, scope, stage, qcTab, listSearch, listSort]);
 
   const activeRowsCount =
     kind === "appointments"
@@ -397,7 +530,10 @@ export default function OperationsPage({
     if (kind !== "estimates") return jobRows;
     const query = estimateSearch.trim().toLowerCase();
     const filtered = jobRows.filter((job) => {
-      if (!showClosedEstimates && ["delivered", "cancelled"].includes(job.status)) {
+      if (
+        showClosedEstimates !== closed(job) ||
+        (showClosedEstimates && !job.estimate)
+      ) {
         return false;
       }
       if (estimateStage === "inspection" && job.status !== "inspection") {
@@ -415,23 +551,41 @@ export default function OperationsPage({
       ) {
         return false;
       }
+      const items = allEstimateItems(job);
+      const partial =
+        items.some((i) => i.decision === "approved") &&
+        items.some(
+          (i) => i.decision === "rejected" || i.decision === "deferred",
+        );
+      const matchesStatus =
+        estimateStatus === "all" ||
+        (estimateStatus === "draft" && drafts.includes(job.id)) ||
+        (estimateStatus === "ready"
+          ? readyEstimate(job)
+          : estimateStatus === "partial"
+            ? partial && job.estimate?.status === "approved"
+            : estimateStatus === "additional"
+              ? job.additional_findings?.some(
+                  (f) => !!f.revision_id || f.status === "under_review",
+                )
+              : estimateStatus === "waiting"
+                ? !job.estimate && !readyEstimate(job)
+                : job.estimate?.status === estimateStatus &&
+                  !(estimateStatus === "approved" && partial));
       const eventDate =
         job.estimate?.updated_at ||
         job.estimate?.created_at ||
         job.updated_at ||
         job.created_at;
       const event = eventDate ? new Date(eventDate) : null;
-      const eventKey = event
-        ? `${event.getFullYear()}-${String(event.getMonth() + 1).padStart(2, "0")}-${String(event.getDate()).padStart(2, "0")}`
-        : "";
+      const eventKey = event ? shopDate(event) : "";
       const customer = job.appointment?.customer?.user?.name || "";
       const vehicle = `${job.vehicle?.make || ""} ${job.vehicle?.model || ""} ${job.vehicle?.plate_number || ""}`;
       const searchable =
         `${job.job_number || ""} ${customer} ${vehicle} ${job.estimate?.description || ""}`.toLowerCase();
       return (
         (!query || searchable.includes(query)) &&
-        (estimateStatus === "all" ||
-          (job.estimate?.status || "no_estimate") === estimateStatus) &&
+        matchesStatus &&
         (estimateDate === "all" ||
           (estimateDate === "today"
             ? todayKey !== null && eventKey === todayKey
@@ -446,7 +600,9 @@ export default function OperationsPage({
         return estimateSort === "total_desc" ? -difference : difference;
       }
       if (estimateSort === "job_asc") {
-        return String(a.job_number || "").localeCompare(String(b.job_number || ""));
+        return String(a.job_number || "").localeCompare(
+          String(b.job_number || ""),
+        );
       }
       const aDate = new Date(
         a.estimate?.updated_at ||
@@ -469,6 +625,7 @@ export default function OperationsPage({
     kind,
     estimateSearch,
     estimateStatus,
+    drafts,
     estimateStage,
     showClosedEstimates,
     estimateDate,
@@ -504,8 +661,7 @@ export default function OperationsPage({
   const selectedMechanicWorkload = assignmentMechanicId
     ? (data.jobs || []).filter(
         (job) =>
-          job.assigned_mechanic_id === assignmentMechanicId &&
-          !["delivered", "cancelled"].includes(job.status),
+          job.assigned_mechanic_id === assignmentMechanicId && repairLoad(job),
       ).length
     : 0;
 
@@ -545,157 +701,248 @@ export default function OperationsPage({
 
         {kind === "jobs" && (
           <>
-            <section className="sf-card mt-6 flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="flex flex-wrap items-center gap-3 flex-1">
+            <section
+              aria-label="Repair job controls"
+              className="sf-card mt-5 space-y-3 p-3 sm:p-4"
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <input
+                  type="search"
+                  aria-label="Search repair jobs"
                   value={jobSearch}
                   onChange={(e) => {
                     setJobSearch(e.target.value);
                     setJobPage(1);
                   }}
                   placeholder="Search job #, plate, vehicle, customer, mechanic..."
-                  className="sf-input min-w-[230px] flex-1 p-2.5 text-sm"
+                  className="sf-input min-w-0 w-full sm:max-w-xl px-3 py-2.5 text-sm"
                 />
-                <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={showDelivered}
-                    onChange={(e) => {
-                      setShowDelivered(e.target.checked);
-                      setJobPage(1);
-                    }}
-                    className="h-4 w-4 accent-blue-600"
-                  />
-                  Include delivered
-                </label>
+                <div
+                  role="group"
+                  aria-label="Display mode"
+                  className="flex shrink-0 rounded-xl bg-slate-100 p-1 text-xs font-bold"
+                >
+                  {(["board", "table"] as const).map((mode) => (
+                    <button
+                      type="button"
+                      key={mode}
+                      aria-pressed={jobViewMode === mode}
+                      onClick={() => {
+                        setJobViewMode(mode);
+                        setJobPage(1);
+                      }}
+                      className="flex-1 whitespace-nowrap rounded-lg px-3 sm:px-4 py-2.5 text-slate-600 aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm"
+                    >
+                      {mode === "board" ? "Board view" : "List view"}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setJobViewMode("board");
-                    setJobPage(1);
-                  }}
-                  className={`rounded-lg px-3.5 py-1.5 ${
-                    jobViewMode === "board"
-                      ? "bg-white text-blue-600 shadow-xs"
-                      : "text-slate-600"
-                  }`}
-                >
-                  Board view
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setJobViewMode("table");
-                    setJobPage(1);
-                  }}
-                  className={`rounded-lg px-3.5 py-1.5 ${
-                    jobViewMode === "table"
-                      ? "bg-white text-blue-600 shadow-xs"
-                      : "text-slate-600"
-                  }`}
-                >
-                  List view
-                </button>
+              <div
+                role="group"
+                aria-label="Filter repair jobs"
+                className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
+              >
+                {scopes.map((key) => (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-label={jobFilters[key]}
+                    aria-describedby={`job-count-${key}`}
+                    aria-pressed={!stage && scope === key}
+                    onClick={() => changeScope(key)}
+                    className="group flex min-h-11 items-center justify-between gap-2 rounded-xl border border-slate-200 px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-blue-400 aria-pressed:border-blue-600 aria-pressed:bg-blue-600 aria-pressed:text-white sm:px-3"
+                  >
+                    {jobFilters[key]}
+                    <span
+                      id={`job-count-${key}`}
+                      className="min-w-5 rounded-full bg-slate-100 px-1.5 py-0.5 text-center tabular-nums group-aria-pressed:bg-white/20"
+                    >
+                      {loading ? "…" : groups[key].length}
+                    </span>
+                  </button>
+                ))}
+                {stage && (
+                  <button
+                    onClick={() => changeScope("active")}
+                    className="rounded-xl bg-blue-100 px-3 py-2 text-xs font-semibold text-blue-800"
+                  >
+                    {statusLabel(stage)} ×
+                  </button>
+                )}
               </div>
             </section>
-
-            {jobViewMode === "board" ? (
-              <section className="mt-6 overflow-x-auto pb-2">
-                <div className="grid min-w-[1460px] grid-cols-6 gap-4">
-                  {BOARD_LANES.map((lane) => {
-                    const laneJobs = jobRows.filter((j) =>
-                      (lane.statuses as readonly string[]).includes(j.status),
-                    );
-                    return (
-                      <div
-                        key={lane.key}
-                        className="flex flex-col rounded-2xl border border-slate-200 bg-slate-50/80 p-3"
-                      >
-                        <div className="mb-3 flex items-center justify-between px-1">
-                          <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
-                            {lane.title}
-                          </h2>
-                          <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-slate-600 shadow-2xs">
-                            {laneJobs.length}
-                          </span>
-                        </div>
-                        <div className="space-y-2.5">
-                          {laneJobs.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
-                              No jobs
-                            </div>
-                          ) : (
-                            <>
-                              {laneJobs.slice(0, 10).map((j) => (
-                                <button
-                                  key={j.id}
-                                  type="button"
-                                  onClick={() => setBoardDetailJob(j)}
-                                  className="w-full cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-blue-400 hover:shadow-sm"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span
-                                      title={j.job_number}
-                                      className="truncate font-mono text-xs font-extrabold text-blue-600"
-                                    >
-                                      {j.job_number}
-                                    </span>
-                                    <span
-                                      className={`${statusBadgeClass(j.status)} shrink-0`}
-                                    >
-                                      {statusLabel(j.status)}
-                                    </span>
-                                  </div>
-                                  <div className="mt-2.5 flex items-center gap-2.5">
-                                    <VehiclePhoto
-                                      vehicle={j.vehicle}
-                                      size={44}
-                                      className="shrink-0"
-                                    />
-                                    <div className="min-w-0 flex-1">
-                                      <div className="truncate text-xs font-bold text-slate-900">
-                                        {j.appointment?.customer?.user?.name ||
-                                          "Walk-in customer"}
-                                      </div>
-                                      <div className="mt-0.5 truncate text-xs text-slate-500">
-                                        {j.vehicle?.year
-                                          ? `${j.vehicle.year} `
-                                          : ""}
-                                        {j.vehicle?.make} {j.vehicle?.model}
-                                      </div>
-                                      {j.vehicle?.plate_number && (
-                                        <span className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
-                                          {j.vehicle.plate_number}
-                                        </span>
-                                      )}
+            {loading && !data.jobs.length && (
+              <p role="status" className="mt-5 text-sm text-slate-600">
+                Loading repair jobs…
+              </p>
+            )}
+            {!loading && !error && !jobRows.length && (
+              <section
+                role="status"
+                className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-blue-100 bg-blue-50 p-4 sm:p-5"
+              >
+                <div className="mr-auto min-w-0">
+                  <h2 className="font-bold text-slate-900">
+                    {emptyMessage.heading}
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {emptyMessage.detail}
+                  </p>
+                </div>
+                {searching && (
+                  <button
+                    className="rounded-xl bg-white px-4 py-3 text-sm font-bold text-blue-700"
+                    onClick={() =>
+                      changeScope(
+                        scope === "history" ? "history" : "active",
+                        true,
+                      )
+                    }
+                  >
+                    Clear filters
+                  </button>
+                )}
+                {showHistory && (
+                  <button
+                    className="sf-primary px-4 py-3 rounded-xl text-sm font-bold"
+                    onClick={() => changeScope("history")}
+                  >
+                    View history
+                  </button>
+                )}
+                {!searching && !allActive && (
+                  <button
+                    className="sf-primary px-4 py-3 rounded-xl text-sm font-bold"
+                    onClick={() => changeScope("active")}
+                  >
+                    View all active
+                  </button>
+                )}
+                {allActive && !hasHistory && (
+                  <Link
+                    className="sf-primary px-4 py-3 rounded-xl text-sm font-bold"
+                    href={basePath + "/appointments"}
+                  >
+                    View appointments
+                  </Link>
+                )}
+              </section>
+            )}
+            {jobViewMode === "board" &&
+            (jobRows.length > 0 || (!loading && !error && allActive)) ? (
+              <section aria-label="Repair stages" className="mt-4 pb-2">
+                <div
+                  className={
+                    scope === "history"
+                      ? "grid grid-cols-1 gap-4 sm:grid-cols-2"
+                      : "grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 min-[1500px]:grid-cols-4"
+                  }
+                >
+                  {(scope === "history" ? historyLanes : BOARD_LANES).map(
+                    (lane) => {
+                      const laneJobs = jobRows.filter((j) =>
+                        (lane.statuses as readonly string[]).includes(j.status),
+                      );
+                      if (
+                        !laneJobs.length &&
+                        (stage || scope !== "active" || searching)
+                      )
+                        return null;
+                      return (
+                        <div
+                          key={lane.key}
+                          className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-slate-50/80 p-3"
+                        >
+                          <div className="mb-3 flex items-center justify-between px-1">
+                            <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
+                              {lane.title}
+                            </h2>
+                            <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-slate-600 shadow-2xs">
+                              {laneJobs.length}
+                            </span>
+                          </div>
+                          <div className="space-y-2.5">
+                            {laneJobs.length === 0 ? (
+                              <div className="rounded-xl border border-dashed border-slate-200 bg-white/60 p-3 text-center text-xs text-slate-500">
+                                No jobs
+                              </div>
+                            ) : (
+                              <>
+                                {laneJobs.slice(0, 3).map((j) => (
+                                  <button
+                                    key={j.id}
+                                    type="button"
+                                    onClick={() => setBoardDetailJob(j)}
+                                    className="w-full cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-blue-400 hover:shadow-sm"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span
+                                        title={j.job_number}
+                                        className="truncate font-mono text-xs font-extrabold text-blue-600"
+                                      >
+                                        {j.job_number}
+                                      </span>
+                                      <span
+                                        className={`${statusBadgeClass(j.status)} shrink-0`}
+                                      >
+                                        {statusLabel(j.status)}
+                                      </span>
                                     </div>
-                                  </div>
-                                </button>
-                              ))}
-                              {laneJobs.length > 10 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBoardLaneSearch("");
-                                    setBoardLanePage(1);
-                                    setBoardLaneModal({
-                                      title: lane.title,
-                                      statuses: lane.statuses,
-                                    });
-                                  }}
-                                  className="w-full rounded-xl border border-slate-200 bg-white py-2 text-xs font-bold text-blue-600 transition hover:border-blue-300 hover:bg-blue-50/50"
-                                >
-                                  View all {laneJobs.length} jobs
-                                </button>
-                              )}
-                            </>
-                          )}
+                                    {role === "advisor" && (
+                                      <div className="mt-2 text-xs font-bold text-amber-800 empty:hidden">
+                                        {tasks(j, now)[0]?.title}
+                                      </div>
+                                    )}
+                                    <div className="mt-2.5 flex items-center gap-2.5">
+                                      <VehiclePhoto
+                                        vehicle={j.vehicle}
+                                        size={44}
+                                        className="shrink-0"
+                                      />
+                                      <div className="min-w-0 flex-1">
+                                        <div className="truncate text-xs font-bold text-slate-900">
+                                          {j.appointment?.customer?.user
+                                            ?.name || "Walk-in customer"}
+                                        </div>
+                                        <div className="mt-0.5 truncate text-xs text-slate-500">
+                                          {j.vehicle?.year
+                                            ? `${j.vehicle.year} `
+                                            : ""}
+                                          {j.vehicle?.make} {j.vehicle?.model}
+                                        </div>
+                                        {j.vehicle?.plate_number && (
+                                          <span className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                            {j.vehicle.plate_number}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </button>
+                                ))}
+                                {laneJobs.length > 3 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBoardLaneSearch("");
+                                      setBoardLanePage(1);
+                                      setBoardLaneModal({
+                                        title: lane.title,
+                                        statuses: lane.statuses,
+                                      });
+                                    }}
+                                    className="w-full rounded-xl border border-slate-200 bg-white py-2 text-xs font-bold text-blue-600 transition hover:border-blue-300 hover:bg-blue-50/50"
+                                  >
+                                    View all {laneJobs.length} jobs
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    },
+                  )}
                 </div>
               </section>
             ) : null}
@@ -710,13 +957,16 @@ export default function OperationsPage({
                   Estimate workspace
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Filter jobs by estimate status, search by plate or customer, and open the split-screen catalog estimate builder.
+                  Filter jobs by estimate status, search by plate or customer,
+                  and open the split-screen catalog estimate builder.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => {
                   setEstimateSearch("");
+                  setEstimateStage("all");
+                  setShowClosedEstimates(false);
                   setEstimateStatus("all");
                   setEstimateDate("all");
                   setEstimateSort("event_desc");
@@ -751,10 +1001,14 @@ export default function OperationsPage({
                   className="sf-input mt-2 w-full p-2.5 text-sm font-normal"
                 >
                   <option value="all">All statuses</option>
-                  <option value="sent">Sent</option>
+                  <option value="ready">Ready to prepare</option>
+                  <option value="waiting">Awaiting inspection</option>
+                  <option value="draft">Drafts in this tab</option>
+                  <option value="additional">Additional quotations</option>
+                  <option value="partial">Partially approved</option>
+                  <option value="sent">Awaiting customer</option>
                   <option value="approved">Approved</option>
                   <option value="rejected">Rejected</option>
-                  <option value="no_estimate">Needs estimate</option>
                 </select>
               </label>
               <label className="text-xs font-bold text-slate-600">
@@ -835,13 +1089,14 @@ export default function OperationsPage({
                   }}
                   className="h-4 w-4 accent-blue-600"
                 />
-                Include delivered / closed
+                History only
               </label>
             </div>
           </section>
         )}
 
-        {(kind !== "jobs" || jobViewMode === "table") && (
+        {(kind !== "jobs" ||
+          (jobViewMode === "table" && jobRows.length > 0)) && (
           <section className="sf-card mt-6 overflow-x-auto">
             <div className="min-w-0">
               {kind === "appointments" && (
@@ -932,7 +1187,9 @@ export default function OperationsPage({
                         {a.status === "requested" && (
                           <button
                             onClick={() =>
-                              action(() => staffApi.confirmAppointment(a.id,a.updated_at))
+                              action(() =>
+                                staffApi.confirmAppointment(a.id, a.updated_at),
+                              )
                             }
                             className="sf-primary rounded px-2.5 py-1.5 text-xs font-bold"
                           >
@@ -940,33 +1197,50 @@ export default function OperationsPage({
                           </button>
                         )}
                         {a.status === "confirmed" &&
-                          !a.repair_job && new Date(a.no_show_after || a.start_at) <= new Date() && (
+                          !a.repair_job &&
+                          new Date(a.no_show_after || a.start_at) <=
+                            new Date() && (
                             <button
                               onClick={() =>
-                                action(() => staffApi.markAppointmentNoShow(a.id,undefined,a.updated_at))
+                                action(() =>
+                                  staffApi.markAppointmentNoShow(
+                                    a.id,
+                                    undefined,
+                                    a.updated_at,
+                                  ),
+                                )
                               }
                               className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                             >
                               No-show
                             </button>
                           )}
-                        {["requested", "confirmed"].includes(a.status) && !a.repair_job && (
-                          <button
-                            onClick={() =>
-                              action(() => staffApi.cancelAppointment(a.id,undefined,a.updated_at))
-                            }
-                            className="rounded border border-slate-200 px-2.5 py-1.5 text-xs"
-                          >
-                            Cancel
-                          </button>
-                        )}
+                        {["requested", "confirmed"].includes(a.status) &&
+                          !a.repair_job && (
+                            <button
+                              onClick={() =>
+                                action(() =>
+                                  staffApi.cancelAppointment(
+                                    a.id,
+                                    undefined,
+                                    a.updated_at,
+                                  ),
+                                )
+                              }
+                              className="rounded border border-slate-200 px-2.5 py-1.5 text-xs"
+                            >
+                              Cancel
+                            </button>
+                          )}
                       </span>
                     </div>
                   ))}
                 </>
               )}
 
-              {(kind === "jobs" || kind === "estimates" || kind === "quality") && (
+              {(kind === "jobs" ||
+                kind === "estimates" ||
+                kind === "quality") && (
                 <>
                   {kind === "quality" && (
                     <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
@@ -979,21 +1253,37 @@ export default function OperationsPage({
                         placeholder="Search job #, vehicle, plate, customer..."
                         className="sf-input min-w-[220px] flex-1 p-2.5 text-sm"
                       />
-                      <select
-                        value={listFilter}
-                        onChange={(e) => {
-                          setListFilter(e.target.value);
-                          setListPage(1);
-                        }}
-                        className="sf-input p-2.5 text-xs font-semibold"
-                      >
-                        <option value="all">All QC statuses</option>
-                        <option value="completed_for_quality_check">Awaiting QC</option>
-                        <option value="quality_check">In QC</option>
-                        <option value="ready_for_pickup">Ready for pickup</option>
-                        <option value="delivered">Delivered</option>
-                        <option value="in_progress">Returned (in progress)</option>
-                      </select>
+                      <div className="flex flex-wrap gap-2">
+                        {[["active", "All active"], ...qcStages].map(
+                          ([key, label]) => {
+                            const count = data.jobs.filter((j) => {
+                              const eligible =
+                                j.status === "in_progress"
+                                  ? returned(j)
+                                  : qcStages.some(([s]) => s === j.status);
+                              return (
+                                eligible &&
+                                (key === "active"
+                                  ? j.status !== "delivered"
+                                  : j.status === key)
+                              );
+                            }).length;
+                            return (
+                              <button
+                                key={key}
+                                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold aria-pressed:bg-blue-600 aria-pressed:text-white"
+                                aria-pressed={qcTab === key}
+                                onClick={() => {
+                                  selectQc(key);
+                                  setListPage(1);
+                                }}
+                              >
+                                {label} · {count}
+                              </button>
+                            );
+                          },
+                        )}
+                      </div>
                       <select
                         value={listSort}
                         onChange={(e) => {
@@ -1033,249 +1323,240 @@ export default function OperationsPage({
                     <span>STATUS</span>
                     <span>PRIMARY ACTION</span>
                   </div>
-                  {kind === "jobs" && jobRows.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-slate-500">
-                      No repair jobs match your current search or filters.
-                    </div>
-                  ) : (
-                    (kind === "estimates"
-                      ? visibleEstimateRows
-                      : kind === "jobs"
-                        ? jobRows.slice(
-                            (Math.min(jobPage, Math.max(1, Math.ceil(jobRows.length / jobPageSize))) - 1) *
-                              jobPageSize,
-                            Math.min(jobPage, Math.max(1, Math.ceil(jobRows.length / jobPageSize))) *
-                              jobPageSize,
-                          )
-                        : sliceList(jobRows)
-                    ).map(
-                    (j) => {
-                      const hasSafetyConcern =
-                        j.inspection_report?.findings?.some((f) =>
-                          ["high", "critical"].includes(f.severity),
-                        );
-                      const qc = j.quality_inspections?.[0];
-                      return (
-                        <div
-                          key={j.id}
-                          className="grid grid-cols-1 items-center gap-3 border-t border-slate-100 px-5 py-4 text-xs md:grid-cols-[135px_1.4fr_1.1fr_150px_230px]"
-                        >
-                          <div>
-                            <Link
-                              href={`${basePath}/repair-jobs/${j.id}`}
-                              className="font-mono font-bold text-blue-600 hover:underline"
-                            >
-                              {j.job_number}
-                            </Link>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <VehiclePhoto
-                              vehicle={j.vehicle}
-                              size={40}
-                              className="shrink-0"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <b className="block truncate text-slate-900">
-                                {j.vehicle?.make} {j.vehicle?.model}
-                              </b>
-                              <small className="block truncate text-slate-500">
-                                {j.appointment?.customer?.user?.name} ·{" "}
-                                <span className="font-mono">
-                                  {j.vehicle?.plate_number}
-                                </span>
-                              </small>
-                            </div>
-                          </div>
-
-                          <div>
-                            {kind === "estimates" ? (
-                              <div className="space-y-1">
-                                <div className="sf-money font-bold text-slate-900">
-                                  {j.estimate
-                                    ? `${formatPeso(j.estimate.total_amount)} · ${statusLabel(j.estimate.status)}`
-                                    : "No estimate yet"}
-                                </div>
-                                {j.inspection_report?.status === "submitted" && (
-                                  <div
-                                    className={`text-xs font-semibold ${
-                                      hasSafetyConcern
-                                        ? "text-red-700"
-                                        : "text-emerald-700"
-                                    }`}
-                                  >
-                                    {hasSafetyConcern
-                                      ? "Safety concerns found in inspection"
-                                      : "Initial inspection submitted"}
-                                  </div>
-                                )}
-                              </div>
-                            ) : kind === "quality" ? (
-                              <div className="space-y-1">
-                                {qc ? (
-                                  <div>
-                                    <b>Attempt #{qc.attempt_number}</b> ·{" "}
-                                    <span className={statusBadgeClass(qc.outcome || qc.status)}>
-                                      {statusLabel(qc.outcome || qc.status)}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <span className="text-slate-500">
-                                    Awaiting inspector start
-                                  </span>
-                                )}
-                                {qc?.checklist_items
-                                  ?.filter((c) => c.result === "fail")
-                                  .map((c) => (
-                                    <div key={c.id} className="text-xs text-red-700">
-                                      {c.label}: {c.failure_reason}
-                                    </div>
-                                  ))}
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <b className="text-slate-800">
-                                  {j.assigned_mechanic?.name || "Unassigned"}
-                                </b>
-                                <button
-                                  type="button"
-                                  onClick={() => openAssignment(j)}
-                                  disabled={
-                                    !["scheduled","awaiting_approval","in_progress","on_hold"].includes(j.status) ||
-                                    allEstimateItems(j).some(i => !i.decision || i.decision === "pending") ||
-                                    !allEstimateItems(j).some(
-                                      (item) => item.decision === "approved",
-                                    )
-                                  }
-                                  className="block font-bold text-blue-600 disabled:cursor-not-allowed disabled:text-slate-400"
-                                >
-                                  {j.assigned_mechanic
-                                    ? "Review scope / reassign"
-                                    : "Assign mechanic"}
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          <div>
-                            <span className={statusBadgeClass(j.status)}>
-                              {kind === "quality" &&
-                              j.status === "in_progress" &&
-                              qc?.outcome === "failed"
-                                ? "Corrections in progress"
-                                : j.status === "awaiting_approval" && j.estimate?.status === "approved" ? "Awaiting assignment" : statusLabel(j.status)}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {["appointments", "quality", "mechanics", "customers"].includes(kind) &&
-                !loading &&
-                activeRowsCount > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
-                    <span>
-                      Showing {(safeListPage - 1) * listPageSize + 1}–
-                      {Math.min(safeListPage * listPageSize, activeRowsCount)} of{" "}
-                      {activeRowsCount}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={safeListPage === 1}
-                        onClick={() =>
-                          setListPage((p) => Math.max(1, Math.min(p, listPageCount) - 1))
-                        }
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
+                  {(kind === "estimates"
+                    ? visibleEstimateRows
+                    : kind === "jobs"
+                      ? jobRows.slice(
+                          (Math.min(
+                            jobPage,
+                            Math.max(
+                              1,
+                              Math.ceil(jobRows.length / jobPageSize),
+                            ),
+                          ) -
+                            1) *
+                            jobPageSize,
+                          Math.min(
+                            jobPage,
+                            Math.max(
+                              1,
+                              Math.ceil(jobRows.length / jobPageSize),
+                            ),
+                          ) * jobPageSize,
+                        )
+                      : sliceList(jobRows)
+                  ).map((j) => {
+                    const hasSafetyConcern =
+                      j.inspection_report?.findings?.some((f) =>
+                        ["high", "critical"].includes(f.severity),
+                      );
+                    const qc = j.quality_inspections?.[0];
+                    return (
+                      <div
+                        key={j.id}
+                        className="grid grid-cols-1 items-center gap-3 border-t border-slate-100 px-5 py-4 text-xs md:grid-cols-[135px_1.4fr_1.1fr_150px_230px]"
                       >
-                        Previous
-                      </button>
-                      <span className="min-w-20 text-center font-semibold text-slate-700">
-                        Page {safeListPage} of {listPageCount}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={safeListPage >= listPageCount}
-                        onClick={() =>
-                          setListPage((p) =>
-                            Math.min(listPageCount, Math.min(p, listPageCount) + 1),
-                          )
-                        }
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-              {kind === "estimates" &&
-                              (j.status === "inspection" ? (
-                                <Link
-                                  href={`${basePath}/repair-jobs/${j.id}/estimate`}
-                                  className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
-                                >
-                                  {j.estimate ? "Revise estimate →" : "Prepare estimate →"}
-                                </Link>
-                              ) : j.estimate ? (
-                                <Link
-                                  href={`${basePath}/repair-jobs/${j.id}/estimate`}
-                                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
-                                >
-                                  View estimate →
-                                </Link>
-                              ) : null)}
-                            {role === "admin" &&
-                              kind === "quality" &&
-                              j.status === "completed_for_quality_check" && (
-                                <button
-                                  type="button"
-                                  onClick={() => setReturnJob(j)}
-                                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800"
-                                >
-                                  Return to work
-                                </button>
-                              )}
-                            {kind === "quality" &&
-                              j.status === "ready_for_pickup" &&
-                              qc?.outcome === "passed" && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setDeliveryJob(j);
-                                    setDeliveryError("");
-                                  }}
-                                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
-                                >
-                                  Record delivery →
-                                </button>
-                              )}
-                            {j.status === "delivered" && (
-                              <button
-                                type="button"
-                                onClick={() => printReleaseSlip(j)}
-                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
-                              >
-                                View / Print receipt
-                              </button>
-                            )}
-                            <Link
-                              href={`${basePath}/repair-jobs/${j.id}`}
-                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
-                            >
-                              Open hub →
-                            </Link>
+                        <div>
+                          <Link
+                            href={`${basePath}/repair-jobs/${j.id}`}
+                            className="font-mono font-bold text-blue-600 hover:underline"
+                          >
+                            {j.job_number}
+                          </Link>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <VehiclePhoto
+                            vehicle={j.vehicle}
+                            size={40}
+                            className="shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <b className="block truncate text-slate-900">
+                              {j.vehicle?.make} {j.vehicle?.model}
+                            </b>
+                            <small className="block truncate text-slate-500">
+                              {j.appointment?.customer?.user?.name} ·{" "}
+                              <span className="font-mono">
+                                {j.vehicle?.plate_number}
+                              </span>
+                            </small>
                           </div>
                         </div>
-                      );
-                    },
-                  )
-                  )}
+
+                        <div>
+                          {kind === "estimates" ? (
+                            <div className="space-y-1">
+                              <div className="sf-money font-bold text-slate-900">
+                                {j.estimate
+                                  ? `${formatPeso(j.estimate.total_amount)} · ${statusLabel(j.estimate.status)}`
+                                  : readyEstimate(j)
+                                    ? "Ready to prepare"
+                                    : "Awaiting inspection"}
+                              </div>
+                              {j.inspection_report?.status === "submitted" && (
+                                <div
+                                  className={`text-xs font-semibold ${
+                                    hasSafetyConcern
+                                      ? "text-red-700"
+                                      : "text-emerald-700"
+                                  }`}
+                                >
+                                  {hasSafetyConcern
+                                    ? "Safety concerns found in inspection"
+                                    : "Initial inspection submitted"}
+                                </div>
+                              )}
+                            </div>
+                          ) : kind === "quality" ? (
+                            <div className="space-y-1">
+                              {qc ? (
+                                <div>
+                                  <b>Attempt #{qc.attempt_number}</b> ·{" "}
+                                  <span
+                                    className={statusBadgeClass(
+                                      qc.outcome || qc.status,
+                                    )}
+                                  >
+                                    {statusLabel(qc.outcome || qc.status)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-500">
+                                  Awaiting inspector start
+                                </span>
+                              )}
+                              {qc?.checklist_items
+                                ?.filter((c) => c.result === "fail")
+                                .map((c) => (
+                                  <div
+                                    key={c.id}
+                                    className="text-xs text-red-700"
+                                  >
+                                    {c.label}: {c.failure_reason}
+                                  </div>
+                                ))}
+                            </div>
+                          ) : (
+                            <div className="space-y-1">
+                              <b className="text-slate-800">
+                                {j.assigned_mechanic?.name || "Unassigned"}
+                              </b>
+                              <button
+                                type="button"
+                                onClick={() => openAssignment(j)}
+                                disabled={
+                                  ![
+                                    "scheduled",
+                                    "awaiting_approval",
+                                    "in_progress",
+                                    "on_hold",
+                                  ].includes(j.status) ||
+                                  allEstimateItems(j).some(
+                                    (i) =>
+                                      !i.decision || i.decision === "pending",
+                                  ) ||
+                                  !allEstimateItems(j).some(
+                                    (item) => item.decision === "approved",
+                                  )
+                                }
+                                className="block font-bold text-blue-600 disabled:cursor-not-allowed disabled:text-slate-400"
+                              >
+                                {j.assigned_mechanic
+                                  ? "Review scope / reassign"
+                                  : "Assign mechanic"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <span className={statusBadgeClass(j.status)}>
+                            {kind === "quality" &&
+                            j.status === "in_progress" &&
+                            qc?.outcome === "failed"
+                              ? "Corrections in progress"
+                              : j.status === "awaiting_approval" &&
+                                  j.estimate?.status === "approved"
+                                ? "Awaiting assignment"
+                                : statusLabel(j.status)}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {kind === "estimates" &&
+                            (readyEstimate(j) ? (
+                              <Link
+                                href={`${basePath}/repair-jobs/${j.id}/estimate`}
+                                className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
+                              >
+                                {drafts.includes(j.id)
+                                  ? "Resume draft →"
+                                  : "Prepare estimate →"}
+                              </Link>
+                            ) : j.estimate ? (
+                              <Link
+                                href={`${basePath}/repair-jobs/${j.id}/estimate`}
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                              >
+                                View estimate →
+                              </Link>
+                            ) : null)}
+                          {role === "admin" &&
+                            kind === "quality" &&
+                            j.status === "completed_for_quality_check" && (
+                              <button
+                                type="button"
+                                onClick={() => setReturnJob(j)}
+                                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800"
+                              >
+                                Return to work
+                              </button>
+                            )}
+                          {kind === "quality" &&
+                            j.status === "ready_for_pickup" &&
+                            qc?.outcome === "passed" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeliveryJob(j);
+                                  setDeliveryError("");
+                                }}
+                                className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                              >
+                                Record delivery →
+                              </button>
+                            )}
+                          {j.status === "delivered" && (
+                            <button
+                              type="button"
+                              onClick={() => printReleaseSlip(j)}
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                            >
+                              View / Print receipt
+                            </button>
+                          )}
+                          <Link
+                            href={`${basePath}/repair-jobs/${j.id}`}
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                          >
+                            Open hub →
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </>
               )}
 
               {kind === "jobs" &&
                 jobViewMode === "table" &&
                 !loading &&
-                jobRows.length > 0 && (() => {
-                  const jobPageCount = Math.max(1, Math.ceil(jobRows.length / jobPageSize));
+                jobRows.length > 0 &&
+                (() => {
+                  const jobPageCount = Math.max(
+                    1,
+                    Math.ceil(jobRows.length / jobPageSize),
+                  );
                   const safeJobPage = Math.min(jobPage, jobPageCount);
                   return (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
@@ -1316,7 +1597,9 @@ export default function OperationsPage({
                           type="button"
                           disabled={safeJobPage >= jobPageCount}
                           onClick={() =>
-                            setJobPage((page) => Math.min(jobPageCount, page + 1))
+                            setJobPage((page) =>
+                              Math.min(jobPageCount, page + 1),
+                            )
                           }
                           className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
                         >
@@ -1387,9 +1670,7 @@ export default function OperationsPage({
                     const mechJobs = (data.jobs || []).filter(
                       (j) => j.assigned_mechanic_id === m.id,
                     );
-                    const activeCount = mechJobs.filter(
-                      (j) => !["delivered", "cancelled"].includes(j.status),
-                    ).length;
+                    const activeCount = mechJobs.filter(repairLoad).length;
                     const inProgressCount = mechJobs.filter(
                       (j) => j.status === "in_progress",
                     ).length;
@@ -1399,6 +1680,14 @@ export default function OperationsPage({
                     return (
                       <div
                         key={m.id}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedMechanicModal(m);
+                          }
+                        }}
                         onClick={() => setSelectedMechanicModal(m)}
                         className="grid cursor-pointer grid-cols-1 items-center gap-3 border-t border-slate-100 px-5 py-4 text-xs transition hover:bg-slate-50/80 md:grid-cols-[1.3fr_1.3fr_1.4fr_auto]"
                       >
@@ -1411,7 +1700,7 @@ export default function OperationsPage({
                         <span className="text-slate-600">{m.email}</span>
                         <span className="flex flex-wrap gap-1.5">
                           <span className="sf-status">
-                            {activeCount} active
+                            {activeCount} assigned
                           </span>
                           <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700">
                             {inProgressCount} in progress
@@ -1419,9 +1708,33 @@ export default function OperationsPage({
                           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
                             {completedCount} delivered
                           </span>
+                          {[
+                            "scheduled",
+                            "on_hold",
+                            "quality_check",
+                            "ready_for_pickup",
+                          ].map((status) => (
+                            <span
+                              className="rounded-lg bg-slate-100 p-1"
+                              key={status}
+                            >
+                              {
+                                mechJobs.filter(
+                                  (j) =>
+                                    j.status === status ||
+                                    (status === "quality_check" &&
+                                      j.status ===
+                                        "completed_for_quality_check"),
+                                ).length
+                              }{" "}
+                              {status === "quality_check"
+                                ? "QC"
+                                : statusLabel(status)}
+                            </span>
+                          ))}
                         </span>
                         <span className="font-bold text-blue-600">
-                          View jobs →
+                          Review workload →
                         </span>
                       </div>
                     );
@@ -1509,7 +1822,12 @@ export default function OperationsPage({
                             <>
                               <b>{c.vehicles.length}</b>{" "}
                               <span className="text-slate-500">
-                                ({c.vehicles.map((v) => v.plate_number).filter(Boolean).join(", ") || "No plate"})
+                                (
+                                {c.vehicles
+                                  .map((v) => v.plate_number)
+                                  .filter(Boolean)
+                                  .join(", ") || "No plate"}
+                                )
                               </span>
                             </>
                           ) : (
@@ -1531,21 +1849,25 @@ export default function OperationsPage({
                 </>
               )}
 
-              {["appointments", "quality", "mechanics", "customers"].includes(kind) &&
+              {["appointments", "quality", "mechanics", "customers"].includes(
+                kind,
+              ) &&
                 !loading &&
                 activeRowsCount > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
                     <span>
                       Showing {(safeListPage - 1) * listPageSize + 1}–
-                      {Math.min(safeListPage * listPageSize, activeRowsCount)} of{" "}
-                      {activeRowsCount}
+                      {Math.min(safeListPage * listPageSize, activeRowsCount)}{" "}
+                      of {activeRowsCount}
                     </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         disabled={safeListPage === 1}
                         onClick={() =>
-                          setListPage((p) => Math.max(1, Math.min(p, listPageCount) - 1))
+                          setListPage((p) =>
+                            Math.max(1, Math.min(p, listPageCount) - 1),
+                          )
                         }
                         className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
                       >
@@ -1559,7 +1881,10 @@ export default function OperationsPage({
                         disabled={safeListPage >= listPageCount}
                         onClick={() =>
                           setListPage((p) =>
-                            Math.min(listPageCount, Math.min(p, listPageCount) + 1),
+                            Math.min(
+                              listPageCount,
+                              Math.min(p, listPageCount) + 1,
+                            ),
                           )
                         }
                         className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
@@ -1587,7 +1912,9 @@ export default function OperationsPage({
                         type="button"
                         disabled={safeEstimatePage === 1}
                         onClick={() =>
-                          setEstimatePage((page) => Math.max(1, Math.min(page, estimatePageCount) - 1))
+                          setEstimatePage((page) =>
+                            Math.max(1, Math.min(page, estimatePageCount) - 1),
+                          )
                         }
                         className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
                       >
@@ -1601,7 +1928,10 @@ export default function OperationsPage({
                         disabled={safeEstimatePage >= estimatePageCount}
                         onClick={() =>
                           setEstimatePage((page) =>
-                            Math.min(estimatePageCount, Math.min(page, estimatePageCount) + 1),
+                            Math.min(
+                              estimatePageCount,
+                              Math.min(page, estimatePageCount) + 1,
+                            ),
                           )
                         }
                         className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600 disabled:opacity-40"
@@ -1661,7 +1991,9 @@ export default function OperationsPage({
                 </button>
               </div>
               <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">
-                Only customer-approved estimate items are authorized work. Inspection findings provide context and never authorize additional repairs.
+                Only customer-approved estimate items are authorized work.
+                Inspection findings provide context and never authorize
+                additional repairs.
               </div>
               <section className="mt-5">
                 <h3 className="text-sm font-bold text-slate-900">
@@ -1683,16 +2015,19 @@ export default function OperationsPage({
                         <p className="mt-1 text-xs text-slate-600">
                           Qty {item.quantity} ·{" "}
                           {formatPeso(
-                            Number(item.quantity || 0) * Number(item.unit_price || 0),
+                            Number(item.quantity || 0) *
+                              Number(item.unit_price || 0),
                           )}{" "}
-                          · Source: {item.source_label || "Documented requirement"}
+                          · Source:{" "}
+                          {item.source_label || "Documented requirement"}
                         </p>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-                    No approved items in the current estimate revision. Assignment is blocked.
+                    No approved items in the current estimate revision.
+                    Assignment is blocked.
                   </p>
                 )}
               </section>
@@ -1723,7 +2058,9 @@ export default function OperationsPage({
                   Active mechanic
                   <select
                     value={assignmentMechanicId}
-                    onChange={(event) => setAssignmentMechanicId(event.target.value)}
+                    onChange={(event) =>
+                      setAssignmentMechanicId(event.target.value)
+                    }
                     className="sf-input mt-2 w-full p-3 text-sm font-normal"
                   >
                     <option value="">Choose an active mechanic</option>
@@ -1734,7 +2071,7 @@ export default function OperationsPage({
                           (data.jobs || []).filter(
                             (job) =>
                               job.assigned_mechanic_id === mechanic.id &&
-                              !["delivered", "cancelled"].includes(job.status),
+                              repairLoad(job),
                           ).length
                         }{" "}
                         active jobs
@@ -1775,8 +2112,12 @@ export default function OperationsPage({
                     assignmentSaving ||
                     !assignmentMechanicId ||
                     assignmentApprovedItems.length === 0 ||
-                    assignmentItems.some(i => !i.decision || i.decision === "pending") ||
-                    (assignmentJob.status !== "awaiting_approval" && assignmentMechanicId === assignmentJob.assigned_mechanic_id)
+                    assignmentItems.some(
+                      (i) => !i.decision || i.decision === "pending",
+                    ) ||
+                    (assignmentJob.status !== "awaiting_approval" &&
+                      assignmentMechanicId ===
+                        assignmentJob.assigned_mechanic_id)
                   }
                   onClick={saveAssignment}
                   className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-50"
@@ -1804,159 +2145,161 @@ export default function OperationsPage({
           />
         )}
 
-        {boardLaneModal && (() => {
-          const laneModalPageSize = 10;
-          const q = boardLaneSearch.trim().toLowerCase();
-          const allLaneJobs = jobRows.filter((j) =>
-            boardLaneModal.statuses.includes(j.status),
-          );
-          const filteredLaneJobs = q
-            ? allLaneJobs.filter((j) =>
-                `${j.job_number || ""} ${j.vehicle?.make || ""} ${j.vehicle?.model || ""} ${j.vehicle?.plate_number || ""} ${j.appointment?.customer?.user?.name || ""}`
-                  .toLowerCase()
-                  .includes(q),
-              )
-            : allLaneJobs;
-          const lanePageCount = Math.max(
-            1,
-            Math.ceil(filteredLaneJobs.length / laneModalPageSize),
-          );
-          const safeLanePage = Math.min(boardLanePage, lanePageCount);
-          const visibleLaneJobs = filteredLaneJobs.slice(
-            (safeLanePage - 1) * laneModalPageSize,
-            safeLanePage * laneModalPageSize,
-          );
-          return (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
-              role="dialog"
-              aria-modal="true"
-              onClick={() => setBoardLaneModal(null)}
-            >
+        {boardLaneModal &&
+          (() => {
+            const laneModalPageSize = 10;
+            const q = boardLaneSearch.trim().toLowerCase();
+            const allLaneJobs = jobRows.filter((j) =>
+              boardLaneModal.statuses.includes(j.status),
+            );
+            const filteredLaneJobs = q
+              ? allLaneJobs.filter((j) =>
+                  `${j.job_number || ""} ${j.vehicle?.make || ""} ${j.vehicle?.model || ""} ${j.vehicle?.plate_number || ""} ${j.appointment?.customer?.user?.name || ""}`
+                    .toLowerCase()
+                    .includes(q),
+                )
+              : allLaneJobs;
+            const lanePageCount = Math.max(
+              1,
+              Math.ceil(filteredLaneJobs.length / laneModalPageSize),
+            );
+            const safeLanePage = Math.min(boardLanePage, lanePageCount);
+            const visibleLaneJobs = filteredLaneJobs.slice(
+              (safeLanePage - 1) * laneModalPageSize,
+              safeLanePage * laneModalPageSize,
+            );
+            return (
               <div
-                className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl"
-                onClick={(event) => event.stopPropagation()}
+                className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                onClick={() => setBoardLaneModal(null)}
               >
-                <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-                  <div className="flex items-center gap-2.5">
-                    <h2 className="text-base font-bold text-slate-900">
-                      {boardLaneModal.title}
-                    </h2>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
-                      {filteredLaneJobs.length}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Close lane jobs dialog"
-                    onClick={() => setBoardLaneModal(null)}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                  >
-                    Close
-                  </button>
-                </div>
-                <div className="border-b border-slate-100 px-5 py-3">
-                  <input
-                    value={boardLaneSearch}
-                    onChange={(event) => {
-                      setBoardLaneSearch(event.target.value);
-                      setBoardLanePage(1);
-                    }}
-                    placeholder="Filter lane by job #, customer, vehicle, or plate..."
-                    className="sf-input w-full px-3.5 py-2 text-xs"
-                  />
-                </div>
-                <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
-                  {visibleLaneJobs.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-slate-500">
-                      No jobs in this lane match &ldquo;{boardLaneSearch}&rdquo;.
+                <div
+                  className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-base font-bold text-slate-900">
+                        {boardLaneModal.title}
+                      </h2>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
+                        {filteredLaneJobs.length}
+                      </span>
                     </div>
-                  ) : (
-                    visibleLaneJobs.map((j) => (
-                      <button
-                        key={j.id}
-                        type="button"
-                        onClick={() => setBoardDetailJob(j)}
-                        className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-blue-400 hover:bg-blue-50/30"
-                      >
-                        <div className="flex min-w-0 flex-1 items-center gap-3">
-                          <VehiclePhoto
-                            vehicle={j.vehicle}
-                            size={44}
-                            className="shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-xs font-extrabold text-blue-600">
-                                {j.job_number}
-                              </span>
-                              <span className={statusBadgeClass(j.status)}>
-                                {statusLabel(j.status)}
-                              </span>
-                            </div>
-                            <div className="mt-1 truncate text-sm font-bold text-slate-900">
-                              {j.appointment?.customer?.user?.name ||
-                                "Walk-in customer"}
-                            </div>
-                            <div className="mt-0.5 truncate text-xs text-slate-500">
-                              {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
-                              {j.vehicle?.make} {j.vehicle?.model}
-                              {j.vehicle?.plate_number
-                                ? ` · ${j.vehicle.plate_number}`
-                                : ""}
+                    <button
+                      type="button"
+                      aria-label="Close lane jobs dialog"
+                      onClick={() => setBoardLaneModal(null)}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="border-b border-slate-100 px-5 py-3">
+                    <input
+                      value={boardLaneSearch}
+                      onChange={(event) => {
+                        setBoardLaneSearch(event.target.value);
+                        setBoardLanePage(1);
+                      }}
+                      placeholder="Filter lane by job #, customer, vehicle, or plate..."
+                      className="sf-input w-full px-3.5 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+                    {visibleLaneJobs.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        No jobs in this lane match &ldquo;{boardLaneSearch}
+                        &rdquo;.
+                      </div>
+                    ) : (
+                      visibleLaneJobs.map((j) => (
+                        <button
+                          key={j.id}
+                          type="button"
+                          onClick={() => setBoardDetailJob(j)}
+                          className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-blue-400 hover:bg-blue-50/30"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-3">
+                            <VehiclePhoto
+                              vehicle={j.vehicle}
+                              size={44}
+                              className="shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-xs font-extrabold text-blue-600">
+                                  {j.job_number}
+                                </span>
+                                <span className={statusBadgeClass(j.status)}>
+                                  {statusLabel(j.status)}
+                                </span>
+                              </div>
+                              <div className="mt-1 truncate text-sm font-bold text-slate-900">
+                                {j.appointment?.customer?.user?.name ||
+                                  "Walk-in customer"}
+                              </div>
+                              <div className="mt-0.5 truncate text-xs text-slate-500">
+                                {j.vehicle?.year ? `${j.vehicle.year} ` : ""}
+                                {j.vehicle?.make} {j.vehicle?.model}
+                                {j.vehicle?.plate_number
+                                  ? ` · ${j.vehicle.plate_number}`
+                                  : ""}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                        <span className="shrink-0 text-xs font-bold text-blue-600">
-                          Details →
+                          <span className="shrink-0 text-xs font-bold text-blue-600">
+                            Details →
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  {filteredLaneJobs.length > laneModalPageSize && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
+                      <span>
+                        Showing {(safeLanePage - 1) * laneModalPageSize + 1}–
+                        {Math.min(
+                          safeLanePage * laneModalPageSize,
+                          filteredLaneJobs.length,
+                        )}{" "}
+                        of {filteredLaneJobs.length}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={safeLanePage === 1}
+                          onClick={() =>
+                            setBoardLanePage((p) => Math.max(1, p - 1))
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-600 disabled:opacity-40"
+                        >
+                          Previous
+                        </button>
+                        <span className="font-semibold text-slate-700">
+                          Page {safeLanePage} of {lanePageCount}
                         </span>
-                      </button>
-                    ))
+                        <button
+                          type="button"
+                          disabled={safeLanePage >= lanePageCount}
+                          onClick={() =>
+                            setBoardLanePage((p) =>
+                              Math.min(lanePageCount, p + 1),
+                            )
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-600 disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
-                {filteredLaneJobs.length > laneModalPageSize && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
-                    <span>
-                      Showing {(safeLanePage - 1) * laneModalPageSize + 1}–
-                      {Math.min(
-                        safeLanePage * laneModalPageSize,
-                        filteredLaneJobs.length,
-                      )}{" "}
-                      of {filteredLaneJobs.length}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={safeLanePage === 1}
-                        onClick={() =>
-                          setBoardLanePage((p) => Math.max(1, p - 1))
-                        }
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-600 disabled:opacity-40"
-                      >
-                        Previous
-                      </button>
-                      <span className="font-semibold text-slate-700">
-                        Page {safeLanePage} of {lanePageCount}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={safeLanePage >= lanePageCount}
-                        onClick={() =>
-                          setBoardLanePage((p) =>
-                            Math.min(lanePageCount, p + 1),
-                          )
-                        }
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-bold text-slate-600 disabled:opacity-40"
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
 
         {selectedMechanicModal && (
           <MechanicWorkloadDialog
@@ -1977,143 +2320,149 @@ export default function OperationsPage({
           />
         )}
 
-        {boardDetailJob && (() => {
-          const activeJob =
-            (data.jobs || []).find((j) => j.id === boardDetailJob.id) ||
-            boardDetailJob;
-          return (
-            <div
-              className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4"
-              role="dialog"
-              aria-modal="true"
-              onClick={() => setBoardDetailJob(null)}
-            >
+        {boardDetailJob &&
+          (() => {
+            const activeJob =
+              (data.jobs || []).find((j) => j.id === boardDetailJob.id) ||
+              boardDetailJob;
+            return (
               <div
-                className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
-                onClick={(e) => e.stopPropagation()}
+                className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                onClick={() => setBoardDetailJob(null)}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-extrabold text-blue-600">
-                        {activeJob.job_number}
-                      </span>
-                      <span className={statusBadgeClass(activeJob.status)}>
-                        {statusLabel(activeJob.status)}
-                      </span>
+                <div
+                  className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm font-extrabold text-blue-600">
+                          {activeJob.job_number}
+                        </span>
+                        <span className={statusBadgeClass(activeJob.status)}>
+                          {statusLabel(activeJob.status)}
+                        </span>
+                      </div>
+                      <h2 className="mt-2 text-lg font-bold text-slate-900">
+                        {activeJob.appointment?.customer?.user?.name ||
+                          "Walk-in customer"}
+                      </h2>
+                      <p className="mt-0.5 text-sm text-slate-500">
+                        {activeJob.vehicle?.year
+                          ? `${activeJob.vehicle.year} `
+                          : ""}
+                        {activeJob.vehicle?.make} {activeJob.vehicle?.model}
+                        {activeJob.vehicle?.plate_number
+                          ? ` · ${activeJob.vehicle.plate_number}`
+                          : ""}
+                      </p>
                     </div>
-                    <h2 className="mt-2 text-lg font-bold text-slate-900">
-                      {activeJob.appointment?.customer?.user?.name ||
-                        "Walk-in customer"}
-                    </h2>
-                    <p className="mt-0.5 text-sm text-slate-500">
-                      {activeJob.vehicle?.year ? `${activeJob.vehicle.year} ` : ""}
-                      {activeJob.vehicle?.make} {activeJob.vehicle?.model}
-                      {activeJob.vehicle?.plate_number
-                        ? ` · ${activeJob.vehicle.plate_number}`
-                        : ""}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setBoardDetailJob(null)}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                  >
-                    Close
-                  </button>
-                </div>
-
-                <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-500">
-                      Assigned mechanic
-                    </span>
-                    <span className="font-bold text-slate-900">
-                      {activeJob.assigned_mechanic?.name || "Unassigned"}
-                    </span>
-                  </div>
-                  {activeJob.estimate && (
-                    <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
-                      <span className="font-semibold text-slate-500">
-                        Estimate
-                      </span>
-                      <span className="sf-money font-bold text-slate-900">
-                        {formatPeso(activeJob.estimate.total_amount)} (
-                        {statusLabel(activeJob.estimate.status)})
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-                  <Link
-                    href={`${basePath}/repair-jobs/${activeJob.id}`}
-                    onClick={() => {
-                      setBoardDetailJob(null);
-                      setBoardLaneModal(null);
-                    }}
-                    className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
-                  >
-                    Open hub →
-                  </Link>
-                  {activeJob.status === "delivered" && (
                     <button
                       type="button"
-                      onClick={() => printReleaseSlip(activeJob)}
-                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                      onClick={() => setBoardDetailJob(null)}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
                     >
-                      View / Print receipt
+                      Close
                     </button>
-                  )}
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeJob.status === "received" &&
-                      !activeJob.checked_in_at && (
-                        <button
-                          type="button"
+                  </div>
+
+                  <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-500">
+                        Assigned mechanic
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        {activeJob.assigned_mechanic?.name || "Unassigned"}
+                      </span>
+                    </div>
+                    {activeJob.estimate && (
+                      <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
+                        <span className="font-semibold text-slate-500">
+                          Estimate
+                        </span>
+                        <span className="sf-money font-bold text-slate-900">
+                          {formatPeso(activeJob.estimate.total_amount)} (
+                          {statusLabel(activeJob.estimate.status)})
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      href={`${basePath}/repair-jobs/${activeJob.id}`}
+                      onClick={() => {
+                        setBoardDetailJob(null);
+                        setBoardLaneModal(null);
+                      }}
+                      className="sf-primary rounded-lg px-4 py-2 text-xs font-bold"
+                    >
+                      Open hub →
+                    </Link>
+                    {activeJob.status === "delivered" && (
+                      <button
+                        type="button"
+                        onClick={() => printReleaseSlip(activeJob)}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                      >
+                        View / Print receipt
+                      </button>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeJob.status === "received" &&
+                        !activeJob.checked_in_at && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void action(() =>
+                                staffApi.checkInRepairJob(activeJob.id),
+                              );
+                              setBoardDetailJob(null);
+                            }}
+                            className="rounded-lg bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                          >
+                            Check in
+                          </button>
+                        )}
+                      {readyEstimate(activeJob) && (
+                        <Link
+                          href={`${basePath}/repair-jobs/${activeJob.id}/estimate`}
                           onClick={() => {
-                            void action(() =>
-                              staffApi.checkInRepairJob(activeJob.id),
-                            );
                             setBoardDetailJob(null);
+                            setBoardLaneModal(null);
                           }}
                           className="rounded-lg bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
                         >
-                          Check in
-                        </button>
+                          Estimate →
+                        </Link>
                       )}
-                    {activeJob.status === "inspection" && (
-                      <Link
-                        href={`${basePath}/repair-jobs/${activeJob.id}/estimate`}
-                        onClick={() => {
-                          setBoardDetailJob(null);
-                          setBoardLaneModal(null);
-                        }}
-                        className="rounded-lg bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                      >
-                        Estimate →
-                      </Link>
-                    )}
-                    {activeJob.status === "awaiting_approval" &&
-                      allEstimateItems(activeJob).some(
-                        (item) => item.decision === "approved",
-                      ) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBoardDetailJob(null);
-                            openAssignment(activeJob);
-                          }}
-                          className="rounded-lg bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
-                        >
-                          Assign mechanic
-                        </button>
-                      )}
+                      {activeJob.status === "awaiting_approval" &&
+                        !allEstimateItems(activeJob).some(
+                          (i) => !i.decision || i.decision === "pending",
+                        ) &&
+                        allEstimateItems(activeJob).some(
+                          (item) => item.decision === "approved",
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBoardDetailJob(null);
+                              openAssignment(activeJob);
+                            }}
+                            className="rounded-lg bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                          >
+                            Assign mechanic
+                          </button>
+                        )}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
       </main>
       {returnJob && (
         <div
@@ -2129,7 +2478,8 @@ export default function OperationsPage({
               Return {returnJob.job_number} to mechanic?
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              This job will move back to In Progress so the mechanic can update the repair before quality inspection.
+              This job will move back to In Progress so the mechanic can update
+              the repair before quality inspection.
             </p>
             <label className="mt-4 block text-xs font-bold text-slate-600">
               Reason / instructions for mechanic

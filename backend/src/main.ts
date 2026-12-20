@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { inspectionBody } from './repair-job/inspection-body.js';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { ValidationPipe } from '@nestjs/common';
@@ -40,6 +41,8 @@ async function bootstrap() {
     credentials: true,
   });
 
+  app.use('/repair-jobs/:id/inspection-report', inspectionBody);
+  app.use('/repair-jobs/:id/quality-inspections/:attemptId', inspectionBody);
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

@@ -1416,6 +1416,7 @@ describe('RepairJobService updateInspectionReport', () => {
         create: vi.fn().mockResolvedValue({ id: 'finding-2' }),
       },
       inspectionReport: {
+        updateMany: vi.fn().mockResolvedValue({count:1}),
         update: vi.fn().mockResolvedValue({ id: 'report-1', status: 'draft', findings: [] }),
       },
       auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) },

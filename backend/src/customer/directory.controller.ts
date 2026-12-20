@@ -1,4 +1,5 @@
-import {specs,identity,displayName} from '../profile-fields.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
+import { specs, identity, displayName } from '../profile-fields.js';
 import {
   BadRequestException,
   Body,
@@ -61,6 +62,7 @@ export class DirectoryController {
     private db: PrismaService,
     private customers: CustomerService,
     private auth: AuthService,
+    private realtime: RealtimeService,
   ) {}
 
   @Get()
@@ -134,7 +136,8 @@ export class DirectoryController {
       const updated = await tx.customer.update({
         where: { id },
         data: {
-          ...identity(dto),phone: dto.phone.trim(),
+          ...identity(dto),
+          phone: dto.phone.trim(),
           user: { update: { name: displayName(dto)! } },
         },
       });
@@ -193,7 +196,8 @@ export class DirectoryController {
         throw new BadRequestException('Active customer required.');
       const data = {
         plate_number: normalizePhPlate(dto.plate_number),
-        ...specs(dto),make: dto.make.trim(),
+        ...specs(dto),
+        make: dto.make.trim(),
         model: dto.model.trim(),
         year: dto.year,
       };
@@ -224,7 +228,7 @@ export class DirectoryController {
   }
 
   @Post(':kind/:id/archive')
-  archive(
+  async archive(
     @Req() req: Actor,
     @Param('kind') kind: string,
     @Param('id') id: string,
@@ -239,7 +243,7 @@ export class DirectoryController {
         'Only administrators can archive, decline or restore.',
       );
     const customer = kind === 'customers';
-    return this.db.$transaction(async (tx) => {
+    const result = await this.db.$transaction(async (tx) => {
       await lockSchedule(tx);
       const record = customer
         ? await tx.customer.findUnique({ where: { id } })
@@ -291,5 +295,7 @@ export class DirectoryController {
       );
       return data;
     });
+    this.realtime.emit('users', 'directory_changed', id);
+    return result;
   }
 }

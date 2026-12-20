@@ -1,5 +1,5 @@
 import {
-  IsArray,
+  IsArray, ArrayMaxSize,
   IsBoolean,
   IsIn,
   IsInt,
@@ -77,13 +77,16 @@ export class InspectionFindingDto {
   @IsOptional() @IsUUID() id?: string;
   @IsString() @IsNotEmpty() @MaxLength(200) component: string;
   @IsString() @IsNotEmpty() @MaxLength(3000) description: string;
-  @IsString() @IsNotEmpty() @MaxLength(1000) result: string;
+  @IsOptional() @IsString() @MaxLength(1000) result?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({each:true}) @MaxLength(1600000,{each:true}) photos?:string[];
   @IsIn(INSPECTION_SEVERITIES) severity: string;
   @IsString() @IsNotEmpty() @MaxLength(2000) recommendation: string;
   @IsIn(INSPECTION_SOURCES) source: string;
 }
 
 export class SaveInspectionReportDto {
+  @IsOptional() @IsString() @MaxLength(3000) no_issue_note?:string;
+  @IsOptional() @IsString() updated_at?:string;
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => InspectionFindingDto)
@@ -91,6 +94,7 @@ export class SaveInspectionReportDto {
 }
 
 export class QualityInspectionCheckResultDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({each:true}) @MaxLength(1600000,{each:true}) photos?:string[];
   @IsUUID() id: string;
   @IsOptional() @IsIn(['pass', 'fail']) result?: string;
   @IsOptional() @IsString() @MaxLength(2000) notes?: string;
@@ -98,6 +102,7 @@ export class QualityInspectionCheckResultDto {
 }
 
 export class UpdateQualityInspectionDto {
+  @IsOptional() @IsString() updated_at?:string;
   @IsOptional() @IsString() @MaxLength(5000) notes?: string;
   @IsOptional()
   @IsArray()

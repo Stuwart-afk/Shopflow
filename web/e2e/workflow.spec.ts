@@ -1,3 +1,4 @@
+import {inbox as startStaffInbox} from "./staff-inbox";
 import { expect, test, type Page } from "@playwright/test";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
@@ -23,6 +24,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
     const inspectorCtx = await browser.newContext();
 
     const adminPage = await adminCtx.newPage();
+    for (const ctx of [adminCtx,advisorCtx,inspectorCtx])ctx.setDefaultTimeout(10000);
     const advisorPage = await advisorCtx.newPage();
     const inspectorPage = await inspectorCtx.newPage();
 
@@ -31,17 +33,20 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       await loginWeb(adminPage, "admin@admin.com", "admin12345");
       await expect(adminPage).toHaveURL(/\/admin\/dashboard/);
       await expect(adminPage.getByText("Approved value")).toBeVisible();
-      const adminToken = await adminPage.evaluate(() =>
-        localStorage.getItem("access_token"),
-      );
-
       await adminPage.getByRole("link", { name: "Shop settings" }).click();
       await expect(adminPage).toHaveURL(/\/admin\/settings/);
       await expect(
         adminPage.getByRole("heading", { name: "Operating calendar" }),
       ).toBeVisible();
 
-      await adminPage.getByRole("link", { name: "Reports & revenue" }).click();
+      const closing=adminPage.getByLabel("Monday closing time");
+      const oldClose=await closing.inputValue();
+      await closing.fill(oldClose==="18:00"?"18:30":"18:00");
+      await adminPage.getByRole("button",{name:"Review changes"}).click();
+      await expect(adminPage.getByRole("button",{name:"Publish calendar"})).toBeVisible();
+      await adminPage.getByRole("button",{name:"Discard draft"}).click();
+      await expect(closing).toHaveValue(oldClose);
+      await adminPage.getByRole("link", { name: "Reports & analytics" }).click();
       await expect(adminPage).toHaveURL(/\/admin\/reports/);
       await expect(
         adminPage.getByRole("button", { name: "Print report" }),
@@ -56,19 +61,65 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
 
       // ── 2. Setup Customer, Vehicle, Inspector, and Booking via Mobile API ──
       const uid = Date.now();
-      const inspEmail = `pw-insp-${uid}@shopflow.test`;
-      const inspRes = await request.post(`${API_URL}/admin/users`, {
-        headers: { Authorization: `Bearer ${adminToken}` },
-        data: {
-          name: "PW Inspector",
-          email: inspEmail,
-          password: "Password123!",
-          role: "vehicle_inspector",
-        },
-      });
-      expect(inspRes.ok()).toBeTruthy();
-      const inspUser = await inspRes.json();
-
+      const inspEmail = `pw-insp-${uid}@shopflow.invalid`;
+      const mail=await startStaffInbox();
+      let inspUser:{id:string};
+      try{
+        await adminPage.goto("/admin/users");
+        await adminPage.getByRole("button",{name:/Add staff/}).click();
+        const dialog=adminPage.getByRole("dialog");
+        await expect(dialog.getByLabel("Staff role")).toHaveValue("");
+        await dialog.getByLabel("Staff role").selectOption("admin");
+        await expect(dialog.getByLabel("Your administrator password")).toBeVisible();
+        await dialog.getByLabel("Staff role").selectOption("vehicle_inspector");
+        await expect(dialog.locator("input[type=password]")).toHaveCount(0);
+        await dialog.getByLabel("First name").fill("PW");
+        await dialog.getByLabel("Last name").fill("Inspector");
+        await dialog.getByLabel("Email address").fill(inspEmail);
+        await dialog.getByLabel("Contact number").fill("0917 123 4567");
+        await dialog.locator('input[type=file]').setInputFiles("app/icon.png");
+        await expect(dialog.getByAltText("Staff profile")).toBeVisible();
+        await adminPage.screenshot({path:test.info().outputPath("staff-invite.png")});
+        await adminPage.setViewportSize({width:360,height:800});
+        expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+        await adminPage.screenshot({path:test.info().outputPath("staff-phone.png")});
+        const created=adminPage.waitForResponse(r=>r.url().endsWith("/admin/users")&&r.request().method()==="POST");
+        await dialog.getByRole("button",{name:"Send invitation"}).click();
+        const response=await created;expect(response.status()).toBe(201);
+        inspUser=await response.json();
+        await expect(adminPage.getByText(/Invitation sent to/)).toBeVisible();
+        const code=mail.code(inspEmail);expect(code).toBeTruthy();
+        await adminPage.getByRole("button",{name:new RegExp(inspEmail)}).click();
+        await expect(dialog.getByAltText("Staff profile")).toBeVisible();
+        await expect(dialog.getByRole("button",{name:"Resend invitation"})).toBeVisible();
+        await dialog.getByRole("button",{name:"Edit staff"}).click();
+        await dialog.getByLabel("Middle name").fill("M");
+        await dialog.getByRole("button",{name:"Save changes"}).click();
+        await expect(adminPage.getByText("Staff details updated.")).toBeVisible();
+        await inspectorPage.setViewportSize({width:360,height:800});
+        await inspectorPage.goto("/login");
+        await inspectorPage.getByText("Activate staff account").click();
+        await inspectorPage.getByLabel("Email address").fill(inspEmail);
+        expect(await inspectorPage.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+        await inspectorPage.screenshot({path:test.info().outputPath("staff-activation.png")});
+        await inspectorPage.getByLabel("Invitation code").fill(code!);
+        await inspectorPage.getByLabel("New password").fill("Password123!");
+        await inspectorPage.getByLabel("Confirm password").fill("Password123!");
+        await inspectorPage.getByRole("button",{name:"Activate account"}).click();
+        await expect(inspectorPage.getByText("Your account is active")).toBeVisible();
+        await inspectorPage.setViewportSize({width:1366,height:900});
+        await adminPage.setViewportSize({width:1366,height:900});
+        await adminPage.getByRole("button",{name:/Active staff/}).click();
+        await adminPage.getByRole("button",{name:"Refresh",exact:true}).click();
+        await adminPage.getByRole("searchbox",{name:"Search accounts"}).fill(inspEmail);
+        await expect(adminPage.getByText("PW M Inspector")).toBeVisible();
+        await adminPage.getByText("PW M Inspector").click();
+        await expect(dialog.getByText("Active",{exact:true})).toBeVisible();
+        await adminPage.screenshot({path:test.info().outputPath("staff-profile.png")});
+        await dialog.getByRole("button",{name:"Close"}).click();
+        await adminPage.getByRole("searchbox",{name:"Search accounts"}).clear();
+        await adminPage.screenshot({path:test.info().outputPath("staff-list.png")});
+      }finally{mail.close()}
       const custEmail = `pw-cust-${uid}@shopflow.test`;
       const regRes = await request.post(`${API_URL}/auth/register`, {
         data: {
@@ -275,23 +326,19 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       await expect(inspectorPage).toHaveURL(/\/inspector\/dashboard/);
 
       await inspectorPage.goto(`/inspector/inspection/${jobId}`);
-      await inspectorPage
-        .getByRole("button", { name: "+ Brakes & Suspension" })
-        .click();
-      await inspectorPage.getByRole("button", { name: "Save draft" }).click();
-      await expect(inspectorPage.getByText(/Draft saved at/i)).toBeVisible();
-
-      await inspectorPage.getByRole("button", { name: "Submit report" }).click();
-      await inspectorPage
-        .getByRole("button", { name: /Submit/i })
-        .last()
-        .click();
-      await expect(
-        inspectorPage.getByText(
-          "Inspection report submitted to the Service Advisor.",
-        ),
-      ).toBeVisible();
-      await inspectorPage.getByRole("button", { name: "OK" }).click();
+      await inspectorPage.getByText("＋ Add finding").click();
+      const form=inspectorPage.getByRole("dialog");
+      await form.getByLabel("Component").fill("Front brake pads");
+      await form.getByLabel("Severity").selectOption("high");
+      await form.getByPlaceholder("What did you observe and why does it matter?").fill("Uneven pad wear");
+      await form.getByLabel("Recommendation").fill("Check rotor and replace pads");
+      await form.getByRole("button",{name:"Add finding"}).click();
+      await expect(inspectorPage.getByText("Uneven pad wear")).toBeVisible();
+      await inspectorPage.reload();
+      await expect(inspectorPage.getByText("Uneven pad wear")).toBeVisible();
+      await inspectorPage.getByText("Review report →").click();
+      await form.getByText("Submit to advisor").click();
+      await expect(inspectorPage.getByText(/Submitted to advisor/)).toBeVisible();
 
       await advisorPage.goto(`/advisor/repair-jobs/${jobId}/inspection`);
       const printReport = advisorPage.getByRole("button", { name: "Print / Save as PDF" });
@@ -406,12 +453,12 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       };
       await propose(jobId, appt.start_at);
       await advisorPage.reload();
+      await advisorPage.getByRole("button",{name:"Review estimated completion"}).click();
       await advisorPage
         .getByRole("button", { name: "Confirm and notify customer" })
         .click();
-      await expect(
-        advisorPage.getByText("Mechanic proposed", { exact: false }),
-      ).toHaveCount(0);
+      await expect(advisorPage.getByRole("button",{name:"Review estimated completion"})).toHaveCount(0);
+      await expect(advisorPage.getByRole("dialog").filter({hasText:"Proposed finish"})).toHaveCount(0);
       const published = await request.get(
         API_URL + "/repair-jobs/me/" + jobId,
         { headers: { Authorization: "Bearer " + custToken } },
@@ -452,12 +499,12 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
         await passButtons.nth(i).click();
       }
       await inspectorPage
-        .getByRole("button", { name: /Submit pass \/ fail/i })
+        .getByRole("button", { name: /Review report/i })
         .first()
         .click();
       await inspectorPage
         .getByRole("dialog")
-        .getByRole("button", { name: /Submit pass \/ fail/i })
+        .getByRole("button", { name: /Mark ready for pickup/i })
         .click();
       await expect(
         inspectorPage.getByText("Inspection passed; job is ready for pickup."),
@@ -487,6 +534,29 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       await adminPage.screenshot({ path: test.info().outputPath("reports-phone.png") });
       await adminPage.setViewportSize({ width: 1366, height: 900 });
       await adminPage.screenshot({ path: test.info().outputPath("reports-desktop.png") });
+      const download=adminPage.waitForEvent("download");
+      await adminPage.getByRole("button",{name:"Export CSV"}).click();
+      expect((await download).suggestedFilename()).toMatch(/csv$/);
+      for(const name of ["Appointments","Mechanics","Quality","Repairs"]){
+        await adminPage.getByRole("button",{name,exact:true}).click();
+        await expect(adminPage.getByRole("heading",{name:new RegExp("^"+name+" ·")})).toBeVisible();
+      }
+      await adminPage.setViewportSize({width:360,height:800});
+      for(const [route,label] of [["dashboard","Approved value"],["reports","Rework rate"],["appointments","Weekly calendar · Manila"],["settings","Operating calendar"],["users","Inactive accounts"],["audit","Export all matches"],["operations","Quality & release"],["services","Catalog management"]]){
+        await adminPage.goto("/admin/"+route);
+        await expect(adminPage.getByText(label,{exact:true}).last()).toBeVisible();
+        await adminPage.waitForTimeout(450);
+        await adminPage.screenshot({path:test.info().outputPath("admin-"+route+".png")});
+        expect.soft(await adminPage.evaluate(()=>document.documentElement.scrollWidth),route).toBeLessThanOrEqual(360);
+        if(route==="operations"){
+         for(const name of ["Inspectors","Quality & release","Mechanics","Appointments"]){
+          await adminPage.getByRole("button",{name,exact:true}).first().click();
+          await adminPage.waitForTimeout(350);
+          expect.soft(await adminPage.evaluate(()=>document.documentElement.scrollWidth),name).toBeLessThanOrEqual(360);
+         }
+        }
+      }
+      await adminPage.setViewportSize({width:1366,height:900});
       await adminPage.goto(`/admin/repair-jobs/${jobId}`);
       await expect(adminPage).toHaveURL(new RegExp(`/admin/repair-jobs/${jobId}`));
       await adminPage.getByRole("link", { name: "Overview" }).first().click();
@@ -702,6 +772,7 @@ test.describe("ShopFlow End-to-End UI + Mobile API Workflow", () => {
       expect(reject2Res.ok(), await reject2Res.text()).toBeTruthy();
 
       await advisorPage.goto(`/advisor/repair-jobs/${job2.id}`);
+      await advisorPage.getByRole("button",{name:/Estimate & approvals/}).click();
       await expect(advisorPage.getByText(/Statement #2 · New proposed findings/i)).toBeVisible();
       await expect(advisorPage.getByText(/rejected/i).first()).toBeVisible();
 

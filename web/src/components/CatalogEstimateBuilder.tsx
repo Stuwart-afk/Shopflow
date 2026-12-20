@@ -1,5 +1,6 @@
 "use client";
 
+import InspectionPhotos from "./InspectionPhotos";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -34,22 +35,13 @@ type CatalogEntry = {
   estimated_duration_minutes?: number;
 };
 
-type EstimateDraftItem = {
-  key: string;
-  description: string;
-  quantity: number;
-  unit_price: number;
-  item_type: "labor" | "part";
-  catalog_service_id?: string;
-  catalog_part_id?: string;
-  source_type:
-    | "requested_service"
-    | "inspection_finding"
-    | "documented_requirement";
-  source_id?: string;
-  source_label: string;
-};
-
+import {
+  readDraft,
+  saveDraft,
+  forgetDraft,
+  type EstimateDraftItem,
+} from "@/lib/estimateDraft";
+import { readyEstimate } from "@/lib/advisor";
 let draftKeySeq = 1;
 const nextDraftKey = () => `draft-${draftKeySeq++}`;
 
@@ -69,7 +61,7 @@ function createBlankItem(
       catalog_part_id: itemType === "part" ? "" : undefined,
       source_type: "inspection_finding",
       source_id: finding.id,
-      source_label: `${finding.component}: ${finding.result}`,
+      source_label: `${finding.component}: ${finding.result || finding.description.slice(0, 120)}`,
     };
   }
   return {
@@ -115,9 +107,12 @@ export default function CatalogEstimateBuilder({
   const [report, setReport] = useState<InspectionReport | null>(null);
   const [catalogServices, setCatalogServices] = useState<Service[]>([]);
   const [catalogParts, setCatalogParts] = useState<Part[]>([]);
+  const [draftNotice, showDraft] = useState("");
   const [description, setDescription] = useState("");
   const [items, setItems] = useState<EstimateDraftItem[]>([]);
-  const [editingSourceKeys, setEditingSourceKeys] = useState<Record<string, boolean>>({});
+  const [editingSourceKeys, setEditingSourceKeys] = useState<
+    Record<string, boolean>
+  >({});
   const [overlapConfirmed, setOverlapConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -128,7 +123,7 @@ export default function CatalogEstimateBuilder({
     setError("");
     try {
       const [jobs, activeServices, activeParts] = await Promise.all([
-        staffApi.repairJobs(),
+        staffApi.repairJobs(jobId),
         staffApi.servicesActive(),
         staffApi.partsActive(),
       ]);
@@ -142,14 +137,17 @@ export default function CatalogEstimateBuilder({
       setCatalogServices(activeServices);
       setCatalogParts(activeParts);
       const isSupplemental =
-        ["in_progress","on_hold"].includes(foundJob.status) && Boolean(foundJob.estimate);
+        ["in_progress", "on_hold"].includes(foundJob.status) &&
+        Boolean(foundJob.estimate);
       setDescription(
         isSupplemental
           ? `New Proposed Findings — ${foundJob.job_number}`
           : foundJob.estimate?.description ||
               `Estimate for ${foundJob.job_number}`,
       );
-      const existingItems = isSupplemental ? [] : currentEstimateItems(foundJob);
+      const existingItems = isSupplemental
+        ? []
+        : currentEstimateItems(foundJob);
       setItems(
         existingItems.length
           ? existingItems.map((item) => {
@@ -173,6 +171,14 @@ export default function CatalogEstimateBuilder({
             })
           : [createBlankItem(foundJob, "labor")],
       );
+      const draft = role === "advisor" ? readDraft(foundJob) : null;
+      if (draft) {
+        setDescription(draft.description);
+        setItems(draft.items.map((item) => ({ ...item, key: nextDraftKey() })));
+        showDraft(
+          "Draft restored from this tab. Review prices before sending.",
+        );
+      }
       if (foundJob.inspection_report?.status === "submitted") {
         try {
           setReport(await staffApi.getInspectionReport(jobId));
@@ -187,7 +193,7 @@ export default function CatalogEstimateBuilder({
     } finally {
       setLoading(false);
     }
-  }, [jobId]);
+  }, [jobId, role]);
 
   useEffect(() => {
     let cancelled = false;
@@ -211,7 +217,8 @@ export default function CatalogEstimateBuilder({
   const laborTotal = useMemo(
     () =>
       laborItems.reduce(
-        (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+        (sum, item) =>
+          sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
         0,
       ),
     [laborItems],
@@ -220,7 +227,8 @@ export default function CatalogEstimateBuilder({
   const partsTotal = useMemo(
     () =>
       partItems.reduce(
-        (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
+        (sum, item) =>
+          sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
         0,
       ),
     [partItems],
@@ -262,14 +270,18 @@ export default function CatalogEstimateBuilder({
         ) || null
     );
   }, [job?.notes, latestRevision]);
-  const reviewed=job?.additional_findings?.filter(f=>f.mine&&f.status==="under_review")??[];
-  const finding=reviewed[0];
-  const [links,setLinks]=useState<Record<string,string>>({});
-  const linked=(item:EstimateDraftItem)=>links[item.key]||finding?.id;
+  const reviewed =
+    job?.additional_findings?.filter(
+      (f) => f.mine && f.status === "under_review",
+    ) ?? [];
+  const finding = reviewed[0];
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const linked = (item: EstimateDraftItem) => links[item.key] || finding?.id;
   const isEditable =
     inspectionSubmitted &&
     (job?.status === "inspection" ||
-      (Boolean(finding) && job?.estimate?.status!=="sent") || (job?.status === "on_hold" && Boolean(mechanicProposalNote)));
+      (Boolean(finding) && job?.estimate?.status !== "sent") ||
+      (job?.status === "on_hold" && Boolean(mechanicProposalNote)));
 
   const addItem = (itemType: "labor" | "part", finding?: InspectionFinding) => {
     if (!job || !isEditable) return;
@@ -305,18 +317,24 @@ export default function CatalogEstimateBuilder({
 
   const handleSave = async () => {
     if (!isEditable) {
-      setError("Estimates can only be sent or revised while the repair job is in Inspection.");
+      setError(
+        "Estimates can only be sent or revised while the repair job is in Inspection.",
+      );
       return;
     }
     if (!job || !items.length) {
-      setError("Add at least one catalog labor service or part before sending.");
+      setError(
+        "Add at least one catalog labor service or part before sending.",
+      );
       return;
     }
     if (!description.trim()) {
       setError("Enter a concise estimate summary before sending.");
       return;
     }
-    if (items.some((item) => !item.catalog_service_id && !item.catalog_part_id)) {
+    if (
+      items.some((item) => !item.catalog_service_id && !item.catalog_part_id)
+    ) {
       setError("Select an active catalog service or part for every line.");
       return;
     }
@@ -326,7 +344,11 @@ export default function CatalogEstimateBuilder({
       );
       return;
     }
-    if (items.some((item) => isSourceIncomplete(item) || Number(item.quantity) < 1)) {
+    if (
+      items.some(
+        (item) => isSourceIncomplete(item) || Number(item.quantity) < 1,
+      )
+    ) {
       setError("Complete each item quantity and linked source before sending.");
       return;
     }
@@ -334,7 +356,7 @@ export default function CatalogEstimateBuilder({
     setError("");
     try {
       await staffApi.createEstimate(job.id, {
-        finding_ids:finding?[...new Set(items.map(linked))]:undefined,
+        finding_ids: finding ? [...new Set(items.map(linked))] : undefined,
         description: description.trim(),
         labor_amount: 0,
         parts_amount: 0,
@@ -343,13 +365,14 @@ export default function CatalogEstimateBuilder({
           quantity: Number(item.quantity),
           unit_price: Number(item.unit_price),
           item_type: item.item_type,
-          source_type: finding?"documented_requirement":item.source_type,
-          source_id: finding?linked(item):item.source_id || undefined,
-          source_label: finding?finding.title:item.source_label.trim(),
+          source_type: finding ? "documented_requirement" : item.source_type,
+          source_id: finding ? linked(item) : item.source_id || undefined,
+          source_label: finding ? finding.title : item.source_label.trim(),
           catalog_service_id: item.catalog_service_id || undefined,
           catalog_part_id: item.catalog_part_id || undefined,
         })),
       });
+      forgetDraft(job);
       router.push(`${basePath}/repair-jobs/${job.id}`);
     } catch (e: unknown) {
       setError(getErrorMessage(e, "Unable to send estimate."));
@@ -364,7 +387,10 @@ export default function CatalogEstimateBuilder({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-3 text-xs font-bold">
-              <Link href={estimatesHref} className="text-blue-600 hover:underline">
+              <Link
+                href={estimatesHref}
+                className="text-blue-600 hover:underline"
+              >
                 {estimatesLabel}
               </Link>
               {job && (
@@ -433,7 +459,9 @@ export default function CatalogEstimateBuilder({
                   {job.appointment?.service?.name || "Requested service"}
                 </h2>
                 <p className="mt-2 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-700">
-                  {job.complaint || job.appointment?.notes || "No customer note recorded."}
+                  {job.complaint ||
+                    job.appointment?.notes ||
+                    "No customer note recorded."}
                 </p>
               </section>
 
@@ -450,13 +478,16 @@ export default function CatalogEstimateBuilder({
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-slate-500">
-                  Add findings to the quote below. Findings stay recommendations until approved by the customer.
+                  Add findings to the quote below. Findings stay recommendations
+                  until approved by the customer.
                 </p>
 
                 {report?.findings?.length ? (
                   <div className="mt-4 space-y-3">
                     {report.findings.map((finding, idx: number) => {
-                      const isSafety = ["high", "critical"].includes(finding.severity);
+                      const isSafety = ["high", "critical"].includes(
+                        finding.severity,
+                      );
                       const linkedCount = items.filter(
                         (item) =>
                           item.source_type === "inspection_finding" &&
@@ -475,15 +506,18 @@ export default function CatalogEstimateBuilder({
                             <b className="text-sm text-slate-900">
                               {finding.component}
                             </b>
-                            <span className={statusBadgeClass(finding.severity)}>
+                            <span
+                              className={statusBadgeClass(finding.severity)}
+                            >
                               {finding.severity}
                               {isSafety ? " Safety" : ""}
                             </span>
                           </div>
-                          <p className="mt-1.5 text-slate-700">{finding.description}</p>
-                          <div className="mt-1.5 text-slate-600">
-                            <b>Result:</b> {finding.result}
-                          </div>
+                          <p className="mt-1.5 text-slate-700">
+                            {finding.description}
+                          </p>
+                          <InspectionPhotos photos={finding.photos} />
+                          {finding.result && <p>Result · {finding.result}</p>}
                           <div className="mt-1 text-slate-600">
                             <b>Recommendation:</b> {finding.recommendation}
                           </div>
@@ -518,7 +552,9 @@ export default function CatalogEstimateBuilder({
                   </div>
                 ) : (
                   <div className="mt-4 rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-500">
-                    No submitted initial inspection findings yet.
+                    {report?.no_issue_note
+                      ? "No issue found · " + report.no_issue_note
+                      : "No submitted initial inspection findings yet."}
                   </div>
                 )}
               </section>
@@ -539,20 +575,50 @@ export default function CatalogEstimateBuilder({
                 </p>
               </div>
 
-              {finding && <div className="space-y-3 rounded-xl bg-blue-50 p-4 text-sm text-blue-950">
-                <strong>Group additional findings</strong>
-                {reviewed.map(f=><p key={f.id}>#{f.number} {f.title} / {f.severity} / +{f.minutes} min<br/>{f.description} &middot; {f.recommendation}</p>)}
-                <p>Assign each line to a finding. Only linked findings and their photos go to the customer. Unlinked findings stay under review.</p>
-                {items.map((item,i)=><label key={item.key} className="block">{item.description||"Item "+(i+1)}
-                  <select className="mt-1 block w-full rounded-lg border bg-white p-2" value={linked(item)} onChange={e=>setLinks({...links,[item.key]:e.target.value})}>
-                    {reviewed.map(f=><option key={f.id} value={f.id}>#{f.number} {f.title}</option>)}
-                  </select></label>)}
-              </div>}
+              {finding && (
+                <div className="space-y-3 rounded-xl bg-blue-50 p-4 text-sm text-blue-950">
+                  <strong>Group additional findings</strong>
+                  {reviewed.map((f) => (
+                    <p key={f.id}>
+                      #{f.number} {f.title} / {f.severity} / +{f.minutes} min
+                      <br />
+                      {f.description} &middot; {f.recommendation}
+                    </p>
+                  ))}
+                  <p>
+                    Assign each line to a finding. Only linked findings and
+                    their photos go to the customer. Unlinked findings stay
+                    under review.
+                  </p>
+                  {items.map((item, i) => (
+                    <label key={item.key} className="block">
+                      {item.description || "Item " + (i + 1)}
+                      <select
+                        className="mt-1 block w-full rounded-lg border bg-white p-2"
+                        value={linked(item)}
+                        onChange={(e) =>
+                          setLinks({ ...links, [item.key]: e.target.value })
+                        }
+                      >
+                        {reviewed.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            #{f.number} {f.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              )}
               {mechanicProposalNote && (
                 <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-950">
-                  <div className="font-bold text-sm">Mechanic Additional-Work Proposal</div>
+                  <div className="font-bold text-sm">
+                    Mechanic Additional-Work Proposal
+                  </div>
                   <p className="mt-1">
-                    {mechanicProposalNote.note.replace("[MECHANIC_PROPOSAL]", "").trim()}
+                    {mechanicProposalNote.note
+                      .replace("[MECHANIC_PROPOSAL]", "")
+                      .trim()}
                   </p>
                 </div>
               )}
@@ -602,182 +668,238 @@ export default function CatalogEstimateBuilder({
                   <input
                     type="checkbox"
                     checked={overlapConfirmed}
-                    onChange={(event) => setOverlapConfirmed(event.target.checked)}
+                    onChange={(event) =>
+                      setOverlapConfirmed(event.target.checked)
+                    }
                     className="mt-0.5 h-4 w-4 accent-amber-600"
                   />
                   <span>
-                    <b className="block text-sm">Confirm overlapping labor lines</b>
-                    Engine Oil Change and Oil Filter Replacement are both selected. Confirm both should remain on this estimate.
+                    <b className="block text-sm">
+                      Confirm overlapping labor lines
+                    </b>
+                    Engine Oil Change and Oil Filter Replacement are both
+                    selected. Confirm both should remain on this estimate.
                   </span>
                 </label>
               )}
 
               <fieldset disabled={!isEditable} className="space-y-6">
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Catalog labor services ({laborItems.length})
-                      </h3>
-                      {laborItems.length > 3 && (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                          Scroll for all {laborItems.length}
-                        </span>
-                      )}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-slate-900">
+                          Catalog labor services ({laborItems.length})
+                        </h3>
+                        {laborItems.length > 3 && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+                            Scroll for all {laborItems.length}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Labor subtotal:{" "}
+                        <b className="sf-money text-slate-800">
+                          {formatPeso(laborTotal)}
+                        </b>
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-500">
-                      Labor subtotal:{" "}
-                      <b className="sf-money text-slate-800">{formatPeso(laborTotal)}</b>
-                    </p>
+                    {isEditable && (
+                      <button
+                        type="button"
+                        onClick={() => addItem("labor")}
+                        className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                      >
+                        + Add labor
+                      </button>
+                    )}
                   </div>
-                  {isEditable && (
-                    <button
-                      type="button"
-                      onClick={() => addItem("labor")}
-                      className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                    >
-                      + Add labor
-                    </button>
+
+                  {laborItems.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                      No labor services added yet. Click <b>+ Add labor</b> or
+                      quote a finding from the left.
+                    </div>
+                  ) : (
+                    <div className="max-h-[320px] space-y-2.5 overflow-y-auto pr-1">
+                      {laborItems.map((item) => (
+                        <EstimateLineRow
+                          key={item.key}
+                          item={item}
+                          catalogList={catalogServices}
+                          findings={report?.findings || []}
+                          requestedServiceId={
+                            job.appointment?.service?.id || ""
+                          }
+                          requestedServiceName={
+                            job.appointment?.service?.name ||
+                            "Requested service"
+                          }
+                          canRemove={items.length > 1}
+                          isEditingSource={
+                            Boolean(editingSourceKeys[item.key]) ||
+                            isSourceIncomplete(item)
+                          }
+                          onToggleSource={() => toggleSourceEditor(item.key)}
+                          onUpdate={(patch) => updateItem(item.key, patch)}
+                          onRemove={() => removeItem(item.key)}
+                        />
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                {laborItems.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                    No labor services added yet. Click <b>+ Add labor</b> or quote a finding from the left.
-                  </div>
-                ) : (
-                  <div className="max-h-[320px] space-y-2.5 overflow-y-auto pr-1">
-                    {laborItems.map((item) => (
-                      <EstimateLineRow
-                        key={item.key}
-                        item={item}
-                        catalogList={catalogServices}
-                        findings={report?.findings || []}
-                        requestedServiceId={job.appointment?.service?.id || ""}
-                        requestedServiceName={
-                          job.appointment?.service?.name || "Requested service"
-                        }
-                        canRemove={items.length > 1}
-                        isEditingSource={
-                          Boolean(editingSourceKeys[item.key]) ||
-                          isSourceIncomplete(item)
-                        }
-                        onToggleSource={() => toggleSourceEditor(item.key)}
-                        onUpdate={(patch) => updateItem(item.key, patch)}
-                        onRemove={() => removeItem(item.key)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-3 border-t border-slate-100 pt-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Catalog parts ({partItems.length})
-                      </h3>
-                      {partItems.length > 3 && (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                          Scroll for all {partItems.length}
-                        </span>
-                      )}
+                <div className="space-y-3 border-t border-slate-100 pt-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-slate-900">
+                          Catalog parts ({partItems.length})
+                        </h3>
+                        {partItems.length > 3 && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+                            Scroll for all {partItems.length}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Parts subtotal:{" "}
+                        <b className="sf-money text-slate-800">
+                          {formatPeso(partsTotal)}
+                        </b>
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-500">
-                      Parts subtotal:{" "}
-                      <b className="sf-money text-slate-800">{formatPeso(partsTotal)}</b>
-                    </p>
+                    {isEditable && (
+                      <button
+                        type="button"
+                        onClick={() => addItem("part")}
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
+                      >
+                        + Add part
+                      </button>
+                    )}
                   </div>
-                  {isEditable && (
-                    <button
-                      type="button"
-                      onClick={() => addItem("part")}
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
-                    >
-                      + Add part
-                    </button>
+
+                  {partItems.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                      No parts added yet — click <b>+ Add part</b> if
+                      replacement parts are needed.
+                    </div>
+                  ) : (
+                    <div className="max-h-[320px] space-y-2.5 overflow-y-auto pr-1">
+                      {partItems.map((item) => (
+                        <EstimateLineRow
+                          key={item.key}
+                          item={item}
+                          catalogList={catalogParts}
+                          findings={report?.findings || []}
+                          requestedServiceId={
+                            job.appointment?.service?.id || ""
+                          }
+                          requestedServiceName={
+                            job.appointment?.service?.name ||
+                            "Requested service"
+                          }
+                          canRemove={items.length > 1}
+                          isEditingSource={
+                            Boolean(editingSourceKeys[item.key]) ||
+                            isSourceIncomplete(item)
+                          }
+                          onToggleSource={() => toggleSourceEditor(item.key)}
+                          onUpdate={(patch) => updateItem(item.key, patch)}
+                          onRemove={() => removeItem(item.key)}
+                        />
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                {partItems.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                    No parts added yet — click <b>+ Add part</b> if replacement parts are needed.
-                  </div>
-                ) : (
-                  <div className="max-h-[320px] space-y-2.5 overflow-y-auto pr-1">
-                    {partItems.map((item) => (
-                      <EstimateLineRow
-                        key={item.key}
-                        item={item}
-                        catalogList={catalogParts}
-                        findings={report?.findings || []}
-                        requestedServiceId={job.appointment?.service?.id || ""}
-                        requestedServiceName={
-                          job.appointment?.service?.name || "Requested service"
-                        }
-                        canRemove={items.length > 1}
-                        isEditingSource={
-                          Boolean(editingSourceKeys[item.key]) ||
-                          isSourceIncomplete(item)
-                        }
-                        onToggleSource={() => toggleSourceEditor(item.key)}
-                        onUpdate={(patch) => updateItem(item.key, patch)}
-                        onRemove={() => removeItem(item.key)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
+                <label className="block border-t border-slate-100 pt-4 text-xs font-bold text-slate-600">
+                  Summary note for customer
+                  <textarea
+                    rows={2}
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
+                    placeholder="Briefly summarize the proposed repairs..."
+                  />
+                </label>
 
-              <label className="block border-t border-slate-100 pt-4 text-xs font-bold text-slate-600">
-                Summary note for customer
-                <textarea
-                  rows={2}
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                  placeholder="Briefly summarize the proposed repairs..."
-                />
-              </label>
-
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4">
-                <div className="grid gap-3 text-sm sm:grid-cols-3">
-                  <div>
-                    <span className="text-xs font-bold uppercase text-slate-500">
-                      Labor subtotal
-                    </span>
-                    <div className="sf-money mt-0.5 text-base font-bold text-slate-900">
-                      {formatPeso(laborTotal)}
+                <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4">
+                  <div className="grid gap-3 text-sm sm:grid-cols-3">
+                    <div>
+                      <span className="text-xs font-bold uppercase text-slate-500">
+                        Labor subtotal
+                      </span>
+                      <div className="sf-money mt-0.5 text-base font-bold text-slate-900">
+                        {formatPeso(laborTotal)}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold uppercase text-slate-500">
+                        Parts subtotal
+                      </span>
+                      <div className="sf-money mt-0.5 text-base font-bold text-slate-900">
+                        {formatPeso(partsTotal)}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold uppercase text-blue-700">
+                        Estimate total
+                      </span>
+                      <div className="sf-money mt-0.5 text-xl font-extrabold text-blue-700">
+                        {formatPeso(laborTotal + partsTotal)}
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <span className="text-xs font-bold uppercase text-slate-500">
-                      Parts subtotal
-                    </span>
-                    <div className="sf-money mt-0.5 text-base font-bold text-slate-900">
-                      {formatPeso(partsTotal)}
-                    </div>
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold uppercase text-blue-700">
-                      Estimate total
-                    </span>
-                    <div className="sf-money mt-0.5 text-xl font-extrabold text-blue-700">
-                      {formatPeso(laborTotal + partsTotal)}
-                    </div>
-                  </div>
+                  {(job.estimate?.revisions?.length ?? 0) > 0 && (
+                    <p className="mt-3 border-t border-blue-200/70 pt-2.5 text-xs text-blue-900">
+                      Previous revisions and decisions stay in history. Sending
+                      creates a new revision requiring fresh customer approval.
+                    </p>
+                  )}
                 </div>
-                {(job.estimate?.revisions?.length ?? 0) > 0 && (
-                  <p className="mt-3 border-t border-blue-200/70 pt-2.5 text-xs text-blue-900">
-                    Previous revisions and decisions stay in history. Sending creates a new revision requiring fresh customer approval.
-                  </p>
-                )}
-              </div>
-
               </fieldset>
 
+              {role === "advisor" && readyEstimate(job) && (
+                <div className="sf-no-print flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                  <button
+                    type="button"
+                    className="rounded-lg border border-slate-300 px-4 py-2.5 font-bold text-blue-700"
+                    disabled={saving}
+                    onClick={() => {
+                      try {
+                        saveDraft(job, description, items);
+                        showDraft(
+                          "Draft saved in this tab. Sign out or close this tab to clear it.",
+                        );
+                      } catch {
+                        setError(
+                          "Could not save the draft in this tab. Keep this page open.",
+                        );
+                      }
+                    }}
+                  >
+                    Save draft
+                  </button>
+                  <span role="status">
+                    {draftNotice ||
+                      "Drafts stay in this tab and are never sent to customers."}
+                  </span>
+                  {draftNotice && (
+                    <button
+                      type="button"
+                      className="font-bold"
+                      onClick={() => {
+                        forgetDraft(job);
+                        showDraft("");
+                      }}
+                    >
+                      Remove saved copy
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="sf-no-print flex flex-wrap items-center justify-end gap-2">
                 <Link
                   href={`${basePath}/repair-jobs/${job.id}`}
@@ -812,7 +934,9 @@ export default function CatalogEstimateBuilder({
         <CatalogPickerModal
           itemType={picker.itemType}
           initialFinding={picker.finding}
-          catalogList={picker.itemType === "labor" ? catalogServices : catalogParts}
+          catalogList={
+            picker.itemType === "labor" ? catalogServices : catalogParts
+          }
           findings={report?.findings || []}
           requestedServiceId={job.appointment?.service?.id || ""}
           requestedServiceName={
@@ -847,9 +971,9 @@ function CatalogPickerModal({
 }) {
   const [search, setSearch] = useState("");
   const [selectedQty, setSelectedQty] = useState<Record<string, number>>({});
-  const [sourceType, setSourceType] = useState<EstimateDraftItem["source_type"]>(
-    initialFinding ? "inspection_finding" : "requested_service",
-  );
+  const [sourceType, setSourceType] = useState<
+    EstimateDraftItem["source_type"]
+  >(initialFinding ? "inspection_finding" : "requested_service");
   const [sourceId, setSourceId] = useState<string>(
     initialFinding ? initialFinding.id || "" : requestedServiceId,
   );
@@ -927,7 +1051,8 @@ function CatalogPickerModal({
               {itemType === "labor" ? "Catalog labor" : "Catalog parts"}
             </span>
             <h2 className="mt-2 text-lg font-bold text-slate-900">
-              Add {itemType === "labor" ? "labor services" : "parts"} to estimate
+              Add {itemType === "labor" ? "labor services" : "parts"} to
+              estimate
             </h2>
           </div>
           <button
@@ -1009,7 +1134,8 @@ function CatalogPickerModal({
               >
                 {findings.map((finding) => (
                   <option key={finding.id} value={finding.id}>
-                    {finding.component}: {finding.result}
+                    {finding.component}:{" "}
+                    {finding.result || finding.description.slice(0, 120)}
                   </option>
                 ))}
               </select>
@@ -1031,13 +1157,16 @@ function CatalogPickerModal({
           <div className="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
             {filtered.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">
-                No active {itemType === "labor" ? "services" : "parts"} match &ldquo;{search}&rdquo;.
+                No active {itemType === "labor" ? "services" : "parts"} match
+                &ldquo;{search}&rdquo;.
               </div>
             ) : (
               filtered.map((entry) => {
                 const qty = selectedQty[entry.id] || 0;
                 const checked = qty > 0;
-                const price = Number(entry.labor_price ?? entry.unit_price ?? 0);
+                const price = Number(
+                  entry.labor_price ?? entry.unit_price ?? 0,
+                );
                 return (
                   <div
                     key={entry.id}
@@ -1119,7 +1248,9 @@ function CatalogPickerModal({
               onClick={handleConfirm}
               className="sf-primary rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-40"
             >
-              Add {selectedEntries.length > 0 ? `(${selectedEntries.length})` : ""} to estimate
+              Add{" "}
+              {selectedEntries.length > 0 ? `(${selectedEntries.length})` : ""}{" "}
+              to estimate
             </button>
           </div>
         </div>
@@ -1186,11 +1317,13 @@ function EstimateLineRow({
           className="sf-input w-full p-2.5 text-sm"
         >
           <option value="">
-            Choose an active {item.item_type === "labor" ? "service" : "part"}...
+            Choose an active {item.item_type === "labor" ? "service" : "part"}
+            ...
           </option>
           {catalogList.map((entry) => (
             <option key={entry.id} value={entry.id}>
-              {entry.name} · {formatPeso(entry.labor_price || entry.unit_price || 0)}
+              {entry.name} ·{" "}
+              {formatPeso(entry.labor_price || entry.unit_price || 0)}
             </option>
           ))}
         </select>
@@ -1262,20 +1395,26 @@ function EstimateLineRow({
             <select
               value={item.source_type}
               onChange={(event) => {
-                const nextType =
-                  event.target.value as EstimateDraftItem["source_type"];
+                const nextType = event.target
+                  .value as EstimateDraftItem["source_type"];
                 onUpdate({
                   source_type: nextType,
                   source_id:
                     nextType === "requested_service" ? requestedServiceId : "",
                   source_label:
-                    nextType === "requested_service" ? requestedServiceName : "",
+                    nextType === "requested_service"
+                      ? requestedServiceName
+                      : "",
                 });
               }}
               className="sf-input mt-1 w-full p-2 text-xs font-normal"
             >
-              <option value="requested_service">Customer-requested service</option>
-              <option value="inspection_finding">Initial inspection finding</option>
+              <option value="requested_service">
+                Customer-requested service
+              </option>
+              <option value="inspection_finding">
+                Initial inspection finding
+              </option>
               <option value="documented_requirement">
                 Other documented requirement
               </option>
@@ -1294,7 +1433,7 @@ function EstimateLineRow({
                   onUpdate({
                     source_id: event.target.value,
                     source_label: finding
-                      ? `${finding.component}: ${finding.result}`
+                      ? `${finding.component}: ${finding.result || finding.description.slice(0, 120)}`
                       : "",
                   });
                 }}
@@ -1310,7 +1449,9 @@ function EstimateLineRow({
             ) : (
               <input
                 value={item.source_label}
-                onChange={(event) => onUpdate({ source_label: event.target.value })}
+                onChange={(event) =>
+                  onUpdate({ source_label: event.target.value })
+                }
                 className="sf-input mt-1 w-full p-2 text-xs font-normal"
                 placeholder="Describe documented requirement"
               />

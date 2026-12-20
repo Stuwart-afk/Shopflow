@@ -17,6 +17,7 @@ describe('AuthService', () => {
         create: vi.fn(),
         update: vi.fn(),
       },
+      staffProfile:{updateMany:vi.fn()},
       passwordResetToken: {
         deleteMany: vi.fn(),
         create: vi.fn(),

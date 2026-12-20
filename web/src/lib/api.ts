@@ -1,7 +1,6 @@
 import axios from "axios";
 import type {
   Appointment,
-  AuditLog,
   ClosedDay,
   Customer,
   InspectionFinding,
@@ -58,6 +57,9 @@ api.interceptors.response.use(
 );
 
 export const staffApi = {
+  async appointmentQueue(params:{page:number;queue:string;search:string;date:string}) {
+    return (await api.get<{counts:Record<string,number>;page:number;pageSize:number;total:number;rows:Appointment[]}>("/appointments",{params})).data;
+  },
   async appointments(): Promise<Appointment[]> {
     return (await api.get<Appointment[]>("/appointments")).data;
   },
@@ -118,8 +120,8 @@ export const staffApi = {
   async findingPhoto(job:string,id:string,index=0):Promise<string>{
     return (await api.get(`/repair-jobs/${job}/findings/${id}/photo?index=${index}`)).data.uri;
   },
-  async repairJobs(): Promise<RepairJob[]> {
-    return (await api.get<RepairJob[]>("/repair-jobs")).data;
+  async repairJobs(reviewJob?:string): Promise<RepairJob[]> {
+    return (await api.get<RepairJob[]>("/repair-jobs",{params:{reviewJob}})).data;
   },
   async vehicleHistory(params: { vehicleId?: string; q?: string }): Promise<{
     vehicles: Array<{
@@ -148,8 +150,8 @@ export const staffApi = {
   async reportSummary(params?: { from?: string; to?: string }): Promise<ReportSummary> {
     return (await api.get<ReportSummary>("/reports/summary", { params })).data;
   },
-  async staffWorkspace(): Promise<StaffWorkspace> {
-    return (await api.get<StaffWorkspace>("/staff/workspace")).data;
+  async staffWorkspace(view?:string,number?:string): Promise<StaffWorkspace> {
+    return (await api.get<StaffWorkspace>("/staff/workspace",{params:{view,number}})).data;
   },
   async notifications(): Promise<Notification[]> {
     return (await api.get<Notification[]>("/notifications/me")).data;
@@ -173,17 +175,6 @@ export const staffApi = {
   },
   async users(): Promise<StaffUser[]> {
     return (await api.get<StaffUser[]>("/admin/users")).data;
-  },
-  async createStaff(payload: {
-    name: string;
-    email: string;
-    password: string;
-    role: "admin" | "service_advisor" | "mechanic" | "vehicle_inspector";
-  }): Promise<StaffUser> {
-    return (await api.post<StaffUser>("/admin/users", payload)).data;
-  },
-  async auditLogs(): Promise<AuditLog[]> {
-    return (await api.get<AuditLog[]>("/audit-logs")).data;
   },
   async updateUser(
     id: string,
@@ -355,10 +346,16 @@ export const staffApi = {
       })
     ).data;
   },
-  async submitInspectionReport(id: string): Promise<InspectionReport> {
+  async saveInitial(id:string,existing:boolean,payload:unknown){
+    return (await api.request<InspectionReport>({method:existing?'PATCH':'POST',url:'/repair-jobs/'+id+'/inspection-report',data:payload,timeout:45000})).data;
+  },
+  async submitInspectionReport(id: string,updated_at?:string): Promise<InspectionReport> {
     return (
-      await api.post<InspectionReport>(`/repair-jobs/${id}/inspection-report/submit`)
+      await api.post<InspectionReport>(`/repair-jobs/${id}/inspection-report/submit`,{updated_at})
     ).data;
+  },
+  async qcPhotos(job:string,id:string):Promise<{uri:string}[]>{
+    return (await api.get('/repair-jobs/'+job+'/quality-inspections/evidence/'+id)).data;
   },
   async getQualityInspectionContext(id: string): Promise<RepairJob> {
     return (await api.get<RepairJob>(`/repair-jobs/${id}/quality-inspections`)).data;
@@ -374,19 +371,21 @@ export const staffApi = {
     id: string,
     attemptId: string,
     payload: {
+      updated_at?:string;
       notes?: string;
       checklist_items?: {
         id: string;
         result?: "pass" | "fail";
         notes?: string;
         failure_reason?: string | null;
+        photos?:string[];
       }[];
     },
   ): Promise<QualityInspectionAttempt> {
     return (
       await api.patch<QualityInspectionAttempt>(
         `/repair-jobs/${id}/quality-inspections/${attemptId}`,
-        payload,
+        payload,{timeout:45000},
       )
     ).data;
   },
@@ -407,11 +406,11 @@ export const staffApi = {
   },
   async submitQualityInspection(
     id: string,
-    attemptId: string,
+    attemptId: string,updated_at?:string,
   ): Promise<QualityInspectionAttempt> {
     return (
       await api.post<QualityInspectionAttempt>(
-        `/repair-jobs/${id}/quality-inspections/${attemptId}/submit`,
+        `/repair-jobs/${id}/quality-inspections/${attemptId}/submit`,{updated_at},
       )
     ).data;
   },

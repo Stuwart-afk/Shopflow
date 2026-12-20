@@ -25,7 +25,7 @@ export async function calendarFrom(db: DB) {
 }
 
 // A reset is also an event. Never fall back to an older override after a reset.
-async function overrides(db: DB, ids: string[]) {
+export async function overrides(db: DB, ids: string[]) {
   const result = new Map<string, { at: Date | null; publishedAt: Date }>();
   if (!ids.length) return result;
   const events = await db.auditLog.findMany({
@@ -55,6 +55,7 @@ export const timingActions = [
   'mechanic_reassigned',
 ];
 export type Proposal = {
+  created_at?: Date;
   id: string;
   at: string;
   note: string;
@@ -71,7 +72,13 @@ export async function proposals(db: DB, ids: string[]) {
       entity_id: { in: ids },
       action: { in: timingActions },
     },
-    select: { id: true, details: true, action: true, entity_id: true },
+    select: {
+      id: true,
+      details: true,
+      action: true,
+      entity_id: true,
+      created_at: true,
+    },
     orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
   });
   for (const event of events) {
@@ -80,7 +87,11 @@ export async function proposals(db: DB, ids: string[]) {
     result.set(
       event.entity_id,
       event.action.startsWith('completion_') && event.details
-        ? { ...JSON.parse(event.details), id: event.id }
+        ? {
+            ...JSON.parse(event.details),
+            id: event.id,
+            created_at: event.created_at,
+          }
         : null,
     );
   }
@@ -224,6 +235,7 @@ export async function loadReservations(
     select: {
       id: true,
       vehicle_id: true,
+      booked_minutes:true,
       start_at: true,
       end_at: true,
       service: { select: { estimated_duration_minutes: true } },

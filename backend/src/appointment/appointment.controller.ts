@@ -37,7 +37,7 @@ export class AppointmentController {
       date,
       durationMinutes: durationMinutes === undefined ? 60 : parsedDuration,
       customer: req.user.role === Role.CUSTOMER,
-      excludeAppointmentId,
+      excludeAppointmentId,customerUserId:req.user.userId,
     });
   }
 
@@ -100,8 +100,10 @@ export class AppointmentController {
 
   @Get()
   @Roles(Role.ADMIN, Role.SERVICE_ADVISOR)
-  listForStaff() {
-    return this.appointments.listForStaff();
+  listForStaff(@Query() query: Record<string, string>) {
+    return query.page
+      ? this.appointments.staffQueue(query)
+      : this.appointments.listForStaff();
   }
 
   @Post('staff')

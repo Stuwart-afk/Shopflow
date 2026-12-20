@@ -1,5 +1,8 @@
 "use client";
 
+import { Fragment } from "react";
+import { clearQuoteDrafts } from "@/lib/estimateDraft";
+import { jobLink } from "@/lib/advisor";
 import AdvisorChat from "./AdvisorChat";
 import Image from "next/image";
 
@@ -18,7 +21,7 @@ const adminItems = [
   ["Catalog & pricing", "/admin/services"],
   ["Shop settings", "/admin/settings"],
   ["Users & roles", "/admin/users"],
-  ["Reports & revenue", "/admin/reports"],
+  ["Reports & analytics", "/admin/reports"],
   ["Audit log", "/admin/audit"],
 ] as const;
 
@@ -41,7 +44,7 @@ const ACTIVE_ALIASES: Record<string, string> = {
   Services: "Catalog & pricing",
   "Operating Hours": "Shop settings",
   "Users & roles": "Users & roles",
-  Reports: "Reports & revenue",
+  Reports: "Reports & analytics",
 };
 
 const ADMIN_ALIASES: Record<string, string> = {
@@ -50,7 +53,7 @@ const ADMIN_ALIASES: Record<string, string> = {
   Mechanics: "Live operations",
   Services: "Catalog & pricing",
   "Operating Hours": "Shop settings",
-  Reports: "Reports & revenue",
+  Reports: "Reports & analytics",
 };
 
 const INSPECTOR_ALIASES: Record<string, string> = {
@@ -73,7 +76,8 @@ function formatStaffNotifBadge(type?: string): string {
   if (key.includes("estimate")) return "ESTIMATE";
   if (key.includes("message") || key.includes("note")) return "MESSAGE";
   if (key.includes("quality") || key.includes("qc")) return "QUALITY CHECK";
-  if (key.includes("delivered") || key.includes("pickup")) return "READY / RELEASE";
+  if (key.includes("delivered") || key.includes("pickup"))
+    return "READY / RELEASE";
   if (key.includes("repair")) return "REPAIR UPDATE";
   return "WORKSHOP ALERT";
 }
@@ -98,6 +102,13 @@ export default function StaffFrame({
   const toastInitializedRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [requests, setRequests] = useState<Record<string, number>>({});
+  const groups: Record<string, string> = {
+    Overview: "Workspace",
+    Customers: "Records",
+    "Catalog & pricing": "Management",
+    "Reports & analytics": "Insights",
+  };
   const loadNotifications = useCallback(async () => {
     try {
       const token =
@@ -105,6 +116,11 @@ export default function StaffFrame({
           ? localStorage.getItem("access_token")
           : null;
       if (!token) return;
+      if (role === "admin")
+        void api
+          .get("/admin/requests")
+          .then((r) => setRequests(r.data))
+          .catch(() => {});
       const list = await staffApi.notifications();
       const items = Array.isArray(list) ? list : [];
       setNotifications(items);
@@ -131,7 +147,7 @@ export default function StaffFrame({
     } catch {
       // Non-blocking topbar alert refresh
     }
-  }, []);
+  }, [role]);
 
   useEffect(() => {
     return () => {
@@ -139,15 +155,17 @@ export default function StaffFrame({
     };
   }, []);
 
-  const chatRef=useRef<{open:(path:string)=>void}>(null);
+  const chatRef = useRef<{ open: (path: string) => void }>(null);
   const handleToastClick = async (notif: Notification) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToastNotif(null);
     void markRead(notif.id);
-    if(role==="advisor"&&notif.chat_job_id&&notif.chat_thread){
-      setBellOpen(false)
-      chatRef.current?.open("/chat/"+notif.chat_job_id+"/"+notif.chat_thread)
-      return
+    if (role === "advisor" && notif.chat_job_id && notif.chat_thread) {
+      setBellOpen(false);
+      chatRef.current?.open(
+        "/chat/" + notif.chat_job_id + "/" + notif.chat_thread,
+      );
+      return;
     }
     const type = (notif.type || "").toLowerCase();
     const jobMatch = /SF-\d{4}-\d+/i.exec(notif.message || "");
@@ -156,7 +174,9 @@ export default function StaffFrame({
     try {
       if (role === "inspector") {
         if (jobNumber) {
-          const res = await api.get<RepairJob[]>("/repair-jobs/inspector-assigned");
+          const res = await api.get<RepairJob[]>(
+            "/repair-jobs/inspector-assigned",
+          );
           const found = (res.data || []).find(
             (j) => String(j.job_number || "").toUpperCase() === jobNumber,
           );
@@ -164,7 +184,9 @@ export default function StaffFrame({
             if (
               type.includes("quality") ||
               type.includes("qc") ||
-              ["completed_for_quality_check", "quality_check"].includes(found.status)
+              ["completed_for_quality_check", "quality_check"].includes(
+                found.status,
+              )
             ) {
               router.push(`/inspector/quality/${found.id}`);
               return;
@@ -179,20 +201,39 @@ export default function StaffFrame({
 
       const base = role === "admin" ? "/admin" : "/advisor";
       if (type.includes("appointment") && !jobNumber) {
-        router.push(role === "admin" ? "/admin/operations" : "/advisor/appointments");
+        router.push(
+          role === "admin" ? "/admin/operations" : "/advisor/appointments",
+        );
         return;
       }
       if (jobNumber) {
-        const jobs = await staffApi.repairJobs();
+        const jobs = (await staffApi.staffWorkspace("lookup", jobNumber)).jobs;
         const found = jobs.find(
           (j) => String(j.job_number || "").toUpperCase() === jobNumber,
         );
         if (found) {
-          router.push(`${base}/repair-jobs/${found.id}`);
+          const target =
+            type === "completion_proposed"
+              ? "completion"
+              : type === "repair_finding"
+                ? "findings"
+                : type === "inspection_report_submitted"
+                  ? "inspection"
+                  : type.startsWith("quality_inspection")
+                    ? "quality"
+                    : "";
+          setBellOpen(false);
+          router.push(
+            role === "advisor"
+              ? jobLink(found.id, target)
+              : base + "/repair-jobs/" + found.id,
+          );
           return;
         }
       }
-      router.push(role === "admin" ? "/admin/operations" : "/advisor/repair-jobs");
+      router.push(
+        role === "admin" ? "/admin/operations" : "/advisor/repair-jobs",
+      );
     } catch {
       router.push(
         role === "inspector"
@@ -239,7 +280,7 @@ export default function StaffFrame({
 
   const [chatVersion, setChatVersion] = useState(0);
   useRealtimeSync(() => {
-    setChatVersion(v => v + 1);
+    setChatVersion((v) => v + 1);
     return loadNotifications();
   });
 
@@ -268,7 +309,9 @@ export default function StaffFrame({
   const markRead = async (id: string) => {
     setNotifications((current) =>
       current.map((item) =>
-        item.id === id ? { ...item, read_at: item.read_at || new Date().toISOString() } : item,
+        item.id === id
+          ? { ...item, read_at: item.read_at || new Date().toISOString() }
+          : item,
       ),
     );
     try {
@@ -362,7 +405,8 @@ export default function StaffFrame({
                 aria-label="Dismiss notification"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+                  if (toastTimerRef.current)
+                    clearTimeout(toastTimerRef.current);
                   setToastNotif(null);
                 }}
                 className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
@@ -374,7 +418,7 @@ export default function StaffFrame({
         </div>
       )}
       <div className="flex min-h-screen">
-        <aside className="sf-sidebar hidden w-64 shrink-0 flex-col px-4 py-7 text-white lg:flex">
+        <aside className="sf-sidebar sticky top-0 h-dvh hidden w-64 shrink-0 flex-col px-4 py-7 text-white lg:flex">
           <Link
             href={homeHref}
             className="flex items-center gap-2.5 px-2 text-xl font-bold tracking-tight"
@@ -386,19 +430,42 @@ export default function StaffFrame({
             <b className="text-white">{label}</b>
             <div className="mt-1 text-xs text-slate-300">{detail}</div>
           </div>
-          <nav className="mt-6 space-y-1.5">
+          <nav className="mt-3 space-y-1 overflow-y-auto">
             {items.map(([name, href]) => (
-              <Link
-                key={name}
-                href={href}
-                className={`block rounded-xl px-4 py-2.5 text-sm ${
-                  normalizedActive === name
-                    ? "bg-blue-600 font-bold text-white shadow-lg shadow-blue-950/20"
-                    : "font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
-                }`}
-              >
-                {name}
-              </Link>
+              <Fragment key={href}>
+                {role === "admin" && groups[name] && (
+                  <p className="px-4 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                    {groups[name]}
+                  </p>
+                )}
+                {role === "advisor" &&
+                  ["Overview", "Repair jobs", "Customers"].includes(name) && (
+                    <p className="px-4 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                      {name === "Overview"
+                        ? "Workspace"
+                        : name === "Repair jobs"
+                          ? "Workshop"
+                          : "Records"}
+                    </p>
+                  )}
+                <Link
+                  aria-current={normalizedActive === name ? "page" : undefined}
+                  key={name}
+                  href={href}
+                  className={`block rounded-xl px-4 py-2.5 text-sm ${
+                    normalizedActive === name
+                      ? "bg-blue-600 font-bold text-white shadow-lg shadow-blue-950/20"
+                      : "font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+                  }`}
+                >
+                  {name}
+                  {role === "admin" && !!requests[name] && (
+                    <span className="ml-2 rounded-full bg-amber-100 px-2 text-xs text-amber-900">
+                      {requests[name]}
+                    </span>
+                  )}
+                </Link>
+              </Fragment>
             ))}
           </nav>
           {userName && (
@@ -445,24 +512,53 @@ export default function StaffFrame({
               </div>
               <nav className="mt-5 flex-1 space-y-1.5 overflow-y-auto">
                 {items.map(([name, href]) => (
-                  <Link
-                    key={name}
-                    href={href}
-                    onClick={() => setDrawerOpen(false)}
-                    className={`block rounded-xl px-4 py-2.5 text-sm ${
-                      normalizedActive === name
-                        ? "bg-blue-600 font-bold text-white shadow-lg shadow-blue-950/20"
-                        : "font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
-                    }`}
-                  >
-                    {name}
-                  </Link>
+                  <Fragment key={href}>
+                    {role === "admin" && groups[name] && (
+                      <p className="px-4 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                        {groups[name]}
+                      </p>
+                    )}
+                    {role === "advisor" &&
+                      ["Overview", "Repair jobs", "Customers"].includes(
+                        name,
+                      ) && (
+                        <p className="px-4 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                          {name === "Overview"
+                            ? "Workspace"
+                            : name === "Repair jobs"
+                              ? "Workshop"
+                              : "Records"}
+                        </p>
+                      )}
+                    <Link
+                      aria-current={
+                        normalizedActive === name ? "page" : undefined
+                      }
+                      key={name}
+                      href={href}
+                      onClick={() => setDrawerOpen(false)}
+                      className={`block rounded-xl px-4 py-2.5 text-sm ${
+                        normalizedActive === name
+                          ? "bg-blue-600 font-bold text-white shadow-lg shadow-blue-950/20"
+                          : "font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+                      }`}
+                    >
+                      {name}
+                      {role === "admin" && !!requests[name] && (
+                        <span className="ml-2 rounded-full bg-amber-100 px-2 text-xs text-amber-900">
+                          {requests[name]}
+                        </span>
+                      )}
+                    </Link>
+                  </Fragment>
                 ))}
               </nav>
               {userName && (
                 <div className="mt-4 border-t border-white/10 px-2 pt-4 text-sm">
                   <div className="font-bold text-white">{userName}</div>
-                  <div className="mt-0.5 text-xs text-slate-300">{roleBadge}</div>
+                  <div className="mt-0.5 text-xs text-slate-300">
+                    {roleBadge}
+                  </div>
                 </div>
               )}
             </div>
@@ -490,7 +586,9 @@ export default function StaffFrame({
                   <path d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </button>
-              <span className="font-bold text-slate-900 lg:hidden">ShopFlow</span>
+              <span className="font-bold text-slate-900 lg:hidden">
+                ShopFlow
+              </span>
               <span className="hidden rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 sm:inline-flex">
                 {roleBadge}
               </span>
@@ -559,7 +657,11 @@ export default function StaffFrame({
                             key={item.id}
                             type="button"
                             onClick={() => {
-                              if (item.chat_thread || role === "inspector") {
+                              if (
+                                item.chat_thread ||
+                                role === "inspector" ||
+                                role === "advisor"
+                              ) {
                                 setBellOpen(false);
                                 void handleToastClick(item);
                               } else {
@@ -567,18 +669,25 @@ export default function StaffFrame({
                               }
                             }}
                             className={`block w-full px-4 py-3 text-left text-xs transition hover:bg-slate-50 ${
-                              item.read_at ? "bg-white text-slate-600" : "bg-blue-50/50 text-slate-900"
+                              item.read_at
+                                ? "bg-white text-slate-600"
+                                : "bg-blue-50/50 text-slate-900"
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-bold capitalize text-blue-700">
-                                {String(item.type || "alert").replaceAll("_", " ")}
+                                {String(item.type || "alert").replaceAll(
+                                  "_",
+                                  " ",
+                                )}
                               </span>
                               {!item.read_at && (
                                 <span className="h-2 w-2 rounded-full bg-blue-600" />
                               )}
                             </div>
-                            <p className="mt-1 leading-relaxed">{item.message}</p>
+                            <p className="mt-1 leading-relaxed">
+                              {item.message}
+                            </p>
                             <span className="mt-1 block text-[11px] text-slate-400">
                               {new Date(item.created_at).toLocaleString()}
                             </span>
@@ -593,6 +702,7 @@ export default function StaffFrame({
               <button
                 type="button"
                 onClick={() => {
+                  clearQuoteDrafts();
                   localStorage.removeItem("access_token");
                   localStorage.removeItem("user");
                   router.push("/login");
@@ -604,7 +714,9 @@ export default function StaffFrame({
             </div>
           </header>
           {children}
-          {role === "advisor" && <AdvisorChat ref={chatRef} version={chatVersion} />}
+          {role === "advisor" && (
+            <AdvisorChat ref={chatRef} version={chatVersion} />
+          )}
         </main>
       </div>
     </div>

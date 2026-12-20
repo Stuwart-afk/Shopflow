@@ -11,6 +11,7 @@ export default defineConfig({
         ? [
             {
               command: "node dist/main.js",
+              env:{SMTP_HOST:"127.0.0.1",SMTP_PORT:"34719",SMTP_SECURE:"false",SMTP_USER:" ",SMTP_PASS:" "},
               cwd: "../backend",
               url: process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001",
             },

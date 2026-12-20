@@ -150,7 +150,7 @@ export default function Directory({ role, kind, id }: Props) {
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
-      if (active) void load();
+      if(active&&new URLSearchParams(location.search).has("requests"))setFilter("Requests");if (active) void load();
     });
     return () => {
       active = false;
@@ -508,6 +508,7 @@ export default function Directory({ role, kind, id }: Props) {
                       {car ? (
                         <>
                           <code>{car.plate_number}</code>
+ {openJobs.filter(j=>j.vehicle_id===car.id).map(j=><Link key={j.id} href={link(j)} className="font-bold text-blue-700">Active repair · {j.job_number} →</Link>)}
                           <small>
                             {[
                               car.color,
@@ -563,6 +564,7 @@ export default function Directory({ role, kind, id }: Props) {
                       : "The owner is archived. Restore the customer before booking."}
                   </p>
                 )}
+                {role==="admin"&&<a className="block mb-3 text-sm text-blue-700 font-bold" href={"/admin/audit?search="+record.id}>View request and decision history →</a>}
                 {record.archive_request && (
                   <p className="dr-note">
                     Archive requested · {record.archive_request}
@@ -674,7 +676,8 @@ export default function Directory({ role, kind, id }: Props) {
                           <Link href={link(j)}>
                             {j.job_number} · {date(j.created_at)}
                           </Link>
-                          {j.inspection_report?.findings?.map((f) => (
+                          {j.inspection_report?.status==="submitted"&&j.inspection_report.no_issue_note&&<p>No issue found · {j.inspection_report.no_issue_note}</p>}
+                          {j.inspection_report?.status==="submitted"&&j.inspection_report?.findings?.map((f) => (
                             <p key={f.id}>
                               {f.component} · {f.description} ·{" "}
                               {f.recommendation}
@@ -686,7 +689,7 @@ export default function Directory({ role, kind, id }: Props) {
                               {f.status.replaceAll("_", " ")}
                             </p>
                           ))}
-                          {!j.inspection_report?.findings?.length &&
+                          {!j.inspection_report?.no_issue_note&&!j.inspection_report?.findings?.length &&
                             !j.additional_findings?.length && (
                               <p>No findings recorded.</p>
                             )}

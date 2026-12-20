@@ -13,10 +13,15 @@ import {
 } from "@/lib/types";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import {
-  formatPeso,
-  statusBadgeClass,
-  statusLabel,
-} from "@/lib/workflow";
+  age,
+  closed,
+  jobLink,
+  needsArrival,
+  shopDate,
+  tasks,
+} from "@/lib/advisor";
+import { statusLabel } from "@/lib/workflow";
+import { useReviewClock } from "@/components/CompletionEstimate";
 
 export default function AdvisorDashboard() {
   const router = useRouter();
@@ -29,15 +34,13 @@ export default function AdvisorDashboard() {
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
-    if (!silent) setError("");
+    setError("");
     try {
-      const workspace = await staffApi.staffWorkspace();
+      const workspace = await staffApi.staffWorkspace("dashboard");
       setAppointments(workspace.appointments || []);
       setJobs(workspace.jobs || []);
     } catch (e: unknown) {
-      if (!silent) {
-        setError(getErrorMessage(e, "Unable to load live workshop data."));
-      }
+      setError(getErrorMessage(e, "Unable to refresh live workshop data."));
     } finally {
       if (!silent) setLoading(false);
     }
@@ -84,7 +87,7 @@ export default function AdvisorDashboard() {
     setSavingId(id);
     setError("");
     try {
-      await staffApi.confirmAppointment(id,version);
+      await staffApi.confirmAppointment(id, version);
       await load();
     } catch (e: unknown) {
       setError(getErrorMessage(e, "Unable to confirm booking."));
@@ -93,456 +96,252 @@ export default function AdvisorDashboard() {
     }
   };
 
-  const requestedAppointments = useMemo(
+  const now = useReviewClock();
+  const [filter, setFilter] = useState("");
+  const [page, changePage] = useState(1);
+  const today = shopDate(new Date(now));
+  const requests = appointments.filter(
+    (a) => a.status === "requested" && Date.parse(a.start_at) > now,
+  );
+  const arrivals = appointments.filter(
+    (a) => needsArrival(a) && shopDate(a.start_at) === today,
+  );
+  const active = jobs.filter((j) => !closed(j));
+  const queue = useMemo(
     () =>
-      appointments
-        .filter((a) => a.status === "requested")
+      jobs
+        .filter((j) => !closed(j))
+        .flatMap((j) => tasks(j, now))
         .sort(
           (a, b) =>
-            new Date(a.start_at).getTime() - new Date(b.start_at).getTime(),
+            a.priority - b.priority || (a.at || "").localeCompare(b.at || ""),
         ),
-    [appointments],
+    [jobs, now],
   );
-
-  const confirmedWithoutJob = useMemo(() => {
-    const jobAppointmentIds = new Set(jobs.map((j) => j.appointment_id));
-    return appointments.filter(
-      (a) => a.status === "confirmed" && !jobAppointmentIds.has(a.id),
-    );
-  }, [appointments, jobs]);
-
-  const openJobs = useMemo(
-    () => jobs.filter((j) => !["delivered", "cancelled"].includes(j.status)),
-    [jobs],
-  );
-
-  const needsEstimateJobs = useMemo(
-    () =>
-      openJobs.filter(
-        (j) =>
-          ["received", "inspection"].includes(j.status) && !j.estimate,
-      ),
-    [openJobs],
-  );
-
-  const readyJobs = useMemo(
-    () => openJobs.filter((j) => j.status === "ready_for_pickup"),
-    [openJobs],
-  );
-
-  const attentionJobs = useMemo(
-    () =>
-      openJobs.filter(
-        (j) =>
-          j.status === "on_hold" ||
-          (j.status === "in_progress" &&
-            j.quality_inspections?.[0]?.outcome === "failed"),
-      ),
-    [openJobs],
-  );
-
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-[#eef4f8] p-8 text-sm text-slate-500">
-        Loading workspace...
-      </div>
-    );
-  }
-
+  const filtered = queue.filter((t) => !filter || t.title === filter);
+  const pages = Math.max(1, Math.ceil(filtered.length / 7));
+  const current = Math.min(page, pages);
+  const cards = [
+    ["Booking requests", requests.length, "appointments?queue=requested"],
+    ["Arrivals today", arrivals.length, "appointments?queue=today"],
+    ["Active repairs", active.length, "repair-jobs"],
+    [
+      "Ready for pickup",
+      active.filter((j) => j.status === "ready_for_pickup").length,
+      "quality?queue=ready_for_pickup",
+    ],
+  ] as const;
+  if (!user) return <p className="p-8">Loading workspace…</p>;
   return (
     <StaffFrame role="advisor" active="Overview">
-      <main className="sf-page p-5 lg:p-8 xl:p-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      <main className="sf-page space-y-6 p-4 pb-24 sm:p-7 xl:p-9">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="sf-kicker">Workshop overview</div>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight">
-              Welcome back, {user.name}
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Coordinate booking requests, inspections, catalog estimates, and vehicle handovers from one live queue.
+            <p className="sf-kicker">
+              {new Date(now).toLocaleDateString("en-PH", {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+                timeZone: "Asia/Manila",
+              })}{" "}
+              · Manila {live && " · Live"}
             </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              Workshop overview
+            </h1>
           </div>
-          <div className="flex items-center gap-2">
-            {live && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                Live
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => void load()}
-              disabled={loading}
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400 disabled:opacity-60"
-            >
-              {loading ? "Refreshing..." : "Refresh"}
-            </button>
-            <Link
-              href="/advisor/appointments"
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400"
-            >
-              Appointments
-            </Link>
-            <Link
-              href="/advisor/repair-jobs"
-              className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold"
-            >
-              Open job board →
-            </Link>
-          </div>
-        </div>
-
+          <Link
+            className="sf-primary rounded-xl px-4 py-3 text-sm font-bold"
+            href="/advisor/appointments?new=1"
+          >
+            ＋ New appointment
+          </Link>
+        </header>
         {error && (
-          <div className="mt-5 rounded-xl border border-red-100 bg-red-50 p-3.5 text-sm text-red-700">
-            {error}
-          </div>
+          <p role="alert" className="text-red-700">
+            {error} <button onClick={() => void load()}>Retry</button>
+          </p>
         )}
-
-        {attentionJobs.length > 0 && (
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-            <div>
-              <b className="text-sm">
-                {attentionJobs.length}{" "}
-                {attentionJobs.length === 1 ? "job needs" : "jobs need"} advisor attention
-              </b>
-              <p className="mt-0.5">
-                Includes jobs currently <b>On Hold</b> or returned for corrections after Quality Check.
-              </p>
-            </div>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {cards.map(([label, count, path]) => (
             <Link
-              href="/advisor/repair-jobs"
-              className="rounded-lg bg-amber-900 px-3.5 py-2 font-bold text-white hover:bg-amber-950"
+              key={label}
+              className="sf-card group p-4 hover:border-blue-400"
+              href={"/advisor/" + path}
             >
-              Review on board →
+              <div className="text-xs font-semibold text-slate-600">
+                {label}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-3xl font-bold">
+                {loading ? "…" : count}
+                <span className="text-lg text-blue-600">↗</span>
+              </div>
             </Link>
-          </div>
-        )}
-
-        <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <KpiCard
-            label="Booking requests"
-            value={requestedAppointments.length}
-            tone={requestedAppointments.length ? "amber" : "slate"}
-            href="/advisor/appointments"
-          />
-          <KpiCard
-            label="Ready for check-in"
-            value={confirmedWithoutJob.length}
-            tone="blue"
-            href="/advisor/appointments"
-          />
-          <KpiCard
-            label="Needs estimate"
-            value={needsEstimateJobs.length}
-            tone="blue"
-            href="/advisor/estimates"
-          />
-          <KpiCard
-            label="Open repair jobs"
-            value={openJobs.length}
-            tone="slate"
-            href="/advisor/repair-jobs"
-          />
-          <KpiCard
-            label="Ready for pickup"
-            value={readyJobs.length}
-            tone={readyJobs.length ? "emerald" : "slate"}
-            href="/advisor/quality"
-          />
-        </section>
-
-        <section className="mt-6 grid gap-6 xl:grid-cols-2">
-          <div className="sf-card p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="sf-kicker">Step 2 · Customer requests</div>
-                <h2 className="mt-1 text-lg font-bold text-slate-900">
-                  Pending appointment confirmations
-                </h2>
-              </div>
-              <Link
-                href="/advisor/appointments"
-                className="text-xs font-bold text-blue-600 hover:underline"
+          ))}
+        </div>
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)]">
+          <section className="sf-card min-w-0 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+              <h2 className="text-lg font-bold">
+                Needs your attention · {queue.length}
+              </h2>
+              <select
+                className="sf-input max-w-full p-2 text-sm"
+                aria-label="Filter tasks"
+                value={filter}
+                onChange={(e) => {
+                  setFilter(e.target.value);
+                  changePage(1);
+                }}
               >
-                View all →
-              </Link>
+                <option value="">All tasks</option>
+                {Array.from(
+                  new Set([
+                    ...queue.map((t) => t.title),
+                    ...(filter ? [filter] : []),
+                  ]),
+                ).map((k) => (
+                  <option key={k} value={k}>
+                    {k} ({queue.filter((t) => t.title === k).length})
+                  </option>
+                ))}
+              </select>
             </div>
-            {loading ? (
-              <p className="mt-5 text-sm text-slate-500">Loading requests...</p>
-            ) : requestedAppointments.length === 0 ? (
-              <div className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-                No unconfirmed booking requests right now.
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {requestedAppointments.slice(0, 6).map((a) => (
-                  <div
-                    key={a.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 text-xs"
-                  >
-                    <div>
-                      <div className="font-bold text-slate-900">
-                        {a.customer?.user?.name || "Customer"} ·{" "}
-                        <span className="font-mono text-slate-600">
-                          {a.vehicle?.plate_number}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-slate-600">
-                        {a.service?.name} ·{" "}
-                        {new Date(a.start_at).toLocaleString([], {
-                          month: "short",
-                          day: "numeric",
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                      </div>
-                      {a.notes && (
-                        <div className="mt-1 line-clamp-1 text-slate-500">
-                          “{a.notes}”
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={savingId === a.id}
-                        onClick={() => void confirmRequest(a.id,a.updated_at)}
-                        className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
-                      >
-                        {savingId === a.id ? "Confirming..." : "Confirm"}
-                      </button>
-                      <Link
-                        href="/advisor/appointments"
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700"
-                      >
-                        Review
-                      </Link>
+            {!filtered.length && (
+              <p className="border-t border-slate-100 p-6 text-sm text-slate-500">
+                {loading
+                  ? "Loading jobs…"
+                  : error
+                    ? "Queue unavailable"
+                    : "No outstanding tasks in this view."}
+              </p>
+            )}
+            {filtered
+              .slice((current - 1) * 7, current * 7)
+              .map(({ job, title, target, priority, at }) => (
+                <Link
+                  key={job.id + title}
+                  href={jobLink(job.id, target)}
+                  className="flex items-center gap-3 border-t border-slate-100 px-5 py-4 hover:bg-blue-50"
+                >
+                  <span
+                    className={
+                      "h-10 w-1 shrink-0 rounded " +
+                      ["bg-red-500", "bg-amber-400", "bg-blue-500"][priority]
+                    }
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold">{title}</div>
+                    <div className="mt-1 break-words text-xs text-slate-600">
+                      {job.job_number} · {job.vehicle?.plate_number} ·{" "}
+                      {job.vehicle?.make} {job.vehicle?.model}
                     </div>
                   </div>
-                ))}
+                  <span className="text-right text-xs text-slate-500">
+                    {age(at, now)}
+                    <b className="mt-1 block text-blue-700">Open →</b>
+                  </span>
+                </Link>
+              ))}
+            {pages > 1 && (
+              <div className="flex justify-between border-t border-slate-100 p-4 text-sm">
+                <button
+                  disabled={current === 1}
+                  onClick={() => changePage(current - 1)}
+                >
+                  Previous
+                </button>
+                {current} / {pages}
+                <button
+                  disabled={current === pages}
+                  onClick={() => changePage(current + 1)}
+                >
+                  Next
+                </button>
               </div>
             )}
-          </div>
-
-          <div className="sf-card p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="sf-kicker">Step 3–10 · Active pipeline</div>
-                <h2 className="mt-1 text-lg font-bold text-slate-900">
-                  Repair jobs requiring attention
-                </h2>
-              </div>
-              <Link
-                href="/advisor/repair-jobs"
-                className="text-xs font-bold text-blue-600 hover:underline"
-              >
-                Job board →
-              </Link>
-            </div>
-            {loading ? (
-              <p className="mt-5 text-sm text-slate-500">Loading repair jobs...</p>
-            ) : openJobs.length === 0 ? (
-              <div className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-                No active repair jobs.
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {openJobs.slice(0, 6).map((j) => (
-                  <div
-                    key={j.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Link
-                          href={`/advisor/repair-jobs/${j.id}`}
-                          className="font-mono font-bold text-blue-600 hover:underline"
-                        >
-                          {j.job_number}
-                        </Link>
-                        <span className={statusBadgeClass(j.status)}>
-                          {statusLabel(j.status)}
-                        </span>
-                      </div>
-                      <div className="mt-1 font-bold text-slate-900">
-                        {j.vehicle?.make} {j.vehicle?.model} ·{" "}
-                        {j.vehicle?.plate_number}
-                      </div>
-                      <div className="mt-0.5 text-slate-500">
-                        {j.appointment?.customer?.user?.name}
-                        {j.estimate
-                          ? ` · Est ${formatPeso(j.estimate.total_amount)}`
-                          : ""}
-                      </div>
-                    </div>
-                    <div className="flex gap-2">
-                      {["received", "inspection"].includes(j.status) &&
-                        !j.estimate && (
-                          <Link
-                            href={`/advisor/repair-jobs/${j.id}/estimate`}
-                            className="sf-primary rounded-lg px-3 py-1.5 text-xs font-bold"
-                          >
-                            Estimate →
-                          </Link>
-                        )}
-                      <Link
-                        href={`/advisor/repair-jobs/${j.id}`}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-400"
-                      >
-                        Open hub →
-                      </Link>
-                    </div>
+          </section>
+          <aside className="space-y-5">
+            {(
+              [
+                ["Today's arrivals", arrivals, "today"],
+                ["Booking requests", requests, "requested"],
+              ] as const
+            ).map(([label, list, key]) => {
+              const rows = list;
+              return (
+                <section key={String(key)} className="sf-card p-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-bold">{String(label)}</h2>
+                    <Link
+                      href={"/advisor/appointments?queue=" + key}
+                      className="text-xs font-bold text-blue-700"
+                    >
+                      View all →
+                    </Link>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="sf-card mt-6 p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">Active jobs</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {openJobs.length} open {openJobs.length === 1 ? "record" : "records"} · showing the next {Math.min(3, openJobs.length)} actions
-              </p>
-            </div>
-            <Link
-              href="/advisor/repair-jobs"
-              className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-2xs transition hover:border-blue-300 hover:text-blue-700"
-            >
-              + New job
-            </Link>
-          </div>
-
-          {loading ? (
-            <p className="mt-5 text-sm text-slate-500">Loading active jobs...</p>
-          ) : openJobs.length === 0 ? (
-            <div className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-              No active repair jobs.
-            </div>
-          ) : (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                    <th className="px-4 py-3">Job / Plate</th>
-                    <th className="px-4 py-3">Customer</th>
-                    <th className="px-4 py-3">Service</th>
-                    <th className="px-4 py-3">Mechanic</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Next action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {openJobs.slice(0, 3).map((j, index) => {
-                    const nextAction =
-                      j.status === "awaiting_approval"
-                        ? {
-                            label: "Review estimate →",
-                            href: `/advisor/repair-jobs/${j.id}/estimate`,
-                          }
-                        : j.status === "on_hold"
-                          ? {
-                              label: "Review hold →",
-                              href: `/advisor/repair-jobs/${j.id}`,
-                            }
-                          : ["received", "inspection"].includes(j.status) &&
-                              !j.estimate
-                            ? {
-                                label: "Prepare estimate →",
-                                href: `/advisor/repair-jobs/${j.id}/estimate`,
-                              }
-                            : j.status === "ready_for_pickup"
-                              ? {
-                                  label: "Complete delivery →",
-                                  href: `/advisor/repair-jobs/${j.id}`,
-                                }
-                              : {
-                                  label: "View job →",
-                                  href: `/advisor/repair-jobs/${j.id}`,
-                                };
-                    return (
-                      <tr
-                        key={j.id}
-                        className={
-                          index === 0
-                            ? "bg-[#EEF2FF]/75 transition hover:bg-[#EEF2FF]"
-                            : "bg-white transition hover:bg-slate-50/70"
+                  {!rows.length && (
+                    <p className="mt-3 text-sm text-slate-500">
+                      {loading ? "Loading…" : "Queue clear"}
+                    </p>
+                  )}
+                  {rows.slice(0, 4).map((a) => (
+                    <div
+                      key={a.id}
+                      className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-sm"
+                    >
+                      <Link
+                        className="hover:text-blue-700"
+                        href={
+                          "/advisor/appointments?queue=" + key + "&id=" + a.id
                         }
                       >
-                        <td className="px-4 py-3.5 font-bold text-blue-600">
-                          <Link
-                            href={`/advisor/repair-jobs/${j.id}`}
-                            className="hover:underline"
-                          >
-                            {j.job_number}
-                            {j.vehicle?.plate_number
-                              ? ` / ${j.vehicle.plate_number}`
-                              : ""}
-                          </Link>
-                        </td>
-                        <td className="px-4 py-3.5 font-medium text-slate-800">
-                          {j.appointment?.customer?.user?.name || "—"}
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-600">
-                          {j.appointment?.service?.name || j.complaint || "—"}
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-600">
-                          {j.assigned_mechanic?.name || "Unassigned"}
-                        </td>
-                        <td className="px-4 py-3.5 font-medium text-slate-700">
-                          {statusLabel(j.status)}
-                        </td>
-                        <td className="px-4 py-3.5 font-semibold text-slate-800">
-                          <Link
-                            href={nextAction.href}
-                            className="hover:text-blue-600 hover:underline"
-                          >
-                            {nextAction.label}
-                          </Link>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                        <b>{a.customer?.user?.name}</b>
+                        <div className="text-xs text-slate-600">
+                          {a.vehicle?.plate_number} ·{" "}
+                          {new Date(a.start_at).toLocaleString("en-PH", {
+                            timeZone: "Asia/Manila",
+                            month: "short",
+                            day: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </div>
+                      </Link>
+                      {key === "requested" && (
+                        <button
+                          disabled={!!savingId}
+                          className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700"
+                          onClick={() =>
+                            void confirmRequest(a.id, a.updated_at)
+                          }
+                        >
+                          {savingId === a.id ? "Saving…" : "Confirm"}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </section>
+              );
+            })}
+            <section className="sf-card p-5">
+              <h2 className="mb-3 font-bold">Workshop stages</h2>
+              {Array.from(new Set(active.map((j) => j.status))).map(
+                (status) => (
+                  <Link
+                    className="flex justify-between py-1.5 text-sm hover:text-blue-700"
+                    key={status}
+                    href={"/advisor/repair-jobs?stage=" + status}
+                  >
+                    {statusLabel(status)}
+                    <b>{active.filter((j) => j.status === status).length}</b>
+                  </Link>
+                ),
+              )}
+            </section>
+          </aside>
+        </div>
       </main>
     </StaffFrame>
-  );
-}
-
-function KpiCard({
-  label,
-  value,
-  tone,
-  href,
-}: {
-  label: string;
-  value: number;
-  tone: "amber" | "blue" | "emerald" | "slate";
-  href: string;
-}) {
-  const accent =
-    tone === "amber"
-      ? "text-amber-700"
-      : tone === "emerald"
-        ? "text-emerald-700"
-        : tone === "blue"
-          ? "text-blue-600"
-          : "text-slate-900";
-  return (
-    <Link
-      href={href}
-      className="sf-card block p-5 transition hover:border-blue-300"
-    >
-      <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-        {label}
-      </div>
-      <div className={`mt-2 text-3xl font-extrabold ${accent}`}>{value}</div>
-    </Link>
   );
 }

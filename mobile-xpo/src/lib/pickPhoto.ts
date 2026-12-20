@@ -1,6 +1,6 @@
 import * as Picker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-export async function pickPhoto(camera: boolean) {
+export async function pickPhoto(camera: boolean, inline = false) {
   if (camera && !(await Picker.requestCameraPermissionsAsync()).granted)
     throw new Error("Enable camera permission or select from the gallery.");
   const result = camera
@@ -14,7 +14,13 @@ export async function pickPhoto(camera: boolean) {
   const image = await ctx.renderAsync();
   const jpg = await image.saveAsync({
     format: SaveFormat.JPEG,
-    compress: 0.8,
+    base64: inline,
+    compress: inline ? 0.72 : 0.8,
   });
+  if (inline) {
+    if (!jpg.base64 || jpg.base64.length > 1599900)
+      throw new Error("Choose a smaller photo.");
+    return "data:image/jpeg;base64," + jpg.base64;
+  }
   return jpg.uri;
 }

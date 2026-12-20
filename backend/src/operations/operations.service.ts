@@ -1,5 +1,9 @@
-import { lockSchedule } from '../appointment/scheduling.js';
-import { parseTimeMinutes } from '../appointment/appointment.domain.js';
+import { analytics, archiveCounts, range } from './analytics.js';
+import { changeCalendar, currentCalendar } from './calendar.js';
+
+import type { Prisma } from '@prisma/client';
+import { proposals, overrides } from '../appointment/scheduling.js';
+
 import { bookingState } from '../appointment/workshop-calendar.js';
 import {
   ConflictException,
@@ -10,9 +14,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
-import { ClosedDayDto, OperatingHourDto } from './dto/settings.dto.js';
-import { CreateStaffAccountDto, UpdateUserDto } from './dto/admin.dto.js';
-import * as bcrypt from 'bcrypt';
+import { UpdateUserDto } from './dto/admin.dto.js';
+import { authorize, details, checkEmail } from './staff.service.js';
 
 @Injectable()
 export class OperationsService {
@@ -81,21 +84,94 @@ export class OperationsService {
     };
   }
 
-  async staffWorkspace() {
-    const [appointments, jobs, mechanics, customers] = await Promise.all([
-      this.prisma.appointment.findMany({
-        include: {
-          repair_job: { select: { id: true, status: true, job_number: true } },
-          customer: {
-            include: { user: { select: { name: true, email: true } } },
+  async staffWorkspace(view?: string, jobNumber?: string) {
+    if (view === 'lookup') {
+      const jobs =
+        typeof jobNumber === 'string' && jobNumber.length
+          ? await this.prisma.repairJob.findMany({
+              where: { job_number: jobNumber },
+              select: { id: true, job_number: true, status: true },
+              take: 1,
+            })
+          : [];
+      return { jobs, appointments: [], mechanics: [], customers: [] };
+    }
+    // Keep the original response for clients without a view.
+    const scoped = [
+      'dashboard',
+      'jobs',
+      'quality',
+      'estimates',
+      'mechanics',
+      'inspectors',
+      'roster',
+    ].includes(view ?? '');
+    const overview = view === 'dashboard';
+    const summary = overview || view === 'jobs' || view === 'estimates';
+    const roster = view === 'roster';
+    const quality = view === 'quality';
+    if (roster) {
+      const [jobs, mechanics] = await Promise.all([
+        this.prisma.repairJob.findMany({
+          where: { status: { in: ['scheduled', 'in_progress', 'on_hold'] } },
+          select: {
+            id: true,
+            appointment_id: true,
+            status: true,
+            assigned_mechanic_id: true,
           },
-          vehicle: true,
-          service: true,
-          services: { include: { service: true } },
-        },
-        orderBy: { start_at: 'asc' },
-      }),
+        }),
+        this.prisma.user.findMany({
+          where: { role: 'mechanic', is_active: true },
+          select: { id: true, name: true, email: true },
+          orderBy: { name: 'asc' },
+        }),
+      ]);
+      return { jobs, mechanics, customers: [], appointments: [] };
+    }
+    const [appointments, jobs, mechanics, customers] = await Promise.all([
+      scoped && !overview
+        ? []
+        : this.prisma.appointment.findMany({
+            where: overview
+              ? { status: { in: ['requested', 'confirmed'] } }
+              : undefined,
+            include: {
+              repair_job: {
+                select: { id: true, status: true, job_number: true },
+              },
+              customer: {
+                include: { user: { select: { name: true, email: true } } },
+              },
+              vehicle: true,
+              service: true,
+              services: { include: { service: true } },
+            },
+            orderBy: { start_at: 'asc' },
+          }),
       this.prisma.repairJob.findMany({
+        where: overview
+          ? { status: { notIn: ['delivered', 'cancelled'] } }
+          : quality
+            ? {
+                OR: [
+                  {
+                    status: {
+                      in: [
+                        'completed_for_quality_check',
+                        'quality_check',
+                        'ready_for_pickup',
+                        'delivered',
+                      ],
+                    },
+                  },
+                  {
+                    status: 'in_progress',
+                    quality_inspections: { some: { outcome: 'failed' } },
+                  },
+                ],
+              }
+            : undefined,
         include: {
           vehicle: true,
           appointment: {
@@ -107,60 +183,102 @@ export class OperationsService {
               services: { include: { service: true } },
             },
           },
+          additional_findings: summary
+            ? {
+                select: {
+                  id: true,
+                  created_at: true,
+                  status: true,
+                  blocking: true,
+                  revision_id: true,
+                },
+              }
+            : false,
+          assigned_inspector: scoped
+            ? { select: { id: true, name: true } }
+            : false,
           assigned_mechanic: { select: { id: true, name: true, email: true } },
-          parts_used: { orderBy: { created_at: 'asc' } },
-          labor_entries: { orderBy: { created_at: 'asc' } },
-          notes: {
-            select: {
-              id: true,
-              note: true,
-              created_at: true,
-              visibility: true,
-            },
-            orderBy: { created_at: 'asc' },
-          },
-          delivery: {
-            include: {
-              advisor: { select: { id: true, name: true, email: true } },
-            },
-          },
+          parts_used: scoped ? false : { orderBy: { created_at: 'asc' } },
+          labor_entries: scoped ? false : { orderBy: { created_at: 'asc' } },
+          notes:
+            scoped && !quality && view !== 'jobs'
+              ? false
+              : {
+                  select: {
+                    id: true,
+                    note: true,
+                    created_at: true,
+                    visibility: true,
+                  },
+                  orderBy: { created_at: 'asc' },
+                },
+          delivery:
+            scoped && !quality && view !== 'jobs'
+              ? false
+              : {
+                  include: {
+                    advisor: { select: { id: true, name: true, email: true } },
+                  },
+                },
           inspection_report: {
             select: {
+              no_issue_note: true,
               id: true,
               status: true,
               submitted_at: true,
               submitter: { select: { name: true } },
-              findings: {
-                select: {
-                  id: true,
-                  component: true,
-                  description: true,
-                  severity: true,
-                  result: true,
-                  recommendation: true,
-                  source: true,
-                },
-                orderBy: { created_at: 'asc' },
-              },
+              findings:
+                overview || view === 'mechanics'
+                  ? false
+                  : {
+                      select: {
+                        id: true,
+                        component: true,
+                        description: true,
+                        severity: true,
+                        result: true,
+                        recommendation: true,
+                        source: true,
+                      },
+                      orderBy: { created_at: 'asc' },
+                    },
             },
           },
-          estimate: {
-            include: {
-              items: true,
-              revisions: {
-                include: {
-                  items: {
-                    include: { decisions: { orderBy: { decided_at: 'asc' } } },
+          estimate:
+            view === 'inspectors'
+              ? false
+              : overview
+                ? {
+                    select: {
+                      status: true,
+                      revisions: {
+                        select: { items: { select: { decision: true } } },
+                      },
+                    },
+                  }
+                : {
+                    include: {
+                      items: true,
+                      revisions: {
+                        include: {
+                          items: scoped
+                            ? true
+                            : {
+                                include: {
+                                  decisions: { orderBy: { decided_at: 'asc' } },
+                                },
+                              },
+                        },
+                        orderBy: { revision_number: 'asc' },
+                      },
+                    },
                   },
-                },
-                orderBy: { revision_number: 'asc' },
-              },
-            },
-          },
           quality_inspections: {
+            take: scoped ? 1 : undefined,
             orderBy: { attempt_number: 'desc' },
             include: {
-              checklist_items: { orderBy: { created_at: 'asc' } },
+              checklist_items:
+                scoped && !quality ? false : { orderBy: { created_at: 'asc' } },
               inspector: { select: { id: true, name: true } },
               submitter: { select: { id: true, name: true } },
             },
@@ -168,23 +286,63 @@ export class OperationsService {
         },
         orderBy: { created_at: 'desc' },
       }),
-      this.prisma.user.findMany({
-        where: { role: 'mechanic', is_active: true },
-        select: { id: true, name: true, email: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.customer.findMany({
-        where:{archived_at:null},
-        include: {
-          user: { select: { id: true, name: true, email: true } },
-          vehicles: {where:{archived_at:null}},
-        },
-        orderBy: { created_at: 'desc' },
-      }),
+      scoped && !['mechanics', 'jobs'].includes(view ?? '')
+        ? []
+        : this.prisma.user.findMany({
+            where: { role: 'mechanic', is_active: true },
+            select: { id: true, name: true, email: true },
+            orderBy: { name: 'asc' },
+          }),
+      scoped
+        ? []
+        : this.prisma.customer.findMany({
+            where: { archived_at: null },
+            include: {
+              user: { select: { id: true, name: true, email: true } },
+              vehicles: { where: { archived_at: null } },
+            },
+            orderBy: { created_at: 'desc' },
+          }),
+    ]);
+    const ids = summary
+      ? jobs
+          .filter((j) =>
+            ['scheduled', 'in_progress', 'on_hold'].includes(j.status),
+          )
+          .map((j) => j.id)
+      : [];
+    const [requests, published] = await Promise.all([
+      proposals(this.prisma, ids),
+      overrides(this.prisma, ids),
     ]);
     return {
       appointments: appointments.map((a) => bookingState(a)),
-      jobs,
+      jobs: jobs
+        .map((job) => ({
+          ...job,
+          ...(summary
+            ? {
+                completion_proposal:
+                  job.eta_review === 'required' &&
+                  requests.get(job.id)?.state !== 'clarification'
+                    ? null
+                    : (requests.get(job.id) ?? null),
+                estimated_completion_at: published.get(job.id)?.at ?? null,
+              }
+            : {}),
+        }))
+        .map((job) =>
+          job.inspection_report?.status === 'draft'
+            ? {
+                ...job,
+                inspection_report: {
+                  ...job.inspection_report,
+                  findings: [],
+                  no_issue_note: null,
+                },
+              }
+            : job,
+        ),
       mechanics,
       customers,
     };
@@ -444,28 +602,57 @@ export class OperationsService {
     };
   }
 
-  auditLogs() {
-    return this.prisma.auditLog.findMany({
-      include: {
-        actor: { select: { id: true, name: true, email: true, role: true } },
-      },
-      orderBy: { created_at: 'desc' },
-      take: 200,
-    });
+  analytics(q: Record<string, string>) {
+    return analytics(this.prisma, q);
   }
-
-  users() {
-    return this.prisma.user.findMany({
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        is_active: true,
-        created_at: true,
-      },
-      orderBy: { created_at: 'desc' },
-    });
+  requests() {
+    return archiveCounts(this.prisma);
+  }
+  async auditLogs(q: Record<string, string>) {
+    const like = (v: string) => ({ contains: v, mode: 'insensitive' as const });
+    const where: Prisma.AuditLogWhereInput = {
+      created_at: range(q),
+      action: q.action ? like(q.action) : undefined,
+      entity_type: q.entity ? like(q.entity) : undefined,
+      actor: q.actor
+        ? {
+            OR: [
+              { name: like(q.actor) },
+              { email: like(q.actor) },
+              { id: q.actor },
+            ],
+          }
+        : undefined,
+      OR: q.search
+        ? ['entity_id', 'details', 'action', 'entity_type'].map((k) => ({
+            [k]: like(q.search),
+          }))
+        : undefined,
+    };
+    const page = Math.max(
+        1,
+        Math.min(1000000, Math.floor(Number(q.page) || 1)),
+      ),
+      size = 25;
+    const [total, rows] = await this.prisma.$transaction(
+      [
+        this.prisma.auditLog.count({ where }),
+        this.prisma.auditLog.findMany({
+          where,
+          include: {
+            actor: {
+              select: { id: true, name: true, email: true, role: true },
+            },
+          },
+          orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+          ...(q.export === 'csv'
+            ? {}
+            : { skip: (page - 1) * size, take: size }),
+        }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    return { page, size, total, rows };
   }
 
   operatingHours() {
@@ -480,150 +667,182 @@ export class OperationsService {
     ]);
     return { operating_hours, closed_days };
   }
-  async saveOperatingHour(dto: OperatingHourDto) {
-    const open = parseTimeMinutes(dto.open_time);
-    const close = parseTimeMinutes(dto.close_time);
-    if (open === null || close === null || (!dto.is_closed && open >= close))
-      throw new BadRequestException(
-        'Choose valid workshop hours with closing after opening.',
-      );
-    const saved = await this.prisma.$transaction(async (tx) => {
-      await lockSchedule(tx);
-      return tx.operatingHour.upsert({
-        where: { day_of_week: dto.day_of_week },
-        create: dto,
-        update: dto,
-      });
-    });
-    this.realtime?.emit('appointments', 'booking_settings_updated', saved.id);
-    return saved;
-  }
   closedDays() {
     return this.prisma.closedDay.findMany({ orderBy: { date: 'asc' } });
   }
-  async addClosedDay(dto: ClosedDayDto) {
-    const saved = await this.prisma.$transaction(async (tx) => {
-      await lockSchedule(tx);
-      return tx.closedDay.upsert({
-        where: { date: new Date(dto.date) },
-        create: { date: new Date(dto.date), reason: dto.reason },
-        update: { reason: dto.reason },
-      });
+  calendar() {
+    return this.prisma.$transaction((tx) => currentCalendar(tx), {
+      isolationLevel: 'RepeatableRead',
     });
-    this.realtime?.emit('appointments', 'booking_settings_updated', saved.id);
-    return saved;
   }
-  async removeClosedDay(id: string) {
-    await this.prisma.$transaction(async (tx) => {
-      await lockSchedule(tx);
-      await tx.closedDay.delete({ where: { id } });
-    });
-    this.realtime?.emit('appointments', 'booking_settings_updated', id);
-    return { message: 'Closed day removed' };
+  async publish(actor: string, input: Parameters<typeof changeCalendar>[2]) {
+    const result = await this.prisma.$transaction(
+      (tx) => changeCalendar(tx, actor, input),
+      { timeout: 20000 },
+    );
+    if (!('preview' in input && input.preview))
+      this.realtime?.emit(
+        'appointments',
+        'booking_settings_updated',
+        'workshop',
+      );
+    return result;
   }
-
-  async createStaffAccount(dto: CreateStaffAccountDto, actorId: string) {
-    const existing = await this.prisma.user.findUnique({
-      where: { email: dto.email },
-    });
-    if (existing) throw new ConflictException('Email already registered');
-    const password_hash = await bcrypt.hash(dto.password, 10);
-    const created = await this.prisma.user.create({
-      data: { name: dto.name, email: dto.email, password_hash, role: dto.role },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        is_active: true,
-        created_at: true,
-      },
-    });
-    await this.prisma.auditLog.create({
-      data: {
-        actor_id: actorId,
-        action: 'user_created',
-        entity_type: 'user',
-        entity_id: created.id,
-        details: `${created.email} (${created.role})`,
-      },
-    });
-    this.realtime?.emit('users', 'user_created', created.id);
-    return created;
-  }
-
   async updateUser(id: string, actorId: string, data: UpdateUserDto) {
     if (id === actorId && data.is_active === false)
       throw new BadRequestException(
         'You cannot deactivate your own administrator account',
       );
 
-    const target = await this.prisma.user.findUnique({
-      where: { id },
-      select: { id: true, role: true, is_active: true },
-    });
-    if (!target) throw new BadRequestException('User not found');
-
-    const removesActiveAdmin =
-      target.role === 'admin' &&
-      target.is_active &&
-      (data.is_active === false ||
-        (data.role !== undefined && data.role !== 'admin'));
-
-    if (removesActiveAdmin) {
-      const activeAdminCount = await this.prisma.user.count({
-        where: { role: 'admin', is_active: true },
-      });
-      if (activeAdminCount <= 1) {
-        throw new BadRequestException(
-          'At least one active administrator must remain',
-        );
-      }
-    }
-
-    if (
-      target.is_active &&
-      data.is_active === false &&
-      (target.role === 'mechanic' || target.role === 'vehicle_inspector')
-    ) {
-      const activeAssignedCount = await this.prisma.repairJob.count({
-        where: {
-          ...(target.role === 'mechanic'
-            ? { assigned_mechanic_id: id }
-            : { assigned_inspector_id: id }),
-          status: { notIn: ['delivered', 'cancelled'] },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('shopflow:accounts'))`;
+      const target = await tx.user.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          is_active: true,
+          staff_profile: { select: { invitation: true } },
         },
       });
-      if (activeAssignedCount > 0) {
-        const label =
-          target.role === 'mechanic' ? 'mechanic' : 'vehicle inspector';
-        throw new BadRequestException(
-          `This ${label} still has ${activeAssignedCount} active repair job(s). Reassign them before deactivating.`,
-        );
-      }
-    }
+      if (!target) throw new BadRequestException('User not found');
 
-    const updated = await this.prisma.user.update({
-      where: { id },
-      data,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        is_active: true,
-      },
-    });
-    await this.prisma.auditLog.create({
-      data: {
-        actor_id: actorId,
-        action: 'user_access_updated',
-        entity_type: 'user',
-        entity_id: id,
-        details: JSON.stringify(data),
-      },
+      if (
+        data.role &&
+        (target.role === 'customer') !== (data.role === 'customer')
+      )
+        throw new BadRequestException(
+          'Customer and staff accounts must remain separate.',
+        );
+      if (id === actorId && data.role && data.role !== 'admin')
+        throw new BadRequestException(
+          'Another administrator must change your role.',
+        );
+      const staff = target.staff_profile;
+      const pending = staff && staff.invitation !== 'accepted';
+      if (data.profile && !staff)
+        throw new BadRequestException(
+          'Use the customer directory to edit customer information.',
+        );
+      if (pending && data.is_active !== undefined)
+        throw new ConflictException(
+          'Account activation requires an invitation.',
+        );
+      const emailChanged = data.profile && target.email !== data.profile.email;
+      const grant =
+        (data.role === 'admin' && target.role !== 'admin') ||
+        (target.role === 'admin' &&
+          ((!target.is_active && data.is_active) || emailChanged));
+      await authorize(tx, actorId, Boolean(grant || emailChanged), data);
+      if (emailChanged) await checkEmail(tx, data.profile!.email, id);
+      const invalidate =
+        pending && (emailChanged || (data.role && data.role !== target.role));
+      const removesActiveAdmin =
+        target.role === 'admin' &&
+        target.is_active &&
+        (data.is_active === false ||
+          (data.role !== undefined && data.role !== 'admin'));
+
+      if (removesActiveAdmin) {
+        const activeAdminCount = await tx.user.count({
+          where: { role: 'admin', is_active: true },
+        });
+        if (activeAdminCount <= 1) {
+          throw new BadRequestException(
+            'At least one active administrator must remain',
+          );
+        }
+      }
+
+      if (
+        (data.is_active === false ||
+          (data.role && data.role !== target.role)) &&
+        (target.role === 'mechanic' || target.role === 'vehicle_inspector')
+      ) {
+        const activeAssignedCount = await tx.repairJob.count({
+          where: {
+            ...(target.role === 'mechanic'
+              ? { assigned_mechanic_id: id }
+              : { assigned_inspector_id: id }),
+            status: { notIn: ['delivered', 'cancelled'] },
+          },
+        });
+        if (activeAssignedCount > 0) {
+          const label =
+            target.role === 'mechanic' ? 'mechanic' : 'vehicle inspector';
+          throw new BadRequestException(
+            `This ${label} still has ${activeAssignedCount} active repair job(s). Reassign them before changing access.`,
+          );
+        }
+      }
+
+      if (
+        target.role === 'service_advisor' &&
+        (data.is_active === false ||
+          (data.role && data.role !== target.role)) &&
+        (await tx.chatClaim.count({
+          where: {
+            advisor_id: id,
+            expires_at: { gt: new Date() },
+            job: { status: { notIn: ['delivered', 'cancelled'] } },
+          },
+        }))
+      )
+        throw new BadRequestException(
+          'Release active chat conversations before changing this advisor’s access.',
+        );
+      const info = data.profile ? await details(data.profile) : null;
+      if (emailChanged)
+        await tx.passwordResetToken.deleteMany({ where: { user_id: id } });
+      if (info || invalidate)
+        await tx.staffProfile.update({
+          where: { user_id: id },
+          data: {
+            ...info?.fields,
+            ...(invalidate
+              ? { code_hash: null, expires_at: null, invitation: 'cancelled' }
+              : {}),
+          },
+        });
+      const updated = await tx.user.update({
+        where: { id },
+        data: {
+          role: data.role ?? undefined,
+          is_active: data.is_active ?? undefined,
+          name: info?.name,
+          email: info?.email,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          is_active: true,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          action: 'user_access_updated',
+          entity_type: 'user',
+          entity_id: id,
+          details: JSON.stringify({
+            before: target,
+            after: {
+              name: updated.name,
+              email: updated.email,
+              role: updated.role,
+              is_active: updated.is_active,
+            },
+            invitation_cancelled: Boolean(invalidate),
+          }),
+        },
+      });
+      return updated;
     });
     this.realtime?.emit('users', 'user_access_updated', id);
-    return updated;
+    return result;
   }
 }

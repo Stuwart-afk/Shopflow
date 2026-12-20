@@ -1,3 +1,4 @@
+import {inspectionBody} from '../src/repair-job/inspection-body.js';
 import {AuthService} from '../src/auth/auth.service.js';
 import {MailService} from '../src/notification/mail.service.js';
 import sharp from "sharp";
@@ -49,6 +50,8 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    app.use('/repair-jobs/:id/inspection-report',inspectionBody);
+    app.use('/repair-jobs/:id/quality-inspections/:attemptId',inspectionBody);
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, transform: true }),
     );
@@ -225,6 +228,65 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     await app?.close();
   });
 
+  it('separates staff access, pages audit history and restricts analytics',async()=>{
+    const http=request(app.getHttpServer()),admin='Bearer '+tokens.admin;
+    await http.patch('/admin/users/'+userIds[0]).set('Authorization',admin).send({role:'admin'}).expect(400);
+    await http.patch('/admin/users/'+mechanicId).set('Authorization',admin).send({role:'customer'}).expect(400);
+    await http.get('/admin/analytics').set('Authorization','Bearer '+tokens.advisor).expect(403);
+    await http.get('/admin/analytics?from=2026-02-28&to=2026-02-01').set('Authorization',admin).expect(400);
+    const key='audit_test_'+runId;
+    await prisma.auditLog.createMany({data:Array.from({length:207},(_,i)=>({actor_id:userIds[4],action:key,entity_type:'test',entity_id:String(i)}))});
+    const list=(params:object)=>http.get('/audit-logs').query({action:key,...params}).set('Authorization',admin);
+    expect((await list({page:9}).expect(200)).body.rows).toHaveLength(7);
+    expect((await list({export:'csv'}).expect(200)).body.rows).toHaveLength(207);
+    await http.get('/audit-logs').set('Authorization','Bearer '+tokens.advisor).expect(403);
+  });
+  it('invites staff, replaces codes, guards access and requires admin approval',async()=>{
+    const http=request(app.getHttpServer()),admin='Bearer '+tokens.admin;
+    const send=vi.spyOn(app.get(MailService),'sendMail').mockResolvedValue(true);
+    const email='staff-'+runId+'@shopflow.test';
+    const profile={first_name:' Ana ',last_name:'Reyes',middle_name:'C',phone:'09171234567',email:' '+email.toUpperCase()+' '};
+    const create=(data:object,who=admin)=>http.post('/admin/users').set('Authorization',who).send(data);
+    const code=()=>send.mock.calls.at(-1)![0].text.match(/[A-F0-9]{16}/)![0];
+    const activate=(key:string)=>http.post('/auth/activate-staff').send({email,code:key,password});
+    try{
+      await create({profile,role:'admin'}).expect(403);
+      await create({profile,role:'admin',confirm_admin:true,admin_password:'incorrect'}).expect(403);
+      await create({profile,role:'mechanic'},'Bearer '+tokens.advisor).expect(403);
+      await create({role:'mechanic',profile:{...profile,first_name:' '}}).expect(400);
+      await create({role:'mechanic',profile:{...profile,photo:'bad'}}).expect(400);
+      send.mockResolvedValueOnce(false);
+      const invited=await create({role:'mechanic',profile}).expect(201);
+      const id=invited.body.id;
+      userIds.push(id);
+      expect(invited.body.delivery).toBe('failed');
+      await create({role:'mechanic',profile:{...profile,email}}).expect(409);
+      const patch=(data:object)=>http.patch('/admin/users/'+id).set('Authorization',admin).send(data);
+      const action=(action:string)=>http.post('/admin/users/'+id+'/invitation').set('Authorization',admin).send({action});
+      await patch({is_active:true}).expect(409);
+      expect(await prisma.user.findUnique({where:{id}})).toMatchObject({email,is_active:false,name:'Ana C Reyes'});
+      await action('resend').expect(201);
+      const first=code();await action('resend').expect(201);await activate(first).expect(400);
+      const second=code();await action('cancel').expect(201);await activate(second).expect(400);
+      await action('resend').expect(201);
+      await prisma.staffProfile.update({where:{user_id:id},data:{expires_at:new Date(0)}});
+      await activate(code()).expect(400);await action('resend').expect(201);
+      const current=code();
+      const results=await Promise.all([activate(current),activate(current)]);
+      expect(results.map(x=>x.status).sort()).toEqual([201,400]);
+      await action('resend').expect(409);
+      await app.get(AuthService).login({email,password});
+      const list=await http.get('/admin/users').set('Authorization',admin).expect(200);
+      const row=list.body.find((r:{id:string})=>r.id===id);
+      expect(row.staff_profile).toMatchObject({number:expect.any(Number),invitation:'accepted',last_login_at:expect.any(String)});
+      expect(row.staff_profile).not.toHaveProperty('code_hash');
+      await patch({role:'admin'}).expect(403);
+      await patch({role:'admin',confirm_admin:true,admin_password:password}).expect(200);
+      const events=await prisma.auditLog.findMany({where:{entity_id:id}});
+      expect(JSON.stringify(events)).not.toContain(password);
+      expect(JSON.stringify(events)).not.toContain(current);
+    }finally{send.mockRestore()}
+  },20000);
   it('registers and activates a walk-in, isolates roles, guards history and restores records',async()=>{
     const http=request(app.getHttpServer());
     const auth=(role:string)=>'Bearer '+tokens[role];
@@ -332,12 +394,29 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     const apptId = apptRes.body.id as string;
     createdAppointmentIds.push(apptId);
 
+    const page = await request(app.getHttpServer()).get('/appointments')
+      .query({page:1,queue:'requested',search:apptId})
+      .set('Authorization', 'Bearer '+tokens.advisor).expect(200);
+    expect(page.body).toMatchObject({page:1,total:1,rows:[{id:apptId}]});
     // Advisor confirms
     await request(app.getHttpServer())
       .post(`/appointments/${apptId}/confirm`)
       .set('Authorization', `Bearer ${tokens.advisor}`)
       .expect(201);
 
+    const adminAuth='Bearer '+tokens.admin;
+    const serverAdmin=request(app.getHttpServer());
+    const calendar=(await serverAdmin.get('/admin/calendar').set('Authorization',adminAuth).expect(200)).body;
+    const hours=Array.from({length:7},(_,day_of_week)=>({day_of_week,open_time:'08:00',close_time:'17:00',capacity:4,is_closed:false}));
+    const closure=new Date(+startAt+28800000).toISOString().slice(0,10);
+    const calendarDraft={hours,version:calendar.version,closed:[{date:closure,reason:'Conflict test'}]};
+    const publish=(preview:boolean)=>serverAdmin.put('/admin/calendar').set('Authorization',adminAuth).send({...calendarDraft,preview});
+    const preview=await publish(true).expect(200);
+    expect(preview.body.conflicts.some((x:{id:string})=>x.id===apptId)).toBe(true);
+    await publish(false).expect(409);
+    await serverAdmin.post('/admin/closed-days').set('Authorization',adminAuth).send(calendarDraft.closed[0]).expect(409);
+    expect((await serverAdmin.get('/admin/calendar').set('Authorization',adminAuth)).body.version).toBe(calendar.version);
+    expect((await prisma.appointment.findUniqueOrThrow({where:{id:apptId}})).booked_minutes).toBe(60);
     // Advisor creates RepairJob & checks in
     const jobRes = await request(app.getHttpServer())
       .post('/repair-jobs')
@@ -418,27 +497,100 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ inspector_id: inspectorId })
       .expect(200);
 
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/inspection-report`)
-      .set('Authorization', `Bearer ${tokens.inspector}`)
+    const endpoint = '/repair-jobs/' + jobId + '/inspection-report';
+    const http = request(app.getHttpServer());
+    const inspector = 'Bearer ' + tokens.inspector;
+    const advisor = 'Bearer ' + tokens.advisor;
+    const image =
+      'data:image/jpeg;base64,' +
+      (
+        await sharp({
+          create: {
+            width: 640,
+            height: 640,
+            channels: 3,
+            background:'white',
+            noise: { type: 'gaussian', mean: 120, sigma: 40 },
+          },
+        })
+          .jpeg()
+          .toBuffer()
+      ).toString('base64');
+    expect(image.length).toBeGreaterThan(102400);
+    const finding = {
+      component: 'Brake pads',
+      description: 'Front pads worn to 2mm',
+      severity: 'high',
+      recommendation: 'Replace front brake pads',
+      source: 'requested_service',
+      photos: [image],
+    };
+    const draft = await http
+      .post(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [finding] })
+      .expect(201);
+    await http.get(endpoint).set('Authorization', advisor).expect(403);
+    const staffList = await http
+      .get('/repair-jobs')
+      .set('Authorization', advisor)
+      .expect(200);
+    expect(
+      staffList.body.find((j: any) => j.id === jobId).inspection_report
+        .findings,
+    ).toEqual([]);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({
+        findings: [{ ...finding, photos: [image, image, image, image] }],
+      })
+      .expect(400);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [{ ...finding, photos: ['bad'] }] })
+      .expect(400);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [finding], no_issue_note: 'None' })
+      .expect(400);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
       .send({
         findings: [
-          {
-            component: 'Brake pads',
-            description: 'Front pads worn to 2mm',
-            result: 'attention_needed',
-            severity: 'high',
-            recommendation: 'Replace front brake pads',
-            source: 'requested_service',
-          },
+          { ...finding, id: draft.body.findings[0].id, photos: [image, image] },
         ],
+        updated_at: draft.body.updated_at,
       })
+      .expect(200);
+    const textOnly = { ...finding, photos: undefined };
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [{ ...textOnly, id: draft.body.findings[0].id }] })
+      .expect(200);
+    await http
+      .post(endpoint + '/submit')
+      .set('Authorization', inspector)
+      .send({ updated_at: 'stale' })
+      .expect(409);
+    await http
+      .post(endpoint + '/submit')
+      .set('Authorization', inspector)
       .expect(201);
-
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/inspection-report/submit`)
-      .set('Authorization', `Bearer ${tokens.inspector}`)
-      .expect(201);
+    const reviewed = await http
+      .get(endpoint)
+      .set('Authorization', advisor)
+      .expect(200);
+    expect(reviewed.body.findings[0].photos).toHaveLength(2);
+    await http
+      .patch(endpoint)
+      .set('Authorization', inspector)
+      .send({ findings: [] })
+      .expect(400);
 
     // Advisor sends Estimate Rev 1
     await request(app.getHttpServer())
@@ -482,6 +634,9 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ mechanic_id: mechanicId })
       .expect(200);
 
+    for(const id of [mechanicId,inspectorId]){
+      await request(app.getHttpServer()).patch('/admin/users/'+id).set('Authorization',adminAuth).send({role:'service_advisor'}).expect(400);
+    }
     expect((await customerJob()).status).toBe('scheduled');
     const startAs = (token: string) =>
       request(app.getHttpServer())
@@ -502,6 +657,20 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
     );
     const first = (await propose(revised)).body;
     expect((await assigned()).completion_proposal.state).toBe('pending');
+    const workspace = (view:string) => request(app.getHttpServer()).get('/staff/workspace').query({view}).set('Authorization','Bearer '+tokens.advisor).expect(200);
+    const dashboard=(await workspace('dashboard')).body;
+    const number=dashboard.jobs.find((j:any)=>j.id===jobId).job_number;
+    const lookup=await request(app.getHttpServer()).get('/staff/workspace').query({view:'lookup',number}).set('Authorization','Bearer '+tokens.advisor).expect(200);
+    expect(lookup.body.jobs).toEqual([expect.objectContaining({id:jobId})]);
+    expect(dashboard.jobs.find((j:any)=>j.id===jobId).completion_proposal).toMatchObject({state:'pending',created_at:expect.any(String)});
+    expect(dashboard.customers).toEqual([]);
+    const roster=(await workspace('roster')).body;
+    expect(roster.jobs.find((j:any)=>j.id===jobId)).not.toHaveProperty('notes');
+    for(const view of ['jobs','quality','estimates','mechanics','inspectors']){
+      const scoped=(await workspace(view)).body;
+      expect(scoped.appointments).toEqual([]);
+      expect(scoped.customers).toEqual([]);
+    }
     await review(first.id, 'clarify');
     expect((await assigned()).completion_proposal.feedback).toBe(
       'Allow time for checks',
@@ -547,11 +716,39 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ status: 'in_progress', reason: 'Advisor should be blocked' })
       .expect(403);
 
+    // A failed attempt stays locked and a new attempt checks the entire approved scope.
+    const qc='/repair-jobs/'+jobId+'/quality-inspections';
+    const firstQc=(await http.post(qc+'/start').set('Authorization',inspector).expect(201)).body;
+    const draftUrl=qc+'/'+firstQc.id;
+    const failedId=firstQc.checklist_items[0].id;
+    const photoUrl=qc+'/evidence/'+failedId;
+    const qcSave=(entry:object)=>http.patch(draftUrl).set('Authorization',inspector).send({checklist_items:[{id:failedId,...entry}]});
+    await http.post(draftUrl+'/submit').set('Authorization',inspector).expect(400);
+    await qcSave({result:'fail',photos:[image,image,image,image]}).expect(400);
+    await qcSave({result:'pass',photos:[image]}).expect(400);
+    await qcSave({result:'fail',photos:['invalid']}).expect(400);
+    await qcSave({result:'fail',failure_reason:'bad',photos:[image]}).expect(200);
+    await http.get(photoUrl).set('Authorization',advisor).expect(404);
+    await http.post(draftUrl+'/submit').set('Authorization',inspector).expect(400);
+    const cleared=await qcSave({result:'pass'}).expect(200);
+    expect(cleared.body.checklist_items.find((c:any)=>c.id===failedId).photos).toEqual([]);
+    const failing=firstQc.checklist_items.map((c:any,i:number)=>i?{id:c.id,result:'pass'}:{id:c.id,result:'fail',failure_reason:'Brake squeak persists at low speed.',photos:[image,image,image]});
+    await http.patch(draftUrl).set('Authorization',inspector).send({checklist_items:failing}).expect(200);
+    await http.post(draftUrl+'/submit').set('Authorization',inspector).send({updated_at:firstQc.updated_at}).expect(409);
+    const returned=await http.post(draftUrl+'/submit').set('Authorization',inspector).expect(201);
+    expect(returned.body.outcome).toBe('failed');
+    await http.get(photoUrl).set('Authorization','Bearer '+tokens.customer).expect(403);
+    expect((await http.get(photoUrl).set('Authorization','Bearer '+tokens.mechanic).expect(200)).body).toHaveLength(3);
+    await qcSave({result:'pass'}).expect(400);
+    await http.patch('/repair-jobs/'+jobId+'/status').set('Authorization','Bearer '+tokens.mechanic).send({status:'completed_for_quality_check',work_performed:'Corrected the brake squeak and repeated the road test.'}).expect(200);
     // Inspector starts & passes Final QC
     const qcStart = await request(app.getHttpServer())
       .post(`/repair-jobs/${jobId}/quality-inspections/start`)
       .set('Authorization', `Bearer ${tokens.inspector}`)
       .expect(201);
+    expect(qcStart.body.attempt_number).toBe(2);
+    expect(qcStart.body.checklist_items.map((c:any)=>c.estimate_revision_item_id).sort()).toEqual(firstQc.checklist_items.map((c:any)=>c.estimate_revision_item_id).sort());
+    expect(qcStart.body.checklist_items.every((c:any)=>!c.result&&!c.photos.length)).toBe(true);
     const attemptId = qcStart.body.id as string;
     const checkItems = (qcStart.body.checklist_items || []).map((c: any) => ({
       id: c.id,
@@ -580,6 +777,13 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       })
       .expect(201);
     expect(deliveryRes.body.status).toBe('delivered');
+    await prisma.repairJob.update({where:{id:jobId},data:{created_at:new Date('2020-01-01T00:00:00Z')}});
+    const report=await serverAdmin.get('/admin/analytics').query({service:serviceId,status:'delivered'}).set('Authorization',adminAuth).expect(200);
+    expect(report.body.totals).toMatchObject({delivered:1,created:0,finished:1});
+    expect(report.body.times.workshop.n).toBe(1);
+    expect(report.body.totals.deliveredValue).toBeGreaterThan(0);
+    const released=await request(app.getHttpServer()).get('/repair-jobs').query({reviewJob:jobId}).set('Authorization','Bearer '+tokens.advisor).expect(200);
+    expect(released.body[0].delivery).toMatchObject({recipient_type:'registered_customer',advisor:{id:expect.any(String)}});
     expect((await customerJob()).estimated_completion_at).toBeNull();
     expect(
       (await prisma.appointment.findUniqueOrThrow({ where: { id: apptId } }))
@@ -631,27 +835,13 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
       .send({ inspector_id: inspectorId })
       .expect(200);
 
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/inspection-report`)
-      .set('Authorization', `Bearer ${tokens.inspector}`)
-      .send({
-        findings: [
-          {
-            component: 'Suspension',
-            description: 'Stabilizer link worn',
-            result: 'attention_needed',
-            severity: 'medium',
-            recommendation: 'Replace stabilizer link',
-            source: 'requested_service',
-          },
-        ],
-      })
-      .expect(201);
-
-    await request(app.getHttpServer())
-      .post(`/repair-jobs/${jobId}/inspection-report/submit`)
-      .set('Authorization', `Bearer ${tokens.inspector}`)
-      .expect(201);
+    const endpoint='/repair-jobs/'+jobId+'/inspection-report';
+    await request(app.getHttpServer()).post(endpoint).set('Authorization','Bearer '+tokens.inspector).send({findings:[]}).expect(201);
+    await request(app.getHttpServer()).post(endpoint+'/submit').set('Authorization','Bearer '+tokens.inspector).expect(400);
+    await request(app.getHttpServer()).patch(endpoint).set('Authorization','Bearer '+tokens.inspector).send({findings:[],no_issue_note:'Checked suspension. No problem reproduced.'}).expect(200);
+    await request(app.getHttpServer()).post(endpoint+'/submit').set('Authorization','Bearer '+tokens.inspector).expect(201);
+    const reviewed=await request(app.getHttpServer()).get(endpoint).set('Authorization','Bearer '+tokens.advisor).expect(200);
+    expect(reviewed.body.no_issue_note).toContain('Checked suspension');
 
     // Send Statement #1 (Initial Estimate: 1 item approved, 1 item deferred)
     const stmt1Res = await request(app.getHttpServer())
@@ -808,6 +998,10 @@ describe('ShopFlow Full End-to-End Workflow (e2e)', () => {
         await status("in_progress").expect(200);
         expect((await jobView()).body.completion_source).toBe("review");
         await request(server).patch(url+"/completion-estimate").set("Authorization",auth("advisor")).send({proposalId:revised.body.id,decision:"confirm"}).expect(200);
+        const reviewedId=url.split('/').pop();
+        const records=await request(server).get('/repair-jobs').query({reviewJob:reviewedId}).set('Authorization',auth('advisor')).expect(200);
+        expect(records.body).toHaveLength(1);
+        expect(records.body.find((r:any)=>r.id===reviewedId).review_history).toEqual(expect.arrayContaining([expect.objectContaining({action:'completion_confirmed'})]));
         expect((await jobView()).body.estimated_completion_at).toBe(revised.body.at);
         await request(server).patch(url+"/status").set("Authorization",auth("mechanic"))
         .send({status:"completed_for_quality_check",work_performed:"All original repairs completed and verified."}).expect(400);

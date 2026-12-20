@@ -1,5 +1,6 @@
 "use client";
 
+import InspectionPhotos from './InspectionPhotos';
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
@@ -103,6 +104,7 @@ export default function AdvisorInspectionReview({
                 </div>
               </div>
               <div className="mt-6 space-y-4">
+                {report.no_issue_note&&<p className="sf-card p-5"><b>No issue found · </b>{report.no_issue_note}</p>}
                 {report.findings?.map((finding, index) => (
                   <article className="sf-card break-words p-5 [overflow-wrap:anywhere]" key={finding.id || index}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -113,13 +115,14 @@ export default function AdvisorInspectionReview({
                         {finding.severity}
                       </span>
                     </div>
+                    <InspectionPhotos photos={finding.photos}/>
                     <dl className="mt-4 grid gap-4 text-sm md:grid-cols-2 print:grid-cols-2">
-                      <div>
+                      {finding.result&&<div>
                         <dt className="text-xs font-bold uppercase text-slate-400">
                           Result
                         </dt>
                         <dd className="mt-1">{finding.result}</dd>
-                      </div>
+                      </div>}
                       <div>
                         <dt className="text-xs font-bold uppercase text-slate-400">
                           Source

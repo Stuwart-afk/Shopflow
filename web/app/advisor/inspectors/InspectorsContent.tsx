@@ -12,8 +12,10 @@ const PAGE_SIZE_OPTIONS = [8, 15, 25];
 
 export default function InspectorsContent({
   embedded = false,
+  admin = false,
 }: {
   embedded?: boolean;
+  admin?: boolean;
 }) {
   const [inspectors, setInspectors] = useState<StaffUser[]>([]);
   const [jobs, setJobs] = useState<RepairJob[]>([]);
@@ -34,7 +36,7 @@ export default function InspectorsContent({
       if (!silent) setError("");
       const [people, repairJobs] = await Promise.all([
         staffApi.inspectors(),
-        staffApi.repairJobs(),
+        staffApi.staffWorkspace("inspectors").then((w) => w.jobs),
       ]);
       setInspectors(people);
       setJobs(repairJobs);
@@ -81,7 +83,11 @@ export default function InspectorsContent({
           job.vehicle?.plate_number,
           job.vehicle?.make,
           job.vehicle?.model,
-        ].some((value) => String(value || "").toLowerCase().includes(term));
+        ].some((value) =>
+          String(value || "")
+            .toLowerCase()
+            .includes(term),
+        );
       const matchesStatus = status === "all" || job.status === status;
       return matchesSearch && matchesStatus;
     });
@@ -152,10 +158,13 @@ export default function InspectorsContent({
         onClose={() => setMessage("")}
       />
 
-      <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {loading ? (
           [1, 2, 3].map((item) => (
-            <div key={item} className="sf-card h-28 animate-pulse bg-slate-100" />
+            <div
+              key={item}
+              className="sf-card h-28 animate-pulse bg-slate-100"
+            />
           ))
         ) : inspectors.length ? (
           inspectors.map((person) => {
@@ -168,7 +177,7 @@ export default function InspectorsContent({
                   setInspectorFilter(selected ? "all" : person.id);
                   setPage(1);
                 }}
-                className={`sf-card cursor-pointer p-5 text-left transition ${
+                className={`sf-card min-w-0 cursor-pointer p-5 text-left transition ${
                   selected
                     ? "border-blue-500 ring-2 ring-blue-100"
                     : "hover:border-blue-300"
@@ -176,8 +185,10 @@ export default function InspectorsContent({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="font-bold text-slate-800">{person.name}</h2>
-                    <p className="mt-1 truncate text-xs text-slate-500">
+                    <h2 className="font-bold text-slate-800 break-words">
+                      {person.name}
+                    </h2>
+                    <p className="mt-1 break-all text-xs text-slate-500">
                       {person.email}
                     </p>
                   </div>
@@ -212,7 +223,8 @@ export default function InspectorsContent({
           <div>
             <h2 className="font-bold text-slate-800">Repair-job assignment</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Only checked-in vehicles can be assigned. Click an inspector card above to filter.
+              Only checked-in vehicles can be assigned. Click an inspector card
+              above to filter.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -248,11 +260,13 @@ export default function InspectorsContent({
               className="sf-input px-3 py-2 text-xs"
             >
               <option value="all">All statuses</option>
-              {Array.from(new Set(jobs.map((job) => job.status))).map((item) => (
-                <option key={item} value={item}>
-                  {item.replaceAll("_", " ")}
-                </option>
-              ))}
+              {Array.from(new Set(jobs.map((job) => job.status))).map(
+                (item) => (
+                  <option key={item} value={item}>
+                    {item.replaceAll("_", " ")}
+                  </option>
+                ),
+              )}
             </select>
             {inspectorFilter !== "all" && (
               <button
@@ -333,7 +347,7 @@ export default function InspectorsContent({
                       </td>
                       <td className="p-4 text-xs">
                         <Link
-                          href={`/advisor/repair-jobs/${job.id}`}
+                          href={`/${admin ? "admin" : "advisor"}/repair-jobs/${job.id}`}
                           className="font-bold text-blue-600 hover:underline"
                         >
                           Open hub →
@@ -346,7 +360,8 @@ export default function InspectorsContent({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 p-4 text-xs text-slate-500">
               <span>
-                Showing {filteredJobs.length ? (safePage - 1) * pageSize + 1 : 0}–
+                Showing{" "}
+                {filteredJobs.length ? (safePage - 1) * pageSize + 1 : 0}–
                 {Math.min(safePage * pageSize, filteredJobs.length)} of{" "}
                 {filteredJobs.length}
               </span>
@@ -368,7 +383,11 @@ export default function InspectorsContent({
                 </label>
                 <button
                   disabled={safePage === 1}
-                  onClick={() => setPage((current) => Math.max(1, Math.min(current, pageCount) - 1))}
+                  onClick={() =>
+                    setPage((current) =>
+                      Math.max(1, Math.min(current, pageCount) - 1),
+                    )
+                  }
                   className="rounded border px-3 py-1.5 disabled:opacity-40"
                 >
                   Previous
@@ -378,7 +397,11 @@ export default function InspectorsContent({
                 </span>
                 <button
                   disabled={safePage === pageCount}
-                  onClick={() => setPage((current) => Math.min(pageCount, Math.min(current, pageCount) + 1))}
+                  onClick={() =>
+                    setPage((current) =>
+                      Math.min(pageCount, Math.min(current, pageCount) + 1),
+                    )
+                  }
                   className="rounded border px-3 py-1.5 disabled:opacity-40"
                 >
                   Next

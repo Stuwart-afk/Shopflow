@@ -45,8 +45,8 @@ export default function AdvisorDispatchPage() {
           role="advisor"
           active="Workshop dispatch"
           kind="mechanics"
-          title="Mechanics & bay workload"
-          description="Monitor active assignments, in-progress volume, and mechanic schedules."
+          title="Mechanic workload"
+          description="Review repair assignments and choose a mechanic for approved work. QC and pickup are counted separately."
         />
       ) : (
         <InspectorsContent embedded />

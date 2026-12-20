@@ -1,3 +1,4 @@
+import QcPhotos from '../../components/QcPhotos';
 import VehiclePhoto from "../../components/VehiclePhoto";
 import ReportFinding from "./ReportFinding";
 import { RepairFinding, type Finding } from "../../components/RepairFinding";
@@ -291,6 +292,7 @@ export default function MechanicJobDetailModal({
                       <Text style={styles.failItemReason}>
                         {check.failure_reason}
                       </Text>
+                      {!!check._count?.photos&&<QcPhotos job={job.id} check={check.id}/>}
                     </View>
                   ))}
               </View>
@@ -365,6 +367,7 @@ export default function MechanicJobDetailModal({
                 {job.complaint || "No customer concern recorded."}
               </Text>
 
+              {job.inspection_report?.status==="submitted" && !!job.inspection_report.no_issue_note && <Text style={styles.muted}>No issue found · {job.inspection_report.no_issue_note}</Text>}
               {job.inspection_report?.status === "submitted" &&
               findings.length > 0 ? (
                 <View style={styles.collapseBlock}>

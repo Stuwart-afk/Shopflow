@@ -87,6 +87,12 @@ export class AuthService {
       });
     }
 
+    if (user.role !== Role.CUSTOMER) {
+      await this.prisma.staffProfile.updateMany({
+        where: { user_id: user.id },
+        data: { last_login_at: new Date() },
+      });
+    }
     const payload = { sub: user.id, email: user.email, role: user.role };
     const access_token = this.jwtService.sign(payload);
 

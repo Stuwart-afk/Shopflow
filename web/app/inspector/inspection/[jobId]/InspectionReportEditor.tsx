@@ -1,31 +1,14 @@
 "use client";
-
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import StaffFrame from "@/components/StaffFrame";
-import ConfirmDialog from "@/components/ConfirmDialog";
-import SuccessModal from "@/components/SuccessModal";
 import VehiclePhoto from "@/components/VehiclePhoto";
+import InspectionPhotos from "@/components/InspectionPhotos";
 import api, { staffApi } from "@/lib/api";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
-import {
-  getErrorMessage,
-  type InspectionFinding,
-  type InspectionReport,
-  type RepairJob,
-} from "@/lib/types";
+import { getErrorMessage, type RepairJob } from "@/lib/types";
 import { statusBadgeClass, statusLabel } from "@/lib/workflow";
-
-type Finding = {
-  id?: string;
-  component: string;
-  description: string;
-  result: string;
-  severity: "low" | "medium" | "high" | "critical";
-  recommendation: string;
-  source: "requested_service" | "discovered_issue";
-};
-
+import { useSheet, blank, type Finding } from "@/lib/useSheet";
 type VehicleHistoryEntry = {
   id: string;
   make: string;
@@ -36,312 +19,45 @@ type VehicleHistoryEntry = {
   jobs: RepairJob[];
 };
 
-const blank = (): Finding => ({
-  component: "",
-  description: "",
-  result: "",
-  severity: "low",
-  recommendation: "",
-  source: "requested_service",
-});
-
-const toFinding = (item: InspectionFinding): Finding => ({
-  id: item.id,
-  component: item.component,
-  description: item.description,
-  result: item.result,
-  severity:
-    item.severity === "medium" ||
-    item.severity === "high" ||
-    item.severity === "critical"
-      ? item.severity
-      : "low",
-  recommendation: item.recommendation,
-  source:
-    item.source === "discovered_issue"
-      ? "discovered_issue"
-      : "requested_service",
-});
-
-const SEVERITY_BORDER: Record<Finding["severity"], string> = {
-  low: "border-l-4 border-l-slate-300",
-  medium: "border-l-4 border-l-amber-400",
-  high: "border-l-4 border-l-orange-500",
-  critical: "border-l-4 border-l-red-600",
+const btn =
+  "rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold hover:border-blue-400 disabled:opacity-50";
+const primary =
+  "sf-primary rounded-xl px-4 py-3 text-sm font-bold disabled:opacity-50";
+const field = "sf-input mt-1 block w-full p-3 text-base font-normal";
+const tones: Record<string, string> = {
+  low: "bg-blue-50 text-blue-800",
+  medium: "bg-yellow-100 text-yellow-900",
+  high: "bg-orange-100 text-orange-900",
+  critical: "bg-red-100 text-red-800",
 };
-
-const QUICK_TEMPLATES: { label: string; rows: Finding[] }[] = [
-  {
-    label: "+ No Extra Issues",
-    rows: [
-      {
-        component: "General inspection",
-        description:
-          "Vehicle inspected; no additional defects found beyond requested service.",
-        result: "Pass — no unexpected safety or wear concerns",
-        severity: "low",
-        recommendation: "Proceed with customer-requested service only.",
-        source: "requested_service",
-      },
-    ],
-  },
-  {
-    label: "+ Standard Safety Check",
-    rows: [
-      {
-        component: "Braking system",
-        description: "Front & rear brake pads, rotors, and brake fluid level.",
-        result: "Inspected — check pad thickness",
-        severity: "medium",
-        recommendation: "Quote replacement if pads are below 3mm.",
-        source: "discovered_issue",
-      },
-      {
-        component: "Tires & wheels",
-        description:
-          "Tread depth, uneven wear, and tire pressure across all 4 wheels.",
-        result: "Inspected — tread and pressure checked",
-        severity: "low",
-        recommendation: "Rotate or align wheels if uneven wear is observed.",
-        source: "discovered_issue",
-      },
-      {
-        component: "Lights & wipers",
-        description: "Headlights, brake lights, signals, and wiper blades.",
-        result: "Checked functional operation",
-        severity: "low",
-        recommendation: "Replace worn bulbs or wiper blades if needed.",
-        source: "discovered_issue",
-      },
-    ],
-  },
-  {
-    label: "+ Brakes & Suspension",
-    rows: [
-      {
-        component: "Front & rear brakes",
-        description:
-          "Brake pads, calipers, lines, and rotor surface condition.",
-        result: "Measured pad wear and checked for leaks",
-        severity: "high",
-        recommendation: "Replace worn brake components before road release.",
-        source: "discovered_issue",
-      },
-      {
-        component: "Suspension & steering",
-        description:
-          "Control arm bushings, ball joints, tie rods, and shock absorbers.",
-        result: "Checked for play, noise, or fluid seepage",
-        severity: "medium",
-        recommendation: "Address worn suspension joints affecting handling.",
-        source: "discovered_issue",
-      },
-    ],
-  },
-  {
-    label: "+ Engine & Electrical",
-    rows: [
-      {
-        component: "Engine & fluids",
-        description: "Engine oil level/condition, coolant, belts, and hoses.",
-        result: "Fluid levels and belt condition inspected",
-        severity: "medium",
-        recommendation: "Service overdue fluids or cracked hoses.",
-        source: "discovered_issue",
-      },
-      {
-        component: "Battery & charging",
-        description:
-          "Battery cranking health, terminals, and alternator output.",
-        result: "Voltage and terminal condition tested",
-        severity: "low",
-        recommendation: "Clean terminals or replace weak battery.",
-        source: "discovered_issue",
-      },
-    ],
-  },
-];
-
+import {compress} from '@/lib/compressEvidence';
 export default function InspectionReportEditor({ jobId }: { jobId: string }) {
-  const [job, setJob] = useState<RepairJob | null>(null);
-  const [report, setReport] = useState<InspectionReport | null>(null);
-  const [findings, setFindings] = useState<Finding[]>([blank()]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [isDirty, setIsDirty] = useState(false);
-  const [savedAt, setSavedAt] = useState<string>("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [error, setError] = useState("");
-  const [submittedMessage, setSubmittedMessage] = useState("");
-
+  const [job, setJob] = useState<RepairJob | null>(null),
+    [loading, setLoading] = useState(true);
+  const {
+    report,
+    setReport,
+    busy,
+    error,
+    setError,
+    items,
+    note,
+    locked,
+    commit,
+  } = useSheet(staffApi, jobId);
+  const [mode, setMode] = useState<"edit" | "note" | "review" | null>(null),
+    [draft, change] = useState(blank),
+    [index, setIndex] = useState(-1),
+    [text, setText] = useState(""),
+    [upload, setUpload] = useState(false);
+  const modal = useRef<HTMLDialogElement>(null);
+  const saving = busy || upload;
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyData, setHistoryData] = useState<VehicleHistoryEntry | null>(
     null,
   );
   const [historyError, setHistoryError] = useState("");
-
-  const refreshJobMeta = useCallback(async () => {
-    try {
-      const assignedRes = await api.get<RepairJob[]>(
-        "/repair-jobs/inspector-assigned",
-      );
-      const matched = (assignedRes?.data || []).find(
-        (entry) => entry.id === jobId,
-      );
-      if (matched) setJob(matched);
-    } catch {
-      // ignore silent refresh errors
-    }
-  }, [jobId]);
-
-  useRealtimeSync(() => {
-    void refreshJobMeta();
-  }, ["repair_jobs"]);
-
-  useEffect(() => {
-    Promise.all([
-      api
-        .get<RepairJob[]>("/repair-jobs/inspector-assigned")
-        .catch(() => ({ data: [] as RepairJob[] })),
-      staffApi.getInspectionReport(jobId).catch((requestError: unknown) => {
-        const status = (requestError as { response?: { status?: number } })
-          ?.response?.status;
-        if (status !== 404) {
-          throw requestError;
-        }
-        return null;
-      }),
-    ])
-      .then(([assignedRes, data]) => {
-        const matched = (assignedRes?.data || []).find(
-          (entry) => entry.id === jobId,
-        );
-        setJob(matched || null);
-        if (data) {
-          setReport(data);
-          setFindings(
-            data?.findings?.length ? data.findings.map(toFinding) : [blank()],
-          );
-          if (data.updated_at) {
-            setSavedAt(new Date(data.updated_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }));
-          }
-        }
-        setIsDirty(false);
-      })
-      .catch((requestError: unknown) => {
-        setError(
-          getErrorMessage(requestError, "Unable to load inspection report."),
-        );
-      })
-      .finally(() => setLoading(false));
-  }, [jobId]);
-
-  const readOnly = report?.status === "submitted";
-
-  useEffect(() => {
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirty && !readOnly) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [isDirty, readOnly]);
-
-  const update = (index: number, field: keyof Finding, value: string) => {
-    setIsDirty(true);
-    setFindings((items) =>
-      items.map((item, itemIndex) =>
-        itemIndex === index ? ({ ...item, [field]: value } as Finding) : item,
-      ),
-    );
-  };
-
-  const hasMissingRequiredFields = (list: Finding[]) =>
-    list.length === 0 ||
-    list.some(
-      (item) =>
-        !item.component.trim() ||
-        !item.description.trim() ||
-        !item.result.trim() ||
-        !item.recommendation.trim(),
-    );
-
-  const persistDraft = async (): Promise<InspectionReport | null> => {
-    if (hasMissingRequiredFields(findings)) {
-      setError(
-        "Complete every required finding field (component, result, description, and recommendation) before saving.",
-      );
-      return null;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const saved = report
-        ? await staffApi.updateInspectionReport(jobId, findings)
-        : await staffApi.createInspectionReport(jobId, findings);
-      setReport(saved);
-      setFindings((saved.findings || []).map(toFinding));
-      setIsDirty(false);
-      setSavedAt(
-        new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      );
-      return saved;
-    } catch (requestError: unknown) {
-      setError(
-        getErrorMessage(requestError, "Unable to save inspection draft."),
-      );
-      return null;
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const save = () => {
-    void persistDraft();
-  };
-
-  const submit = () => {
-    if (hasMissingRequiredFields(findings)) {
-      setError(
-        "Complete every required finding field (component, result, description, and recommendation) before submitting.",
-      );
-      return;
-    }
-    setError("");
-    setConfirmOpen(true);
-  };
-
-  const confirmSubmit = async () => {
-    setConfirmOpen(false);
-    const saved = await persistDraft();
-    if (!saved) return;
-    setSaving(true);
-    setError("");
-    try {
-      const submitted = await staffApi.submitInspectionReport(jobId);
-      setReport(submitted);
-      setFindings((submitted.findings || []).map(toFinding));
-      setIsDirty(false);
-      setSubmittedMessage(
-        "Inspection report submitted to the Service Advisor.",
-      );
-    } catch (requestError: unknown) {
-      setError(
-        getErrorMessage(requestError, "Unable to submit inspection report."),
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const openHistory = async () => {
     const vehicleId = job?.vehicle_id;
@@ -361,441 +77,504 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
     }
   };
 
-  const safetyCount = useMemo(
-    () =>
-      findings.filter((f) => ["high", "critical"].includes(f.severity)).length,
-    [findings],
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.get<RepairJob[]>("/repair-jobs/inspector-assigned"),
+      staffApi.getInspectionReport(jobId),
+    ])
+      .then(([res, r]) => {
+        if (!active) return;
+        setJob(res.data.find((j) => j.id === jobId) ?? null);
+        setReport(r || null);
+      })
+      .catch((e) => {
+        if (active) setError(getErrorMessage(e, "Could not load inspection."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [jobId, setReport, setError]);
+  useRealtimeSync(() => {
+    void api
+      .get<RepairJob[]>("/repair-jobs/inspector-assigned")
+      .then((res) => setJob(res.data.find((j) => j.id === jobId) ?? null))
+      .catch(() => {});
+  }, ["repair_jobs"]);
+  useEffect(() => {
+    if (!mode) return;
+    const el = modal.current;
+    el?.showModal();
+    const prevent = (e: BeforeUnloadEvent) => {
+      if (mode !== "review") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", prevent);
+    return () => {
+      el?.close();
+      window.removeEventListener("beforeunload", prevent);
+    };
+  }, [mode]);
+  function close() {
+    if (!saving) {
+      setMode(null);
+      setError("");
+    }
+  }
+  function edit(i: number) {
+    setError("");
+    change(items[i] ?? blank());
+    setIndex(i);
+    setMode("edit");
+  }
+  function documentNone() {
+    setText(note);
+    setError("");
+    setMode("note");
+  }
+  async function persist(rows: Finding[], n = "", submit = false) {
+    if (await commit(rows, n, submit)) setMode(null);
+  }
+  async function addPhotos(files: File[]) {
+    if (!files.length) return;
+    if (files.length + (draft.photos?.length ?? 0) > 3)
+      return setError("Choose up to three photos.");
+    setUpload(true);
+    setError("");
+    try {
+      const added = await Promise.all(files.map(compress));
+      change((d) => ({ ...d, photos: [...(d.photos ?? []), ...added] }));
+    } catch {
+      setError(
+        "Select a smaller JPEG, PNG or WebP photo (maximum 12 MB each).",
+      );
+    } finally {
+      setUpload(false);
+    }
+  }
+  const cards = items.map((f, i) => (
+    <article
+      key={f.id ?? i}
+      className="sf-card space-y-3 p-4 [overflow-wrap:anywhere] sm:p-5"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="hidden font-mono text-xs text-slate-500 sm:inline">
+            {String(i + 1).padStart(2, "0")}
+          </span>
+          <h3 className="font-bold">{f.component}</h3>
+          <span
+            className={
+              "rounded-lg px-2 py-1 text-xs font-bold capitalize " +
+              tones[f.severity]
+            }
+          >
+            {f.severity}
+          </span>
+          <span className="text-xs text-slate-600">
+            {f.source === "discovered_issue"
+              ? "Discovered issue"
+              : "Requested service"}
+          </span>
+        </div>
+        {!locked && (
+          <button
+            className={btn}
+            disabled={saving}
+            type="button"
+            aria-label={"Edit " + f.component}
+            onClick={() => edit(i)}
+          >
+            Edit
+          </button>
+        )}
+      </div>
+      <div className="grid gap-4 border-t border-slate-100 pt-3 text-sm whitespace-pre-wrap sm:grid-cols-2">
+        <div>
+          <div className="sf-kicker mb-1">Finding</div>
+          {f.description}
+          {f.result && <p>Previous result · {f.result}</p>}
+          <InspectionPhotos photos={f.photos} />
+        </div>
+        <div>
+          <div className="sf-kicker mb-1">Recommendation</div>
+          {f.recommendation}
+        </div>
+      </div>
+    </article>
+  ));
+  const services =
+    job?.appointment?.services
+      ?.map((s) => s.service?.name)
+      .filter(Boolean)
+      .join(", ") || job?.appointment?.service?.name;
+  const alert = error && (
+    <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">
+      {error}
+    </p>
   );
-  const odometer = report?.odometer_reading ?? job?.odometer_reading;
-
   return (
     <StaffFrame role="inspector" active="Initial inspections">
-      <main className="sf-page p-5 pb-28 lg:p-8 lg:pb-28 xl:p-10">
-        <div className="mx-auto max-w-6xl">
-          <nav
-            aria-label="Breadcrumb"
-            className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500"
+      <div className="mx-auto max-w-6xl space-y-5 px-4 pt-5 pb-10 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            className="text-sm font-semibold text-blue-700"
+            href="/inspector/dashboard?tab=initial"
           >
-            <Link
-              href="/inspector/dashboard?tab=initial"
-              className="font-bold text-blue-600 hover:underline"
-            >
-              ← Assigned inspections
-            </Link>
-            <span>/</span>
-            <span className="font-mono text-slate-700">
-              {job?.job_number || report?.job_number || "..."}
-            </span>
-            <span>/</span>
-            <span className="text-slate-900">Initial inspection</span>
-          </nav>
-
-          <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="sf-kicker">Initial diagnostic inspection</div>
-              <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-slate-900">
-                Inspection findings
-              </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Document observed condition and repair recommendations. Findings
-                inform the Service Advisor estimate and do not authorize work on
-                their own.
-              </p>
-            </div>
-            {readOnly && (
-              <span className="sf-status sf-status-success">
-                Submitted{" "}
-                {report.submitted_at
-                  ? new Date(report.submitted_at).toLocaleString()
-                  : ""}
-              </span>
-            )}
-          </header>
-
-          {error && (
-            <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={() => setError("")}
-                className="text-xs font-bold"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
-          <SuccessModal
-            open={Boolean(submittedMessage)}
-            title="Inspection Report Submitted"
-            message={submittedMessage}
-            onClose={() => setSubmittedMessage("")}
-          />
-
-          {loading ? (
-            <div className="mt-6 grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
-              <div className="sf-card h-64 animate-pulse bg-slate-100" />
-              <div className="sf-card h-96 animate-pulse bg-slate-100" />
-            </div>
-          ) : (
-            <div className="mt-6 grid items-start gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
-              {/* Sticky Left Context Rail */}
-              <aside className="sf-card space-y-4 p-5 lg:sticky lg:top-6">
-                <div className="flex items-center gap-3">
-                  <VehiclePhoto
-                    vehicle={job?.vehicle}
-                    size={52}
-                    className="shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-mono text-xs font-extrabold text-blue-600">
-                      {job?.job_number || report?.job_number || "Repair Job"}
-                    </div>
-                    <div className="truncate text-base font-bold text-slate-900">
-                      {job?.vehicle?.year || report?.vehicle?.year}{" "}
-                      {job?.vehicle?.make || report?.vehicle?.make}{" "}
-                      {job?.vehicle?.model || report?.vehicle?.model}
-                    </div>
-                    <div className="font-mono text-xs text-slate-500">
-                      {job?.vehicle?.plate_number ||
-                        report?.vehicle?.plate_number ||
-                        "—"}
-                    </div>
-                  </div>
-                </div>
-
-                {job?.status && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      Job status
-                    </span>
-                    <span className={statusBadgeClass(job.status)}>
-                      {statusLabel(job.status)}
-                    </span>
-                  </div>
-                )}
-
-                <div className="space-y-2 border-t border-slate-100 pt-3 text-xs">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Requested service
-                    </span>
-                    <div className="mt-0.5 font-bold text-slate-900">
-                      {job?.appointment?.service?.name || "Inspection"}
-                    </div>
-                  </div>
-                  {odometer !== null && odometer !== undefined && (
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Odometer reading
-                      </span>
-                      <div className="mt-0.5 font-mono font-semibold text-slate-800">
-                        {odometer.toLocaleString()} km
-                      </div>
-                    </div>
-                  )}
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Check-in
-                    </span>
-                    <div className="mt-0.5 text-slate-700">
-                      {job?.checked_in_at
-                        ? new Date(job.checked_in_at).toLocaleString()
-                        : "Checked in"}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-slate-50 p-3 text-xs">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Customer complaint
-                  </div>
-                  <p className="mt-1 leading-5 text-slate-700">
-                    {job?.complaint || "No complaint recorded."}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5 text-xs">
-                  <div>
-                    <span className="font-bold text-slate-900">
-                      {findings.length}{" "}
-                      {findings.length === 1 ? "finding" : "findings"}
-                    </span>
-                    <span className="text-slate-500">
-                      {safetyCount > 0
-                        ? ` · ${safetyCount} safety concern${safetyCount === 1 ? "" : "s"}`
-                        : " · no critical flags"}
-                    </span>
-                  </div>
-                </div>
-
-                {job?.vehicle_id && (
-                  <button
-                    type="button"
-                    onClick={() => void openHistory()}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400 hover:text-blue-700"
-                  >
-                    View vehicle history
-                  </button>
-                )}
-              </aside>
-
-              {/* Right Main Workspace */}
-              <div className="space-y-5">
-                {!readOnly && (
-                  <section className="sf-card p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <div className="sf-kicker">
-                          Quick inspection presets
-                        </div>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          Insert standard findings or confirm no extra issues to
-                          inspect faster.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {QUICK_TEMPLATES.map((tpl) => (
-                          <button
-                            key={tpl.label}
-                            type="button"
-                            onClick={() => {
-                              setIsDirty(true);
-                              setFindings((current) => [
-                                ...current.filter(
-                                  (item) =>
-                                    item.component.trim() ||
-                                    item.description.trim() ||
-                                    item.result.trim(),
-                                ),
-                                ...tpl.rows.map((r) => ({ ...r })),
-                              ]);
-                            }}
-                            className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                              tpl.label === "+ No Extra Issues"
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                                : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                            }`}
-                          >
-                            {tpl.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </section>
-                )}
-
-                {findings.map((finding, index) => {
-                  const isSafety = ["high", "critical"].includes(
-                    finding.severity,
-                  );
-                  return (
-                    <article
-                      className={`sf-card p-5 ${SEVERITY_BORDER[finding.severity]}`}
-                      key={finding.id || `new-${index}`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          <h2 className="font-bold text-slate-900">
-                            Finding {index + 1}
-                          </h2>
-                          {isSafety && (
-                            <span className="sf-status sf-status-danger">
-                              Safety concern
-                            </span>
-                          )}
-                        </div>
-                        {!readOnly && findings.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsDirty(true);
-                              setFindings((items) =>
-                                items.filter((_, i) => i !== index),
-                              );
-                            }}
-                            className="rounded-lg border border-red-100 bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700 hover:bg-red-100"
-                          >
-                            Remove finding
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="mt-4 grid gap-4 md:grid-cols-2">
-                        <label className="text-xs font-bold text-slate-600">
-                          Component / system *
-                          <input
-                            disabled={readOnly}
-                            value={finding.component}
-                            onChange={(e) =>
-                              update(index, "component", e.target.value)
-                            }
-                            className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                            placeholder="e.g. Front brake pads"
-                          />
-                        </label>
-                        <div className="text-xs font-bold text-slate-600">
-                          Severity *
-                          <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-                            {(
-                              ["low", "medium", "high", "critical"] as const
-                            ).map((level) => {
-                              const selected = finding.severity === level;
-                              const activeStyle =
-                                level === "critical"
-                                  ? "border-red-600 bg-red-600 text-white"
-                                  : level === "high"
-                                    ? "border-orange-600 bg-orange-600 text-white"
-                                    : level === "medium"
-                                      ? "border-amber-500 bg-amber-500 text-white"
-                                      : "border-blue-600 bg-blue-600 text-white";
-                              return (
-                                <button
-                                  key={level}
-                                  type="button"
-                                  disabled={readOnly}
-                                  onClick={() =>
-                                    update(index, "severity", level)
-                                  }
-                                  className={`rounded-lg border px-2 py-2 text-xs font-bold capitalize transition ${
-                                    selected
-                                      ? activeStyle
-                                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                                  }`}
-                                >
-                                  {level}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <label className="text-xs font-bold text-slate-600">
-                          Observed result *
-                          <input
-                            disabled={readOnly}
-                            value={finding.result}
-                            onChange={(e) =>
-                              update(index, "result", e.target.value)
-                            }
-                            className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                            placeholder="e.g. 2mm pad thickness remaining"
-                          />
-                        </label>
-
-                        <div className="text-xs font-bold text-slate-600">
-                          Source *
-                          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                            {(
-                              [
-                                ["requested_service", "Requested service"],
-                                ["discovered_issue", "Discovered issue"],
-                              ] as const
-                            ).map(([value, label]) => (
-                              <button
-                                key={value}
-                                type="button"
-                                disabled={readOnly}
-                                onClick={() => update(index, "source", value)}
-                                className={`rounded-lg border px-2.5 py-2 text-xs font-bold transition ${
-                                  finding.source === value
-                                    ? "border-slate-900 bg-slate-900 text-white"
-                                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                                }`}
-                              >
-                                {label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <label className="text-xs font-bold text-slate-600 md:col-span-2">
-                          Description *
-                          <textarea
-                            disabled={readOnly}
-                            rows={2}
-                            value={finding.description}
-                            onChange={(e) =>
-                              update(index, "description", e.target.value)
-                            }
-                            className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                            placeholder="Describe condition observed..."
-                          />
-                        </label>
-                        <label className="text-xs font-bold text-slate-600 md:col-span-2">
-                          Recommendation *
-                          <textarea
-                            disabled={readOnly}
-                            rows={2}
-                            value={finding.recommendation}
-                            onChange={(e) =>
-                              update(index, "recommendation", e.target.value)
-                            }
-                            className="sf-input mt-1.5 w-full p-2.5 text-sm font-normal"
-                            placeholder="Recommended advisor/estimate action..."
-                          />
-                        </label>
-                      </div>
-                    </article>
-                  );
-                })}
-
-                {!readOnly && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsDirty(true);
-                      setFindings((items) => [...items, blank()]);
-                    }}
-                    className="w-full rounded-2xl border border-dashed border-blue-300 bg-blue-50/50 py-3.5 text-xs font-bold text-blue-700 hover:bg-blue-50"
-                  >
-                    + Add another inspection finding
-                  </button>
-                )}
-
-                {!readOnly && (
-                  <div className="sf-card sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 border-slate-300 bg-white/95 px-5 py-3.5 shadow-lg backdrop-blur">
-                    <div className="text-xs">
-                      {isDirty ? (
-                        <span className="font-bold text-amber-700">
-                          ● Unsaved changes
-                        </span>
-                      ) : savedAt ? (
-                        <span className="font-semibold text-emerald-700">
-                          ✓ Draft saved at {savedAt}
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">
-                          Save a draft anytime or submit directly to advisor.
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={saving || loading}
-                        onClick={save}
-                        className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-blue-400 disabled:opacity-50"
-                      >
-                        {saving ? "Saving..." : "Save draft"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving || loading || findings.length === 0}
-                        onClick={submit}
-                        className="sf-primary rounded-lg px-5 py-2.5 text-xs font-bold disabled:opacity-50"
-                      >
-                        Submit report
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+            ← Initial inspections
+          </Link>
+          {job && (
+            <button className={btn} onClick={openHistory}>
+              Vehicle history
+            </button>
           )}
         </div>
-      </main>
-
+        {!mode && alert}
+        {loading ? (
+          <p>Loading inspection…</p>
+        ) : !job ? (
+          <p>Inspection unavailable. Check your assignments.</p>
+        ) : (
+          <>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="sf-kicker">{job.job_number}</p>
+                <h1 className="text-2xl font-bold">Initial inspection</h1>
+              </div>
+              <span
+                className={statusBadgeClass(locked ? "submitted" : "draft")}
+              >
+                {locked ? "Submitted" : "Draft"}
+              </span>
+            </div>
+            <div className="sf-card grid gap-4 p-5 md:grid-cols-2">
+              <div className="flex items-center">
+                <VehiclePhoto vehicle={job.vehicle} size={60} />
+                <div>
+                  <b>
+                    {job.vehicle?.year} {job.vehicle?.make} {job.vehicle?.model}
+                  </b>
+                  <p className="text-sm text-slate-600">
+                    {job.vehicle?.plate_number}
+                    {job.odometer_reading != null
+                      ? " · " + job.odometer_reading.toLocaleString() + " km"
+                      : ""}
+                  </p>
+                </div>
+              </div>
+              <div className="border-l-2 border-blue-200 pl-4">
+                <p className="sf-kicker">
+                  Requested service · {services || "General inspection"}
+                </p>
+                <p className="text-sm">
+                  {job.complaint || "No concern recorded"}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Findings ({items.length})</h2>
+              {!locked && (
+                <button
+                  disabled={saving}
+                  className={primary}
+                  onClick={() => edit(-1)}
+                >
+                  ＋ Add finding
+                </button>
+              )}
+            </div>
+            {cards.length ? (
+              cards
+            ) : (
+              <div className="sf-card space-y-3 p-6 text-center">
+                <b>{note ? "No issue found" : "No findings recorded"}</b>
+                <p className="whitespace-pre-wrap">
+                  {note ||
+                    "Add a finding or document the checks performed if no issue was found."}
+                </p>
+                {!locked && (
+                  <button className={btn} onClick={documentNone}>
+                    {note ? "Edit inspection note" : "Document no issue found"}
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white p-4 shadow-sm">
+              <p role="status" className="text-sm text-emerald-800">
+                {locked
+                  ? "Submitted to advisor · Read only"
+                  : busy
+                    ? "Saving…"
+                    : report
+                      ? "Draft saved · " +
+                        new Date(report.updated_at!).toLocaleTimeString()
+                      : "Add a finding to begin"}
+              </p>
+              {!locked && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className={btn}
+                    disabled={saving || (!items.length && !note)}
+                    onClick={() => persist(items, note)}
+                  >
+                    Save draft
+                  </button>
+                  <button
+                    className={primary}
+                    disabled={saving || (!items.length && !note)}
+                    onClick={() => {
+                      setError("");
+                      setMode("review");
+                    }}
+                  >
+                    Review report →
+                  </button>
+                </div>
+              )}
+            </div>
+            {mode && (
+              <dialog
+                ref={modal}
+                aria-label="Inspection"
+                onCancel={(e) => {
+                  e.preventDefault();
+                  close();
+                }}
+                className="m-auto max-h-[94dvh] w-[min(96vw,650px)] overflow-auto rounded-2xl bg-white text-slate-900 backdrop:bg-slate-950/55"
+              >
+                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white p-5">
+                  <div>
+                    <p className="sf-kicker">
+                      {job.vehicle?.plate_number} · {job.job_number}
+                    </p>
+                    <h2 className="text-lg font-bold">
+                      {mode === "review"
+                        ? "Advisor report"
+                        : mode === "note"
+                          ? "No issue found"
+                          : index < 0
+                            ? "Add finding"
+                            : "Edit finding"}
+                    </h2>
+                  </div>
+                  <button
+                    disabled={saving}
+                    aria-label="Close"
+                    className={btn}
+                    onClick={close}
+                  >
+                    ×
+                  </button>
+                </div>
+                <form
+                  className="space-y-4 p-5 text-sm font-semibold"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (saving) return;
+                    if (mode === "review") void persist(items, note, true);
+                    else if (mode === "note") {
+                      if (!text.trim())
+                        return setError("Describe the checks performed.");
+                      void persist([], text);
+                    } else {
+                      if (
+                        !draft.component.trim() ||
+                        !draft.description.trim() ||
+                        !draft.recommendation.trim()
+                      )
+                        return setError("Complete the finding.");
+                      void persist(
+                        index < 0
+                          ? [...items, draft]
+                          : items.map((f, i) => (i === index ? draft : f)),
+                      );
+                    }
+                  }}
+                >
+                  {mode === "review" ? (
+                    <>
+                      <p className="rounded-xl bg-blue-50 p-3">
+                        Submission locks this report and sends it to the
+                        advisor. Repair work still requires approval.
+                      </p>
+                      {note && <p>No issue found · {note}</p>}
+                      <div className="space-y-3 font-normal">{cards}</div>
+                    </>
+                  ) : mode === "note" ? (
+                    <label>
+                      What did you inspect?
+                      <textarea
+                        required
+                        className={field}
+                        rows={5}
+                        maxLength={3000}
+                        value={text}
+                        onChange={(e) => setText(e.target.value)}
+                      />
+                    </label>
+                  ) : (
+                    <>
+                      {note && (
+                        <p>Saving a finding will replace the no-issue note.</p>
+                      )}
+                      <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+                        <label>
+                          Component
+                          <input
+                            required
+                            maxLength={200}
+                            className={field}
+                            placeholder="Front brake pads"
+                            value={draft.component}
+                            onChange={(e) =>
+                              change({ ...draft, component: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Severity
+                          <select
+                            required
+                            className={field}
+                            value={draft.severity}
+                            onChange={(e) =>
+                              change({ ...draft, severity: e.target.value })
+                            }
+                          >
+                            <option value="">Choose…</option>
+                            {["Low", "Medium", "High", "Critical"].map((s) => (
+                              <option key={s} value={s.toLowerCase()}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <label className="block">
+                        Finding
+                        <textarea
+                          required
+                          rows={3}
+                          className={field}
+                          maxLength={3000}
+                          placeholder="What did you observe and why does it matter?"
+                          value={draft.description}
+                          onChange={(e) =>
+                            change({ ...draft, description: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label className="block">
+                        Recommendation
+                        <textarea
+                          required
+                          rows={3}
+                          className={field}
+                          maxLength={2000}
+                          placeholder="What work or further checks do you recommend?"
+                          value={draft.recommendation}
+                          onChange={(e) =>
+                            change({ ...draft, recommendation: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={draft.source === "discovered_issue"}
+                          onChange={(e) =>
+                            change({
+                              ...draft,
+                              source: e.target.checked
+                                ? "discovered_issue"
+                                : "requested_service",
+                            })
+                          }
+                        />
+                        Outside the requested service
+                      </label>
+                      <label className="block rounded-xl border border-dashed border-blue-300 p-3 text-blue-700">
+                        Optional photos ({draft.photos?.length ?? 0}/3)
+                        <input
+                          className="mt-2 block w-full"
+                          type="file"
+                          multiple
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={saving || draft.photos?.length === 3}
+                          onChange={(e) => {
+                            void addPhotos(Array.from(e.target.files ?? []));
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                      <InspectionPhotos photos={draft.photos} />
+                      {draft.photos?.map((_, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          className={btn}
+                          disabled={saving}
+                          onClick={() =>
+                            change({
+                              ...draft,
+                              photos: draft.photos?.filter((_, j) => j !== i),
+                            })
+                          }
+                        >
+                          Remove photo {i + 1}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {alert}
+                  <div className="flex flex-wrap justify-between gap-2">
+                    {mode === "edit" && index >= 0 ? (
+                      <button
+                        className={btn + " text-red-700"}
+                        disabled={saving}
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm("Remove this finding?"))
+                            void persist(items.filter((_, i) => i !== index));
+                        }}
+                      >
+                        Remove
+                      </button>
+                    ) : (
+                      <button
+                        className={btn}
+                        type="button"
+                        disabled={saving}
+                        onClick={close}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    <button className={primary} disabled={saving}>
+                      {upload
+                        ? "Preparing photos…"
+                        : busy
+                          ? "Saving…"
+                          : mode === "review"
+                            ? "Submit to advisor"
+                            : mode === "note"
+                              ? "Save note"
+                              : index < 0
+                                ? "Add finding"
+                                : "Save changes"}
+                    </button>
+                  </div>
+                </form>
+              </dialog>
+            )}
+          </>
+        )}
+      </div>
       {historyOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
@@ -875,16 +654,6 @@ export default function InspectionReportEditor({ jobId }: { jobId: string }) {
           </div>
         </div>
       )}
-
-      <ConfirmDialog
-        open={confirmOpen}
-        title="Submit inspection report?"
-        description="Your latest changes will be saved, locked, and sent directly to the Service Advisor to prepare the estimate."
-        confirmLabel="Submit report"
-        busy={saving}
-        onCancel={() => setConfirmOpen(false)}
-        onConfirm={() => void confirmSubmit()}
-      />
     </StaffFrame>
   );
 }
