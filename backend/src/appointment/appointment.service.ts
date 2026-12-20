@@ -203,8 +203,17 @@ export class AppointmentService {
           leadMinutes +
           ' minutes of notice. Contact the workshop for earlier times.',
       );
-    const record=await db.vehicle.findUnique({where:{id:vehicleId},select:{archived_at:true,customer:{select:{archived_at:true}}}});
-    if(record?.archived_at||record?.customer?.archived_at)throw new BadRequestException('Archived customers and vehicles cannot be booked.');
+    const record = await db.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: {
+        archived_at: true,
+        customer: { select: { archived_at: true } },
+      },
+    });
+    if (record?.archived_at || record?.customer?.archived_at)
+      throw new BadRequestException(
+        'Archived customers and vehicles cannot be booked.',
+      );
     const calendar = await calendarFrom(db);
     const parts = calendar.reserve(startAt, duration);
     const endAt = parts.at(-1)!.end_at;
@@ -250,6 +259,7 @@ export class AppointmentService {
     durationMinutes?: number;
     customer?: boolean;
     excludeAppointmentId?: string;
+    customerUserId?: string;
   }) {
     const now = new Date();
     const { dayStart, dateKey } = getWorkshopDateKeyBounds(
@@ -263,7 +273,20 @@ export class AppointmentService {
       now,
       params.excludeAppointmentId,
     );
-    const duration = params.durationMinutes ?? 60;
+    const existing = params.excludeAppointmentId
+      ? await this.prisma.appointment.findFirst({
+          where: {
+            id: params.excludeAppointmentId,
+            ...(params.customer
+              ? { customer: { user_id: params.customerUserId ?? '' } }
+              : {}),
+          },
+          select: { booked_minutes: true },
+        })
+      : null;
+    if (params.excludeAppointmentId && !existing)
+      throw new NotFoundException('Appointment not found');
+    const duration = existing?.booked_minutes ?? params.durationMinutes ?? 60;
     if (
       !Number.isSafeInteger(duration) ||
       duration < 15 ||
@@ -354,6 +377,7 @@ export class AppointmentService {
           customer_id: customerId,
           vehicle_id: vehicle.id,
           service_id: primaryService.id,
+          booked_minutes: totalDuration,
           start_at: startAt,
           end_at: endAt,
           notes: dto.notes,
@@ -532,6 +556,18 @@ export class AppointmentService {
         tx,
         true,
       );
+      await tx.auditLog.create({
+        data: {
+          actor_id: userId,
+          entity_id: appointment.id,
+          entity_type: 'appointment',
+          action: 'appointment_rescheduled',
+          details: JSON.stringify({
+            before: appointment.start_at,
+            after: startAt,
+          }),
+        },
+      });
       return tx.appointment.update({
         where: currentVersion(appointment),
         data: {
@@ -564,8 +600,104 @@ export class AppointmentService {
     return updated;
   }
 
-  async listForStaff() {
+  // Compute counts from the booking index. Only hydrate customer, capacity
+  // and audit details for the visible page.
+  async staffQueue(query: Record<string, string>) {
+    const pageSize = 8;
+    const value = (key: string) =>
+      typeof query[key] === 'string' ? query[key].trim() : '';
+    const search = value('search').slice(0, 160);
+    const match = { contains: search, mode: 'insensitive' as const };
+    const [index, hits] = await Promise.all([
+      this.prisma.appointment.findMany({
+        select: {
+          id: true,
+          status: true,
+          start_at: true,
+          repair_job: { select: { status: true } },
+        },
+        orderBy: [{ start_at: 'asc' }, { id: 'asc' }],
+      }),
+      search
+        ? this.prisma.appointment.findMany({
+            select: { id: true },
+            where: {
+              OR: [
+                { id: match },
+                { notes: match },
+                { customer: { user: { name: match } } },
+                { customer: { user: { email: match } } },
+                { vehicle: { plate_number: match } },
+                { vehicle: { make: match } },
+                { vehicle: { model: match } },
+                { service: { name: match } },
+                { services: { some: { service: { name: match } } } },
+              ],
+            },
+          })
+        : null,
+    ]);
+    const ids = hits ? new Set(hits.map((a) => a.id)) : null;
+    const now = Date.now();
+    const format = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: DEFAULT_WORKSHOP_TIMEZONE,
+    });
+    const today = format.format(now);
+    const queue = value('queue') || 'active';
+    const date = value('date');
+    const counts: Record<string, number> = {
+      active: 0,
+      requested: 0,
+      confirmed: 0,
+      completed: 0,
+      cancelled: 0,
+      expired: 0,
+      no_show: 0,
+      today: 0,
+      upcoming: 0,
+    };
+    const selected: string[] = [],
+      requests: string[] = [];
+    for (const a of index) {
+      const status =
+        a.repair_job?.status === 'delivered'
+          ? 'completed'
+          : bookingState(a, now).status;
+      const day = format.format(a.start_at);
+      const buckets = [status, 'all'];
+      if (!ids || ids.has(a.id)) counts[day] = (counts[day] ?? 0) + 1;
+      if (status === 'confirmed' || status === 'requested')
+        buckets.push('active');
+      if (status === 'confirmed' && !a.repair_job && day >= today)
+        buckets.push(day === today ? 'today' : 'upcoming');
+      for (const bucket of buckets) counts[bucket] = (counts[bucket] ?? 0) + 1;
+      if (
+        (queue !== 'all' && !buckets.includes(queue)) ||
+        (date && date !== day) ||
+        (ids && !ids.has(a.id))
+      )
+        continue;
+      (status === 'requested' ? requests : selected).push(a.id);
+    }
+    const filtered = requests.concat(selected);
+    const page = Math.min(
+      Math.max(1, Math.ceil(filtered.length / pageSize)),
+      Math.max(1, Math.trunc(Number(value('page'))) || 1),
+    );
+    const slice = filtered.slice((page - 1) * pageSize, page * pageSize);
+    const rows = slice.length ? await this.listForStaff(slice) : [];
+    return {
+      counts,
+      page,
+      pageSize,
+      total: filtered.length,
+      rows: rows.sort((a, b) => slice.indexOf(a.id) - slice.indexOf(b.id)),
+    };
+  }
+
+  async listForStaff(ids?: string[]) {
     const appointments = await this.prisma.appointment.findMany({
+      where: ids ? { id: { in: ids } } : undefined,
       include: {
         customer: {
           include: { user: { select: { name: true, email: true } } },
@@ -573,7 +705,14 @@ export class AppointmentService {
         vehicle: true,
         service: true,
         services: { include: { service: true } },
-        repair_job: { select: { id: true, job_number: true, status: true } },
+        repair_job: {
+          select: {
+            id: true,
+            job_number: true,
+            status: true,
+            checked_in_at: true,
+          },
+        },
       },
       orderBy: { start_at: 'asc' },
     });
@@ -705,6 +844,7 @@ export class AppointmentService {
           customer_id: customer.id,
           vehicle_id: vehicle.id,
           service_id: primaryService.id,
+          booked_minutes: totalDuration,
           start_at: startAt,
           end_at: endAt,
           status: 'confirmed',
@@ -883,6 +1023,18 @@ export class AppointmentService {
         tx,
         false,
       );
+      await tx.auditLog.create({
+        data: {
+          actor_id: actorId,
+          entity_id: appointmentId,
+          entity_type: 'appointment',
+          action: 'appointment_rescheduled',
+          details: JSON.stringify({
+            before: appointment.start_at,
+            after: startAt,
+          }),
+        },
+      });
       return tx.appointment.update({
         where: currentVersion(appointment),
         data: { start_at: startAt, end_at: endAt },
@@ -898,7 +1050,11 @@ export class AppointmentService {
     const customer = await this.prisma.customer.findUnique({
       where: { id: appointment.customer_id },
     });
-    await this.audit(actorId, 'appointment_rescheduled', appointmentId);
+    this.realtime?.emit(
+      'appointments',
+      'appointment_rescheduled',
+      appointmentId,
+    );
     if (customer)
       await this.notifyCustomer(
         customer.user_id,
