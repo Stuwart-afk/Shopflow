@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { staffApi } from "@/lib/api";
-import { getErrorMessage, type ClosedDay, type OperatingHour } from "@/lib/types";
+import api from "@/lib/api";
+import {
+  getErrorMessage,
+  type ClosedDay,
+  type OperatingHour,
+} from "@/lib/types";
 import StaffFrame from "@/components/StaffFrame";
 import SuccessModal from "@/components/SuccessModal";
 
@@ -20,8 +24,8 @@ const defaults = (index: number): OperatingHour => ({
   day_of_week: dayNumber(index),
   open_time: "08:00",
   close_time: "17:00",
-  capacity: 3,
-  is_closed: index === 6,
+  capacity: 4,
+  is_closed: false,
 });
 
 export default function OperatingHoursPage() {
@@ -35,7 +39,12 @@ export default function OperatingHoursPage() {
   const [draftReason, setDraftReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [version, setVersion] = useState("");
+  const [original, setOriginal] = useState("");
+  const [reviewed, review] = useState("");
+  const [conflicts, setConflicts] = useState<
+    { id: string; plate: string; start: string; reason: string }[]
+  >([]);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -43,12 +52,15 @@ export default function OperatingHoursPage() {
     setLoading(true);
     try {
       setError("");
-      const [weekly, closures] = await Promise.all([
-        staffApi.operatingHours(),
-        staffApi.closedDays(),
-      ]);
-      setHours(weekly);
-      setClosed(closures);
+      const { data } = await api.get("/admin/calendar");
+      setHours(data.hours);
+      setClosed(data.closed);
+      setDraftDate("");
+      setDraftReason("");
+      setOriginal(JSON.stringify(data));
+      setVersion(data.version);
+      review("");
+      setConflicts([]);
       setDraftClosed(null);
     } catch (e: unknown) {
       setError(getErrorMessage(e, "Unable to load the operating calendar."));
@@ -82,18 +94,31 @@ export default function OperatingHoursPage() {
       })),
     );
   const dirty =
-    Boolean(draftClosed) ||
-    days.some((_, index) => {
-      const current = rowFor(index);
-      const saved = hours.find((row) => row.day_of_week === dayNumber(index));
-      return (
-        !saved ||
-        current.open_time !== saved.open_time ||
-        current.close_time !== saved.close_time ||
-        current.capacity !== saved.capacity ||
-        current.is_closed !== saved.is_closed
-      );
-    });
+    !!draftClosed ||
+    (!!original && hours.length !== 7) ||
+    (!!original && JSON.stringify({ hours, closed, version }) !== original);
+  const payload = {
+    hours: days.map((_, i) => {
+      const r = rowFor(i);
+      return {
+        day_of_week: r.day_of_week,
+        open_time: r.open_time,
+        close_time: r.close_time,
+        is_closed: r.is_closed,
+        capacity: Number(r.capacity),
+      };
+    }),
+    closed: [
+      ...closed.map((c) => ({
+        date: c.date.slice(0, 10),
+        reason: c.reason ?? undefined,
+      })),
+      ...(draftClosed ? [draftClosed] : []),
+    ],
+    version,
+  };
+  const key = JSON.stringify(payload);
+  const preview = reviewed !== key || conflicts.length > 0;
   const saveCalendar = async () => {
     const invalid = days.find((_, index) => {
       const row = rowFor(index);
@@ -107,23 +132,20 @@ export default function OperatingHoursPage() {
     setError("");
     setSuccess("");
     try {
-      for (let index = 0; index < days.length; index += 1) {
-        const row = rowFor(index);
-        await staffApi.saveOperatingHour({
-          day_of_week: dayNumber(index),
-          open_time: row.open_time,
-          close_time: row.close_time,
-          is_closed: Boolean(row.is_closed),
-          capacity: Number(row.capacity),
-        });
+      const { data } = await api.put(
+        "/admin/calendar",
+        { ...payload, preview },
+        { timeout: 22000 },
+      );
+      if (preview) {
+        setConflicts(data.conflicts);
+        review(key);
+        return;
       }
-      if (draftClosed) await staffApi.addClosedDay(draftClosed);
       await load();
       setSuccess("Operating calendar published.");
     } catch (e: unknown) {
-      setError(
-        getErrorMessage(e, "Unable to publish the operating calendar."),
-      );
+      setError(getErrorMessage(e, "Unable to publish the operating calendar."));
     } finally {
       setSaving(false);
     }
@@ -136,19 +158,8 @@ export default function OperatingHoursPage() {
     setError("");
     setDraftClosed({ date: draftDate, reason: draftReason || "Shop closure" });
   };
-  const removeClosed = async (id: string) => {
-    setRemoving(id);
-    setError("");
-    try {
-      await staffApi.removeClosedDay(id);
-      setSuccess("Closed date removed.");
-      await load();
-    } catch (e: unknown) {
-      setError(getErrorMessage(e, "Unable to remove closed date."));
-    } finally {
-      setRemoving(null);
-    }
-  };
+  const removeClosed = (id: string) =>
+    setClosed((rows) => rows.filter((r) => r.id !== id));
   const openRow = rowFor(0);
   const previewSlots = useMemo(() => {
     const row = openRow;
@@ -156,7 +167,7 @@ export default function OperatingHoursPage() {
     const result: { time: string; text: string }[] = [];
     const [startH, startM] = row.open_time.split(":").map(Number);
     const [endH, endM] = row.close_time.split(":").map(Number);
-    for (let mins = startH * 60 + startM; mins < endH * 60 + endM; mins += 60) {
+    for (let mins = startH * 60 + startM; mins < endH * 60 + endM; mins += 30) {
       const time = `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
       result.push({ time, text: `Up to ${row.capacity} concurrent services` });
     }
@@ -183,7 +194,11 @@ export default function OperatingHoursPage() {
             disabled={saving || loading || !dirty}
             className="sf-primary rounded-lg px-4 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {saving ? "Publishing..." : "Publish calendar"}
+            {saving
+              ? "Checking…"
+              : preview
+                ? "Review changes"
+                : "Publish calendar"}
           </button>
         </div>
         <div className="mt-7 flex flex-wrap items-center gap-3 text-xs">
@@ -207,6 +222,35 @@ export default function OperatingHoursPage() {
             </button>
           )}
         </div>
+        {reviewed === key && (
+          <div role="status" className="sf-card mt-4 p-4 text-sm">
+            {conflicts.length ? (
+              <>
+                <strong className="text-amber-800">
+                  Resolve {conflicts.length} confirmed bookings before
+                  publishing
+                </strong>
+                {conflicts.map((c) => (
+                  <a
+                    target="_blank"
+                    rel="noopener"
+                    key={c.id}
+                    className="block py-2 text-blue-700 underline"
+                    href={"/admin/appointments?id=" + c.id}
+                  >
+                    {c.plate} ·{" "}
+                    {new Date(c.start).toLocaleString("en-PH", {
+                      timeZone: "Asia/Manila",
+                    })}{" "}
+                    · {c.reason} ↗
+                  </a>
+                ))}
+              </>
+            ) : (
+              "No confirmed bookings affected. Publish to apply all changes together."
+            )}
+          </div>
+        )}
         {error && (
           <div className="mt-4 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
             {error}
@@ -227,7 +271,7 @@ export default function OperatingHoursPage() {
                 capacity is applied per open day.
               </p>
             </div>
-            <div className="grid grid-cols-[1fr_110px_1fr_1fr] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500">
+            <div className="hidden md:grid grid-cols-[1fr_110px_1fr_1fr] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500">
               <span>DAY</span>
               <span>BOOKABLE</span>
               <span>OPENS</span>
@@ -300,7 +344,7 @@ export default function OperatingHoursPage() {
                 CONCURRENT SERVICE CAPACITY
                 <input
                   type="number"
-                  min={0}
+                  min={1}
                   max={100}
                   value={openRow.capacity}
                   onChange={(e) => updateCapacity(Number(e.target.value))}
@@ -311,9 +355,8 @@ export default function OperatingHoursPage() {
                 </span>
               </label>
               <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-700">
-                The current backend stores weekly hours, bookability and
-                capacity. Customer availability updates only after you publish
-                the calendar.
+                Review changes to check confirmed appointments. Customers see
+                the new schedule after you publish.
               </div>
             </div>
           </section>
@@ -335,7 +378,7 @@ export default function OperatingHoursPage() {
               <label className="mt-4 block text-xs font-bold text-slate-500">
                 SLOT INTERVAL
                 <div className="sf-input mt-1 p-3 text-sm font-normal text-slate-700">
-                  60 minutes
+                  30 minutes
                 </div>
               </label>
               <p className="mt-4 text-xs leading-5 text-slate-500">
@@ -347,7 +390,7 @@ export default function OperatingHoursPage() {
             <section className="sf-card p-5">
               <h2 className="text-base font-bold">Available slot preview</h2>
               <p className="mt-1 text-xs text-slate-500">
-                Published calendar · Monday · 60-minute service
+                Monday start times · before reservations
               </p>
               <div className="mt-4 grid grid-cols-[90px_1fr] bg-slate-50 px-3 py-3 text-xs font-bold text-slate-500">
                 <span>START</span>
@@ -363,8 +406,8 @@ export default function OperatingHoursPage() {
                 </div>
               ))}
               <p className="mt-4 text-xs leading-5 text-slate-500">
-                Preview shows Monday&apos;s capacity before bookings. Closed dates
-                override the weekly schedule.
+                Preview shows Monday&apos;s capacity before bookings. Closed
+                dates override the weekly schedule.
               </p>
             </section>
           </aside>
@@ -393,11 +436,11 @@ export default function OperatingHoursPage() {
                   <span className="sf-status sf-status-success">Published</span>
                   <button
                     type="button"
-                    disabled={removing === row.id}
+                    disabled={saving}
                     onClick={() => removeClosed(row.id)}
                     className="font-bold text-red-600 disabled:opacity-50"
                   >
-                    {removing === row.id ? "..." : "Remove"}
+                    Remove
                   </button>
                 </span>
               </div>
