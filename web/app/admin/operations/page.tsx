@@ -1,11 +1,14 @@
 "use client";
 
+import Appointments from "@/components/Appointments";
+import InspectorsContent from "../../advisor/inspectors/InspectorsContent";
 import Link from "next/link";
 import { useState } from "react";
 import StaffFrame from "@/components/StaffFrame";
 import OperationsPage from "@/components/OperationsPage";
 
-type OversightTab = "jobs" | "appointments" | "mechanics";
+type OversightTab =
+  "jobs" | "appointments" | "mechanics" | "quality" | "inspectors";
 
 export default function AdminOperationsPage() {
   const [tab, setTab] = useState<OversightTab>("jobs");
@@ -20,6 +23,8 @@ export default function AdminOperationsPage() {
                 ["jobs", "Repair jobs"],
                 ["appointments", "Appointments"],
                 ["mechanics", "Mechanics"],
+                ["inspectors", "Inspectors"],
+                ["quality", "Quality & release"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -52,19 +57,20 @@ export default function AdminOperationsPage() {
           role="admin"
           active="Live operations"
           kind="jobs"
-          title="Workshop repair jobs (Oversight)"
+          title="Workshop repair jobs"
           description="Owner oversight across all repair stages, assignments, and releases."
         />
       )}
-      {tab === "appointments" && (
+      {tab === "appointments" && <Appointments admin embedded />}
+      {tab === "inspectors" && <InspectorsContent admin embedded />}
+      {tab === "quality" && (
         <OperationsPage
-          key="appointments"
           embedded
           role="admin"
           active="Live operations"
-          kind="appointments"
-          title="Scheduled appointments (Oversight)"
-          description="Live view of customer bookings, check-in status, and rescheduling."
+          kind="quality"
+          title="Quality & release"
+          description="Review inspection outcomes and release vehicles that passed."
         />
       )}
       {tab === "mechanics" && (
@@ -74,7 +80,7 @@ export default function AdminOperationsPage() {
           role="admin"
           active="Live operations"
           kind="mechanics"
-          title="Mechanic bay workload (Oversight)"
+          title="Mechanic bay workload"
           description="Monitor active assignments, in-progress volume, and completed repairs."
         />
       )}
