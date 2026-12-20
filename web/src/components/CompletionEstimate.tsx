@@ -3,10 +3,11 @@ import { staffApi } from "@/lib/api";
 import { type RepairJob, getErrorMessage } from "@/lib/types";
 
 export function useReviewClock() {
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(0);
   useEffect(() => {
+    const first = setTimeout(()=>setNow(Date.now()),0);
     const timer = setInterval(() => setNow(Date.now()), 15000);
-    return () => clearInterval(timer);
+    return () => {clearTimeout(first);clearInterval(timer)};
   }, []);
   return now;
 }
