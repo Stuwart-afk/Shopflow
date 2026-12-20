@@ -30,6 +30,7 @@ type Hours = {
 type Interval = { start_at: Date; end_at: Date };
 type Service = { estimated_duration_minutes: number };
 export type Visit = {
+  booked_minutes?: number | null;
   start_at: Date;
   service: Service;
   services?: { service: Service }[];
@@ -41,7 +42,10 @@ export type Work = {
   status_history?: { new_status: string; changed_at: Date }[];
 };
 
-export function durationOf(visit: Pick<Visit, 'services' | 'service'>) {
+export function durationOf(
+  visit: Pick<Visit, 'services' | 'service' | 'booked_minutes'>,
+) {
+  if (visit.booked_minutes != null) return visit.booked_minutes;
   const services = visit.services?.length
     ? visit.services.map((row) => row.service)
     : [visit.service];
