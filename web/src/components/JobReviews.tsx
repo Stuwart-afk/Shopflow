@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { RepairJob, AdditionalFinding } from "@/lib/types";
+import type { RepairJob } from "@/lib/types";
 import { statusLabel } from "@/lib/workflow";
 import CompletionEstimate, {
   formatTime,
@@ -8,13 +8,13 @@ import CompletionEstimate, {
 } from "./CompletionEstimate";
 import FindingReview from "./FindingReview";
 
-type Props = { job: RepairJob; basePath: string; refresh: () => Promise<void> };
-function actionable(job: RepairJob, f: AdditionalFinding) {
-  return (
-    ["in_progress", "on_hold"].includes(job.status) &&
-    ["pending_review", "under_review", "clearance_required"].includes(f.status)
-  );
-}
+import { age, pendingTime, pendingFindings } from "@/lib/advisor";
+type Props = {
+  focus?: string;
+  job: RepairJob;
+  basePath: string;
+  refresh: () => Promise<void>;
+};
 function Dialog({
   title,
   job,
@@ -36,6 +36,9 @@ function Dialog({
     <dialog
       ref={ref}
       onCancel={close}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
       aria-label={title}
       className="m-auto max-h-[90dvh] w-[min(94vw,600px)] overflow-hidden rounded-3xl bg-white text-slate-900 shadow-2xl backdrop:bg-slate-950/50 backdrop:backdrop-blur-sm"
     >
@@ -66,16 +69,18 @@ function Request({
   job,
   title,
   detail,
+  initiallyOpen = false,
   clock = false,
   children,
 }: {
   job: RepairJob;
   title: string;
   detail: string;
+  initiallyOpen?: boolean;
   clock?: boolean;
   children: ReactNode;
 }) {
-  const [open, set] = useState(false);
+  const [open, set] = useState(initiallyOpen);
   return (
     <>
       <button
@@ -159,12 +164,10 @@ export function FinishSummary({ job }: { job: RepairJob }) {
 export function Attention(props: Props) {
   const { job, refresh } = props;
   const p = job.completion_proposal;
-  const time =
-    p?.state === "pending" &&
-    ["scheduled", "in_progress", "on_hold"].includes(job.status);
-  const items = (job.additional_findings ?? []).filter((f) =>
-    actionable(job, f),
-  );
+  const now = useReviewClock();
+  const time = !!p && pendingTime(job);
+  const items = pendingFindings(job);
+  const initial = props.focus;
   const count = Number(time) + items.length;
   if (!count) return null;
   const blocking = items.filter((f) => f.blocking).length;
@@ -182,10 +185,13 @@ export function Attention(props: Props) {
       {time && (
         <Request
           key={p.id}
+          initiallyOpen={initial === "completion"}
           clock
           job={job}
           title="Estimated completion"
-          detail={formatTime(p.at) + " · Manila"}
+          detail={[formatTime(p.at), "Manila", age(p.created_at, now)]
+            .filter(Boolean)
+            .join(" · ")}
         >
           <CompletionEstimate job={job} refresh={refresh} />
         </Request>
@@ -193,11 +199,15 @@ export function Attention(props: Props) {
       {!!items.length && (
         <Request
           job={job}
+          initiallyOpen={initial === "findings"}
           title="Additional findings"
           detail={
             items.length +
             " to review" +
-            (blocking ? " · " + blocking + " blocking" : "")
+            (blocking ? " · " + blocking + " blocking" : "") +
+            (items[0]?.created_at
+              ? " · " + age(items.map((f) => f.created_at).sort()[0], now)
+              : "")
           }
         >
           <FindingReview {...props} embedded items={items} />
@@ -219,12 +229,16 @@ const labels: Record<string, string> = {
 export function ReviewTimeline(props: Props) {
   const { job } = props;
   const [open, set] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [filter, setFilter] = useState<"all" | "status" | "review">("all");
+  const pending = pendingFindings(job);
   const records = (job.additional_findings ?? []).filter(
-    (f) => !actionable(job, f),
+    (f) => !pending.includes(f),
   );
   const events = [
     ...(job.status_history ?? []).map((s) => ({
       id: s.id,
+      kind: "status" as const,
       date: s.changed_at,
       title: statusLabel(s.new_status),
       detail: "",
@@ -234,6 +248,7 @@ export function ReviewTimeline(props: Props) {
       const f = job.additional_findings?.find((f) => f.id === r.finding_id);
       return {
         id: r.id,
+        kind: "review" as const,
         date: r.created_at,
         title:
           r.status === "inspection_required"
@@ -251,12 +266,29 @@ export function ReviewTimeline(props: Props) {
     }),
   ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   if (!events.length && !records.length) return null;
+
+  const PREVIEW_LIMIT = 4;
+  const previewEvents = events.slice(0, PREVIEW_LIMIT);
+  const hiddenCount = Math.max(0, events.length - PREVIEW_LIMIT);
+  const statusCount = events.filter((e) => e.kind === "status").length;
+  const reviewCount = events.filter((e) => e.kind === "review").length;
+  const filteredEvents =
+    filter === "all" ? events : events.filter((e) => e.kind === filter);
+
   return (
     <section className="sf-card p-5 text-xs [overflow-wrap:anywhere]">
-      <h2 className="sf-kicker">Workflow timeline</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="sf-kicker">Workflow timeline</h2>
+        {events.length > 0 && (
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+            {events.length} {events.length === 1 ? "event" : "events"}
+          </span>
+        )}
+      </div>
       {!!records.length && (
         <button
-          className="mt-3 py-2 font-bold text-blue-700"
+          type="button"
+          className="mt-2.5 py-1 font-bold text-blue-700 hover:underline"
           onClick={() => set(true)}
         >
           View finding records ({records.length})
@@ -267,21 +299,105 @@ export function ReviewTimeline(props: Props) {
           <FindingReview {...props} embedded readOnly items={records} />
         </Dialog>
       )}
-      <ol className="mt-3 space-y-4 border-l-2 border-blue-100 pl-4">
-        {events.map((e) => (
-          <li className="relative" key={e.id}>
-            <span className="absolute -left-[21px] top-1 size-2 rounded-full bg-blue-500" />
-            <strong>{e.title}</strong>
-            {e.detail && <p className="mt-1">{e.detail}</p>}
-            {e.note && (
-              <p className="mt-1 whitespace-pre-wrap text-slate-600">
-                {e.note}
-              </p>
-            )}
-            <p className="mt-1 text-slate-500">{formatTime(e.date)}</p>
-          </li>
-        ))}
-      </ol>
+      {previewEvents.length > 0 && (
+        <ol className="mt-3 space-y-2.5 border-l-2 border-blue-100 pl-3.5">
+          {previewEvents.map((e) => (
+            <li className="relative" key={e.id}>
+              <span
+                className={`absolute -left-[19px] top-1 size-2 rounded-full ${
+                  e.kind === "review" ? "bg-amber-500" : "bg-blue-500"
+                }`}
+              />
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <strong className="text-slate-900">{e.title}</strong>
+                <span className="text-[11px] text-slate-500">
+                  {formatTime(e.date)}
+                </span>
+              </div>
+              {e.detail && (
+                <p className="mt-0.5 line-clamp-1 text-slate-600">{e.detail}</p>
+              )}
+              {e.note && (
+                <p className="mt-0.5 line-clamp-1 text-slate-500">{e.note}</p>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            setFilter("all");
+            setTimelineOpen(true);
+          }}
+          className="mt-3.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-blue-700 hover:border-blue-300 hover:bg-blue-50 transition"
+        >
+          View full timeline ({events.length}) →
+        </button>
+      )}
+      {timelineOpen && (
+        <Dialog
+          title="Workflow timeline"
+          job={job}
+          close={() => setTimelineOpen(false)}
+        >
+          {statusCount > 0 && reviewCount > 0 && (
+            <div className="mb-4 flex flex-wrap gap-2 text-xs">
+              {(
+                [
+                  ["all", `All (${events.length})`],
+                  ["status", `Status changes (${statusCount})`],
+                  ["review", `Reviews & findings (${reviewCount})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setFilter(key)}
+                  className={`rounded-full border px-3 py-1 font-bold transition ${
+                    filter === key
+                      ? "border-blue-600 bg-blue-600 text-white"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-blue-300"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <ol className="space-y-4 border-l-2 border-blue-100 pl-4 text-xs">
+            {filteredEvents.map((e) => (
+              <li className="relative" key={e.id}>
+                <span
+                  className={`absolute -left-[21px] top-1 size-2 rounded-full ${
+                    e.kind === "review" ? "bg-amber-500" : "bg-blue-500"
+                  }`}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-slate-900">{e.title}</strong>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      e.kind === "review"
+                        ? "bg-amber-50 text-amber-800"
+                        : "bg-blue-50 text-blue-700"
+                    }`}
+                  >
+                    {e.kind === "review" ? "Review" : "Status"}
+                  </span>
+                </div>
+                {e.detail && <p className="mt-1 text-slate-700">{e.detail}</p>}
+                {e.note && (
+                  <p className="mt-1 whitespace-pre-wrap rounded-lg bg-slate-50 px-2.5 py-1.5 text-slate-600">
+                    {e.note}
+                  </p>
+                )}
+                <p className="mt-1 text-slate-500">{formatTime(e.date)}</p>
+              </li>
+            ))}
+          </ol>
+        </Dialog>
+      )}
     </section>
   );
 }
