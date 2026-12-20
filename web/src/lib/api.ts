@@ -1,7 +1,6 @@
 import axios from "axios";
 import type {
   Appointment,
-  AuditLog,
   ClosedDay,
   Customer,
   InspectionFinding,
@@ -58,6 +57,9 @@ api.interceptors.response.use(
 );
 
 export const staffApi = {
+  async appointmentQueue(params:{page:number;queue:string;search:string;date:string}) {
+    return (await api.get<{counts:Record<string,number>;page:number;pageSize:number;total:number;rows:Appointment[]}>("/appointments",{params})).data;
+  },
   async appointments(): Promise<Appointment[]> {
     return (await api.get<Appointment[]>("/appointments")).data;
   },
@@ -148,8 +150,8 @@ export const staffApi = {
   async reportSummary(params?: { from?: string; to?: string }): Promise<ReportSummary> {
     return (await api.get<ReportSummary>("/reports/summary", { params })).data;
   },
-  async staffWorkspace(): Promise<StaffWorkspace> {
-    return (await api.get<StaffWorkspace>("/staff/workspace")).data;
+  async staffWorkspace(view?:string,number?:string): Promise<StaffWorkspace> {
+    return (await api.get<StaffWorkspace>("/staff/workspace",{params:{view,number}})).data;
   },
   async notifications(): Promise<Notification[]> {
     return (await api.get<Notification[]>("/notifications/me")).data;
@@ -173,17 +175,6 @@ export const staffApi = {
   },
   async users(): Promise<StaffUser[]> {
     return (await api.get<StaffUser[]>("/admin/users")).data;
-  },
-  async createStaff(payload: {
-    name: string;
-    email: string;
-    password: string;
-    role: "admin" | "service_advisor" | "mechanic" | "vehicle_inspector";
-  }): Promise<StaffUser> {
-    return (await api.post<StaffUser>("/admin/users", payload)).data;
-  },
-  async auditLogs(): Promise<AuditLog[]> {
-    return (await api.get<AuditLog[]>("/audit-logs")).data;
   },
   async updateUser(
     id: string,
